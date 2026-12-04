@@ -450,7 +450,7 @@ fn failed(hist: &mut History, gid: String, url: &str, dir: &str, name: String, c
 /// Is this a link a debrid service might handle?
 fn debrid_candidate(url: &str) -> bool {
     let l = url.to_ascii_lowercase();
-    crate::debrid::active() && (l.starts_with("http://") || l.starts_with("https://") || l.starts_with("magnet:"))
+    crate::debrid::active() && (l.starts_with("http://") || l.starts_with("https://") || l.starts_with("magnet:")) && crate::debrid::wants(url)
 }
 
 /// Shows the link as "Getting link…" and asks the services in the background.
@@ -489,7 +489,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     let path = crate::torrent::path_of(&u);
                     let parsed = std::fs::read(&path).ok().and_then(|d| crate::torrent::parse(&d));
                     match parsed {
-                        Some(t) if crate::debrid::active() => {
+                        Some(t) if crate::debrid::active() && crate::debrid::torrents() => {
                             let job = Job { url: t.magnet, dir: dir.clone(), out: String::new(), conns, overwrite, paused, sort_base: sort_base.clone(), torrent: Some(path) };
                             start_resolve(hist, me, job);
                             if let Some(r) = hist.recs.last_mut() {

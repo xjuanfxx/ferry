@@ -1314,6 +1314,13 @@ fn main() {
 
     let settings = load_settings(&data_dir);
     debrid::set_accounts(debrid_from_settings(&settings));
+    {
+        let s = &settings;
+        debrid::set_rules(
+            s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true),
+            s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or(""),
+        );
+    }
     let lang = settings.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     apply_language(lang);
     let scale = system_scale();
@@ -2094,6 +2101,11 @@ fn main() {
             ui.set_set_sort(s.get("sort").and_then(|v| v.as_bool()).unwrap_or(true));
             ui.set_set_close(close_mode.get());
             ui.set_set_auto_update(AUTO_UPDATE.load(Ordering::Relaxed));
+            {
+                let s = settings.borrow();
+                ui.set_set_debrid_torrents(s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true));
+                ui.set_set_debrid_skip(s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or("").into());
+            }
             refresh_extension_status(&ui);
         });
     }
@@ -2114,6 +2126,9 @@ fn main() {
             let sort = ui.get_set_sort();
             let close = ui.get_set_close().clamp(0, 2);
             let auto_update = ui.get_set_auto_update();
+            let debrid_torrents = ui.get_set_debrid_torrents();
+            let debrid_skip = debrid::skip_list(&ui.get_set_debrid_skip()).join(", ");
+            debrid::set_rules(debrid_torrents, &debrid_skip);
             {
                 let mut s = settings.borrow_mut();
                 s["lang"] = serde_json::json!(lang);
@@ -2122,6 +2137,8 @@ fn main() {
                 s["sort"] = serde_json::json!(sort);
                 s["close"] = serde_json::json!(close);
                 s["auto_update"] = serde_json::json!(auto_update);
+                s["debrid_torrents"] = serde_json::json!(debrid_torrents);
+                s["debrid_skip"] = serde_json::json!(debrid_skip);
                 if let Some(o) = s.as_object_mut() {
                     o.remove("tray");
                 }

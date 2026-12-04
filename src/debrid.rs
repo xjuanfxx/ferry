@@ -101,6 +101,55 @@ fn enabled() -> Vec<Account> {
     ACCOUNTS.lock().map(|a| a.iter().filter(|x| x.on && !x.key.trim().is_empty()).cloned().collect()).unwrap_or_default()
 }
 
+/// Torrents and magnets go through the services too (to use their cache).
+static TORRENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Hosts the user never wants sent to a service.
+static SKIP: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Links the browser was already downloading: they are direct, no service needed.
+static DIRECT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn set_rules(torrents: bool, skip: &str) {
+    TORRENTS.store(torrents, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut s) = SKIP.lock() {
+        *s = skip_list(skip);
+    }
+}
+
+/// "bzzhr.to, https://www.example.com/x" -> ["bzzhr.to", "example.com"]
+pub fn skip_list(text: &str) -> Vec<String> {
+    text.split([',', ' ', ';', '\n'])
+        .map(|h| if h.contains("://") { host_of(h) } else { host_of(&format!("x://{h}")) })
+        .filter(|h| !h.is_empty())
+        .collect()
+}
+
+pub fn torrents() -> bool {
+    TORRENTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The browser extension caught this download: the browser could fetch it
+/// as it is, so it goes straight to aria2.
+pub fn mark_direct(url: &str) {
+    if let Ok(mut d) = DIRECT.lock() {
+        if d.len() > 200 {
+            d.drain(..100);
+        }
+        d.push(url.to_string());
+    }
+}
+
+/// Should this link be offered to the services at all?
+pub fn wants(url: &str) -> bool {
+    if url.to_ascii_lowercase().starts_with("magnet:") {
+        return torrents();
+    }
+    if DIRECT.lock().is_ok_and(|d| d.iter().any(|u| u == url)) {
+        return false;
+    }
+    let skip = SKIP.lock().map(|s| s.clone()).unwrap_or_default();
+    !matches(&host_of(url), &skip)
+}
+
 /// Is any service set up? (Links then go through `resolve` first.)
 pub fn active() -> bool {
     !enabled().is_empty()
@@ -520,6 +569,19 @@ mod tests {
         assert!(matches(&host_of("https://dl.1fichier.com/?x"), &l));
         assert!(!matches(&host_of("https://evil-rapidgator.net/x"), &l));
         assert!(!matches(&host_of("https://example.com/rapidgator.net"), &l));
+    }
+
+    #[test]
+    fn skipping_hosts() {
+        assert_eq!(skip_list("bzzhr.to, https://www.Example.com/x ;"), vec!["bzzhr.to", "example.com"]);
+        set_rules(true, "bzzhr.to");
+        assert!(!wants("https://bzzhr.to/abc/download"));
+        assert!(wants("https://rapidgator.net/file/abc"));
+        mark_direct("https://rapidgator.net/file/direct");
+        assert!(!wants("https://rapidgator.net/file/direct"));
+        set_rules(false, "");
+        assert!(!wants("magnet:?xt=urn:btih:abc"));
+        set_rules(true, "");
     }
 
     #[test]

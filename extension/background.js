@@ -73,8 +73,11 @@ async function payload(urls, filename = "", referrer = "", size = 0) {
 }
 
 /** Sends links to Ferry, starting it if needed. True when Ferry took them. */
-async function sendToFerry(urls, filename, referrer, size = 0) {
+async function sendToFerry(urls, filename, referrer, size = 0, caught = false) {
   const body = await payload(urls, filename, referrer, size);
+  // A download the browser already started: Ferry fetches it as it is,
+  // without a debrid service.
+  body.caught = caught;
   if (await call("/add", body, 3000)) return true;
   const { launch } = await settings();
   if (!launch) return false;
@@ -106,7 +109,7 @@ async function takeOver(item) {
   const url = item.finalUrl || item.url;
   try { await api.downloads.cancel(item.id); } catch {}
   try { await api.downloads.erase({ id: item.id }); } catch {}
-  const ok = await sendToFerry([url], item.filename, item.referrer || "", item.totalBytes || item.fileSize || 0);
+  const ok = await sendToFerry([url], item.filename, item.referrer || "", item.totalBytes || item.fileSize || 0, true);
   if (!ok) {
     // Ferry went away in the meantime: let the browser have it after all.
     skip.add(url);

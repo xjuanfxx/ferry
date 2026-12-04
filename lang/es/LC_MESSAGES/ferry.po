@@ -415,6 +415,18 @@ msgstr "Buscar versiones nuevas automáticamente"
 msgid "Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
 msgstr "Instalado con Ferry-Setup.exe, Ferry se actualiza en un clic; una copia ejecutada desde el zip abre la página de descarga. Con la búsqueda automática activa, el motor de descargas también se actualiza solo, comprobado con los checksums de su versión."
 
+msgid "Hoster links you paste or send with the right-click menu download through your premium account: the first service that supports the host, then the next one if it fails. Downloads caught from the browser go direct. Keys are stored encrypted on this PC."
+msgstr "Los enlaces de hosts que pegas o envías con el clic derecho se descargan con tu cuenta premium: el primer servicio que admite el host y, si falla, el siguiente. Las descargas capturadas del navegador van directas. Las claves se guardan cifradas en este PC."
+
+msgid "Never use for"
+msgstr "Nunca usar con"
+
+msgid "hosts, e.g. bzzhr.to, gofile.io"
+msgstr "hosts, p. ej. bzzhr.to, gofile.io"
+
+msgid "Torrents and magnets too (cached ones download from the service, the rest peer to peer)"
+msgstr "También torrents y magnets (los que estén en caché se bajan del servicio; el resto, P2P)"
+
 msgid "download engine"
 msgstr "motor de descargas"
 

@@ -1044,6 +1044,8 @@ component SettingsDialog inherits Modal {
     // 0 ask · 1 keep in the tray · 2 quit
     in-out property <int> close;
     in-out property <bool> auto-update;
+    in-out property <bool> debrid-torrents;
+    in-out property <string> debrid-skip;
     in property <[DebridRow]> debrid;
     in property <string> version;
     // Browser tab: is the extension talking to Ferry, and the folder to load.
@@ -1245,7 +1247,7 @@ component SettingsDialog inherits Modal {
         if root.tab == 2 : VerticalLayout {
             spacing: 10px;
             Text {
-                text: @tr("Hoster links and torrents download through your premium account. Each link goes to the first service that supports its host; if it fails, the next one is tried. Torrents no service has cached download peer to peer. Keys are stored encrypted on this PC.");
+                text: @tr("Hoster links you paste or send with the right-click menu download through your premium account: the first service that supports the host, then the next one if it fails. Downloads caught from the browser go direct. Keys are stored encrypted on this PC.");
                 wrap: word-wrap;
                 font-size: 12.5px;
                 color: Theme.dim;
@@ -1287,6 +1289,18 @@ component SettingsDialog inherits Modal {
                     VerticalLayout { alignment: center; Check { width: 22px; checked: row.on; toggled(v) => { root.debrid-on(i, v); } } }
                 }
             }
+            HorizontalLayout {
+                spacing: 10px;
+                padding-top: 4px;
+                VerticalLayout { alignment: center; width: 168px; Text { text: @tr("Never use for"); font-size: 13px; color: Theme.dim; } }
+                Field {
+                    height: 32px;
+                    font-size: 12.5px;
+                    placeholder: @tr("hosts, e.g. bzzhr.to, gofile.io");
+                    text <=> root.debrid-skip;
+                }
+            }
+            Check { text: @tr("Torrents and magnets too (cached ones download from the service, the rest peer to peer)"); checked <=> root.debrid-torrents; }
         }
         if root.tab == 0 : GridLayout {
             spacing-horizontal: 12px;
@@ -1759,6 +1773,8 @@ export component AppWindow inherits Window {
     in-out property <int> set-close;
     in-out property <int> settings-tab;
     in-out property <bool> set-auto-update: true;
+    in-out property <bool> set-debrid-torrents: true;
+    in-out property <string> set-debrid-skip;
     in property <string> app-version;
     in property <bool> ext-ok;
     in property <string> ext-status;
@@ -2264,6 +2280,8 @@ export component AppWindow inherits Window {
         close <=> root.set-close;
         tab <=> root.settings-tab;
         auto-update <=> root.set-auto-update;
+        debrid-torrents <=> root.set-debrid-torrents;
+        debrid-skip <=> root.set-debrid-skip;
         version: root.app-version;
         ext-ok: root.ext-ok;
         ext-status: root.ext-status;

@@ -206,6 +206,13 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
     let filename = s("filename").rsplit(['/', '\\']).next().unwrap_or("").to_string();
     let show = v.get("show").and_then(Value::as_bool).unwrap_or(false);
     let size = v.get("size").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(0.0) as u64;
+    // A download the browser had already started (older extensions only
+    // sent its size): it works as it is, so no debrid service for it.
+    if v.get("caught").and_then(Value::as_bool).unwrap_or(size > 0) {
+        for u in &urls {
+            crate::debrid::mark_direct(u);
+        }
+    }
     Some(BrowserAdd { urls, filename, dir: s("dir"), show, size })
 }
 
