@@ -165,6 +165,7 @@ component Btn inherits Rectangle {
     min-width: lay.preferred-width;
     border-radius: 7px;
     background: danger ? Theme.bad : primary ? (ta.has-hover ? #f0c07e : Theme.accent) : ghost ? (ta.has-hover ? Theme.el : transparent) : (ta.has-hover ? Theme.el2 : Theme.btn);
+    animate background { duration: 120ms; }
     border-width: ghost || (!primary && !danger) ? 1px : 0px;
     border-color: ta.has-hover ? #3a3a42 : Theme.border;
     opacity: !enabled ? 0.4 : ta.pressed ? 0.85 : 1.0;
@@ -216,6 +217,7 @@ component IconBtn inherits Rectangle {
     height: 34px;
     border-radius: 7px;
     background: root.active ? Theme.el : ta.has-hover && enabled ? Theme.el : transparent;
+    animate background { duration: 120ms; }
     ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
     Glyph { text: root.icon; font-size: root.size; color: !root.enabled ? Theme.faint : root.active ? Theme.accent : ta.has-hover ? Theme.text : Theme.dim; }
 }
@@ -225,8 +227,11 @@ component CaptionBtn inherits Rectangle {
     in property <string> icon;
     in property <bool> close;
     callback clicked;
-    width: 46px;
+    width: 38px;
+    height: 34px;
+    border-radius: 7px;
     background: ta.has-hover ? (close ? #c42b1c : Theme.el) : transparent;
+    animate background { duration: 100ms; }
     ta := TouchArea { clicked => { root.clicked(); } }
     Glyph { text: root.icon; font-size: 11.5px; color: ta.has-hover ? (root.close ? #ffffff : Theme.text) : Theme.dim; }
 }
@@ -484,6 +489,7 @@ component Bar inherits Rectangle {
     Rectangle {
         x: 0;
         width: parent.width * clamp(root.value, 0, 1);
+        animate width { duration: 400ms; easing: ease-out; }
         height: parent.height;
         border-radius: parent.height / 2;
         background: root.tint;
@@ -500,6 +506,7 @@ component SideItem inherits Rectangle {
     height: 34px;
     border-radius: 7px;
     background: root.active ? Theme.el : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 120ms; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     if root.active : Rectangle { x: 0; y: 10px; width: 2px; height: 14px; border-radius: 1px; background: Theme.accent; }
     HorizontalLayout {
@@ -529,6 +536,7 @@ component RowAct inherits Rectangle {
     height: 30px;
     border-radius: 6px;
     background: ta.has-hover ? Theme.el2 : transparent;
+    animate background { duration: 100ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(root.absolute-position.x, root.absolute-position.y + root.height); }
@@ -552,6 +560,7 @@ component TaskRow inherits Rectangle {
     property <bool> show-actions: ta.has-hover || a1.hovered || a2.hovered || a3.hovered;
     height: 56px;
     background: task.selected ? Theme.sel : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 110ms; }
     ta := TouchArea {
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
@@ -691,6 +700,7 @@ component MenuRow inherits Rectangle {
     height: 34px;
     border-radius: 6px;
     background: ta.has-hover && enabled ? (danger ? #2a1719 : Theme.el2) : transparent;
+    animate background { duration: 90ms; }
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
     HorizontalLayout {
         padding-left: 10px;
@@ -713,6 +723,9 @@ component RowMenu inherits Rectangle {
     in property <length> py;
     callback pick(string);
     callback close();
+    opacity: 0;
+    init => { self.opacity = 1; }
+    animate opacity { duration: 110ms; easing: ease-out; }
     TouchArea {
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) { root.close(); }
@@ -751,7 +764,11 @@ component Modal inherits Rectangle {
     in property <length> card-height: 200px;
     callback dismiss();
     background: #000000b0;
-    TouchArea { }
+    opacity: 0;
+    init => { self.opacity = 1; }
+    animate opacity { duration: 140ms; easing: ease-out; }
+    // Clicking the dimmed area closes the dialog.
+    TouchArea { clicked => { root.dismiss(); } }
     FocusScope {
         width: parent.width;
         height: parent.height;
@@ -771,6 +788,8 @@ component Modal inherits Rectangle {
             drop-shadow-blur: 30px;
             drop-shadow-color: #000000c0;
             drop-shadow-offset-y: 10px;
+            // Clicks on the card itself must not reach the dimmed area.
+            TouchArea { }
             @children
         }
     }
@@ -918,12 +937,13 @@ component SettingsDialog inherits Modal {
     in-out property <string> folder;
     in-out property <int> conns;
     in-out property <int> parallel;
-    in-out property <int> zoom;
+    in-out property <bool> sort;
+    in-out property <bool> tray;
     callback save();
     callback cancel();
     callback browse(string) -> string;
     card-width: 590px;
-    card-height: 388px;
+    card-height: 420px;
     dismiss => { root.cancel(); }
     VerticalLayout {
         padding: 20px;
@@ -954,12 +974,12 @@ component SettingsDialog inherits Modal {
                 HorizontalLayout { colspan: 2; Stepper { minimum: 1; maximum: 10; value <=> root.parallel; } Rectangle { horizontal-stretch: 1; } }
             }
             Row {
-                Text { text: @tr("Interface size"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                HorizontalLayout {
-                    colspan: 2;
-                    Segment { options: ["100%", "115%", "125%", "150%"]; current <=> root.zoom; }
-                    Rectangle { horizontal-stretch: 1; }
-                }
+                Text { text: @tr("Category folders"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                Check { colspan: 2; text: @tr("Save each category in its own subfolder"); checked <=> root.sort; }
+            }
+            Row {
+                Text { text: @tr("When closing"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                Check { colspan: 2; text: @tr("Keep Ferry running in the tray"); checked <=> root.tray; }
             }
         }
         Rectangle { vertical-stretch: 1; }
@@ -993,17 +1013,17 @@ component Stat inherits Rectangle {
     in property <string> label;
     in property <int> value;
     in property <color> tint;
-    height: 60px;
+    height: 52px;
     border-radius: 9px;
     background: root.value > 0 ? root.tint.transparentize(93%) : #121215;
     border-width: 1px;
     border-color: root.value > 0 ? root.tint.transparentize(80%) : Theme.line;
     VerticalLayout {
-        padding-left: 11px;
-        padding-right: 11px;
-        padding-top: 9px;
-        padding-bottom: 8px;
-        spacing: 3px;
+        padding-left: 10px;
+        padding-right: 8px;
+        padding-top: 8px;
+        padding-bottom: 6px;
+        spacing: 2px;
         HorizontalLayout {
             spacing: 6px;
             Rectangle { width: 6px; height: 6px; y: (parent.height - 6px) / 2; border-radius: 3px; background: root.value > 0 ? root.tint : #3a3a42; }
@@ -1012,11 +1032,91 @@ component Stat inherits Rectangle {
         Text {
             text: root.value;
             font-family: Theme.mono;
-            font-size: 21px;
+            font-size: 18px;
             font-weight: 600;
             color: root.value > 0 ? Theme.bright : #4a4a53;
             vertical-alignment: center;
         }
+    }
+}
+
+// The Ferry logo drawn as vectors, so it stays smooth at any size and scale.
+component Logo inherits Rectangle {
+    in property <length> size: 32px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.26;
+    background: @linear-gradient(180deg, #f2c483 0%, #d99a4e 100%);
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 19 L 50 43";
+        stroke: #17130c;
+        stroke-width: root.size * 0.095;
+        stroke-line-cap: round;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 22 42 L 78 42 L 63 64 L 37 64 Z";
+        fill: #17130c;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 19 80 Q 27 73 35 80 T 51 80 T 67 80 T 81 80";
+        fill: transparent;
+        stroke: #17130c;
+        stroke-width: root.size * 0.07;
+        stroke-line-cap: round;
+    }
+}
+
+// Status tab above the list (All · Active · Queued · Done · Failed).
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> active;
+    callback clicked;
+    height: 30px;
+    width: lay.preferred-width;
+    border-radius: 7px;
+    background: root.active ? Theme.el2 : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 120ms; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    lay := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 7px;
+        Text { text: root.text; font-size: 13.5px; color: root.active ? Theme.bright : Theme.dim; vertical-alignment: center; }
+        if root.count > 0 : Text { text: root.count; font-family: Theme.mono; font-size: 11.5px; color: root.active ? Theme.accent : Theme.faint; vertical-alignment: center; }
+    }
+}
+
+// Label on the left, value on the right (task details).
+component InfoRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> mono;
+    height: 25px;
+    spacing: 10px;
+    Text { text: root.label; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
+    Text {
+        text: root.value == "" ? "—" : root.value;
+        font-size: root.mono ? 11.5px : 12.5px;
+        font-family: root.mono ? Theme.mono : "";
+        color: #d6d6dc;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        min-width: 0px;
+        overflow: elide;
     }
 }
 
@@ -1025,7 +1125,7 @@ component Divider inherits Rectangle {
     background: Theme.line;
 }
 
-// Right-hand panel: one download, the selection, or an overview.
+// Right-hand panel (as narrow as the sidebar): overview, task details, or the selection.
 component Inspector inherits Rectangle {
     in property <Details> d;
     in property <string> spark-line;
@@ -1038,219 +1138,224 @@ component Inspector inherits Rectangle {
     in property <string> disk-free;
     in property <string> disk-sub;
     in property <float> disk-used;
+    in property <length> avail-height;
     callback act(string);
     callback recent(string);
     // How many recent downloads fit under the rest of the overview.
-    in property <length> avail-height;
-    property <int> max-recent: max(0, min(4, floor((root.avail-height - 540px) / 42px)));
+    property <int> max-recent: max(0, min(4, floor((root.avail-height - 470px) / 40px)));
+    property <bool> live: (root.d.mode == 1 && root.d.state == 0) || (root.d.mode == 0 && root.n-down > 0);
     background: Theme.panel;
     VerticalLayout {
-        padding: 20px;
-        padding-top: 16px;
+        padding: 14px;
+        padding-top: 14px;
         spacing: 0px;
-      // Content stays packed at the top; the actions sit at the bottom.
       VerticalLayout {
         alignment: start;
         vertical-stretch: 1;
+        spacing: 0px;
         // Header
         HorizontalLayout {
             height: 22px;
             Cap {
-                text: root.d.mode == 1 ? @tr("DETAILS") : root.d.mode == 2 ? @tr("{} SELECTED", root.d.count) : @tr("OVERVIEW");
+                text: root.d.mode == 1 ? @tr("TASK DETAILS") : root.d.mode == 2 ? @tr("{} SELECTED", root.d.count) : @tr("OVERVIEW");
+                overflow: elide;
             }
             Rectangle { horizontal-stretch: 1; }
-            if (root.d.mode == 1 && root.d.state == 0) || (root.d.mode == 0 && root.n-down > 0) : Rectangle {
-                width: live.preferred-width;
+            if root.live : Rectangle {
+                width: live-lay.preferred-width;
                 border-radius: 5px;
                 border-width: 1px;
                 border-color: Theme.border;
-                live := HorizontalLayout {
-                    padding-left: 7px;
-                    padding-right: 8px;
-                    spacing: 6px;
+                live-lay := HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 7px;
+                    spacing: 5px;
                     Rectangle { width: 6px; height: 6px; y: (parent.height - 6px) / 2; border-radius: 3px; background: Theme.accent; }
-                    Text { text: "LIVE"; font-family: Theme.mono; font-size: 10.5px; letter-spacing: 1px; color: Theme.dim; vertical-alignment: center; }
+                    Text { text: "LIVE"; font-family: Theme.mono; font-size: 10px; letter-spacing: 1px; color: Theme.dim; vertical-alignment: center; }
                 }
             }
         }
-        Rectangle { height: 16px; }
+        Rectangle { height: 12px; }
 
-        // Identity (one download only)
-        if root.d.mode == 1 : VerticalLayout {
-            spacing: 16px;
-            HorizontalLayout {
-                spacing: 12px;
-                FileTile { kind: root.d.kind; size: 42px; y: 0; }
-                VerticalLayout {
-                    spacing: 4px;
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    Text { text: root.d.name; font-size: 16.5px; font-weight: 600; color: Theme.bright; wrap: word-wrap; }
-                    Text { text: root.d.url; font-family: Theme.mono; font-size: 12px; color: Theme.dim; overflow: elide; }
-                }
-            }
-            Divider { }
-        }
-
-        // Overview: one card with the total speed and a wide graph.
-        if root.d.mode == 0 : Rectangle {
-            height: 152px;
-            border-radius: 12px;
-            background: @linear-gradient(165deg, #e8b26a1c 0%, #e8b26a06 45%, #121215 100%);
-            border-width: 1px;
-            border-color: root.n-down > 0 ? #e8b26a40 : Theme.line;
-            clip: true;
-            VerticalLayout {
-                padding: 14px;
-                padding-bottom: 10px;
-                spacing: 0px;
-                HorizontalLayout {
-                    height: 44px;
-                    spacing: 7px;
-                    alignment: start;
-                    Text { text: root.d.speed; font-size: 36px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; overflow: elide; }
-                    VerticalLayout {
-                        padding-bottom: 7px;
-                        alignment: end;
-                        Text { text: root.d.unit; font-family: Theme.mono; font-size: 13px; color: root.n-down > 0 ? Theme.accent : Theme.dim; }
-                    }
-                }
-                Spark { height: 58px; line: root.spark-line; area: root.spark-area; }
-                HorizontalLayout {
-                    height: 26px;
-                    Text { text: root.d.sub; font-family: Theme.mono; font-size: 10.5px; letter-spacing: 0.4px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; horizontal-stretch: 1; }
-                    Text { text: @tr("LAST 60 S"); font-family: Theme.mono; font-size: 10px; letter-spacing: 1px; color: #45454e; vertical-alignment: bottom; }
-                }
-            }
-        }
-
-        // Big readout + sparkline
-        if root.d.mode != 0 : HorizontalLayout {
-            height: 52px;
-            spacing: 12px;
-            HorizontalLayout {
-                spacing: 7px;
-                alignment: start;
-                horizontal-stretch: 1;
-                Text { text: root.d.speed; font-size: 34.5px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; overflow: elide; }
-                Text { text: root.d.unit; font-family: Theme.mono; font-size: 13px; color: Theme.dim; vertical-alignment: bottom; }
-            }
-            if root.d.mode == 1 && root.d.state <= 2 : Spark { width: 130px; line: root.spark-line; area: root.spark-area; }
-        }
-        if root.d.mode != 0 : HorizontalLayout {
-            height: 24px;
-            Text { text: root.d.sub; font-family: Theme.mono; font-size: 11px; letter-spacing: 0.4px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; horizontal-stretch: 1; }
-            if root.d.mode == 1 && root.d.state <= 2 : Text { text: @tr("LAST 60 S"); font-family: Theme.mono; font-size: 10px; letter-spacing: 1px; color: #45454e; vertical-alignment: bottom; }
-        }
-        Rectangle { height: root.d.mode == 0 ? 12px : 18px; }
-
-        if root.d.mode == 1 && root.d.state != 3 : VerticalLayout {
-            spacing: 9px;
-            Bar { height: 4px; value: root.d.progress; tint: Theme.state-color(root.d.state); }
-            HorizontalLayout {
-                Text { text: root.d.progress-text; font-family: Theme.mono; font-size: 12px; color: Theme.dim; horizontal-stretch: 1; overflow: elide; }
-                Text { text: root.d.eta; font-family: Theme.mono; font-size: 12px; color: Theme.dim; }
-            }
-            Rectangle { height: 10px; }
-        }
-        if root.d.mode == 1 && root.d.state == 3 : Rectangle {
-            height: err.preferred-height + 20px;
-            border-radius: 8px;
-            background: #e5737b14;
-            border-width: 1px;
-            border-color: #e5737b33;
-            err := HorizontalLayout {
-                padding: 10px;
-                spacing: 9px;
-                Glyph { width: 14px; text: "\u{E783}"; font-size: 14px; color: Theme.bad; vertical-alignment: top; }
-                Text { text: root.d.error; font-size: 13px; color: #f0a8ae; wrap: word-wrap; horizontal-stretch: 1; }
-            }
-        }
-        if root.d.mode == 1 && root.d.state == 3 : Rectangle { height: 18px; }
-
-        // Facts
-        if root.d.mode == 1 : GridLayout {
-            spacing-horizontal: 18px;
-            spacing-vertical: 16px;
-            Row { Meta { label: @tr("SIZE"); value: root.d.size; mono: true; } Meta { label: @tr("TYPE"); value: root.d.type; } }
-            Row { Meta { label: @tr("FOLDER"); value: root.d.folder; mono: true; colspan: 2; } }
-            Row { Meta { label: @tr("ADDED"); value: root.d.added; } Meta { label: root.d.state == 4 ? @tr("FINISHED") : @tr("CONNECTIONS"); value: root.d.state == 4 ? root.d.finished : root.d.conns; } }
-        }
-        if root.d.mode == 2 : GridLayout {
-            spacing-horizontal: 18px;
-            spacing-vertical: 16px;
-            Row { Meta { label: @tr("TOTAL SIZE"); value: root.d.size; mono: true; } Meta { label: @tr("STATUS"); value: root.d.status; } }
-        }
+        // ----- Overview -----
         if root.d.mode == 0 : VerticalLayout {
             spacing: 0px;
-            GridLayout {
-                spacing: 8px;
-                Row { Stat { label: @tr("ACTIVE"); value: root.n-down; tint: Theme.accent; } Stat { label: @tr("QUEUED"); value: root.n-queue; tint: #9a9aa6; } }
-                Row { Stat { label: @tr("COMPLETED"); value: root.n-done; tint: Theme.ok; } Stat { label: @tr("FAILED"); value: root.n-error; tint: Theme.bad; } }
+            Rectangle {
+                height: 122px;
+                border-radius: 11px;
+                background: @linear-gradient(165deg, #e8b26a1c 0%, #e8b26a06 45%, #121215 100%);
+                border-width: 1px;
+                border-color: root.n-down > 0 ? #e8b26a40 : Theme.line;
+                clip: true;
+                VerticalLayout {
+                    padding: 12px;
+                    padding-bottom: 8px;
+                    spacing: 0px;
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 6px;
+                        alignment: start;
+                        Text { text: root.d.speed; font-size: 30px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; overflow: elide; }
+                        VerticalLayout {
+                            padding-bottom: 6px;
+                            alignment: end;
+                            Text { text: root.d.unit; font-family: Theme.mono; font-size: 12px; color: root.n-down > 0 ? Theme.accent : Theme.dim; }
+                        }
+                    }
+                    Spark { height: 44px; line: root.spark-line; area: root.spark-area; }
+                    Text { height: 20px; text: root.d.sub; font-family: Theme.mono; font-size: 10px; letter-spacing: 0.3px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; }
+                }
             }
-            Rectangle { height: 18px; }
-            // Free space where downloads are saved.
+            Rectangle { height: 10px; }
+            GridLayout {
+                spacing: 6px;
+                Row { Stat { label: @tr("ACTIVE"); value: root.n-down; tint: Theme.accent; } Stat { label: @tr("QUEUED"); value: root.n-queue; tint: #9a9aa6; } }
+                Row { Stat { label: @tr("DONE"); value: root.n-done; tint: Theme.ok; } Stat { label: @tr("FAILED"); value: root.n-error; tint: Theme.bad; } }
+            }
+            Rectangle { height: 16px; }
             if root.disk-free != "" : VerticalLayout {
-                spacing: 7px;
+                spacing: 6px;
                 HorizontalLayout {
                     Cap { text: @tr("DISK"); horizontal-stretch: 1; }
-                    Text { text: root.disk-free; font-family: Theme.mono; font-size: 11.5px; color: #d6d6dc; vertical-alignment: center; }
+                    Text { text: root.disk-free; font-family: Theme.mono; font-size: 11px; color: #d6d6dc; vertical-alignment: center; }
                 }
                 Bar { height: 4px; value: root.disk-used; tint: root.disk-used > 0.9 ? Theme.bad : #8a8a94; }
-                Text { text: root.disk-sub; font-family: Theme.mono; font-size: 10.5px; color: Theme.faint; overflow: elide; }
+                Text { text: root.disk-sub; font-family: Theme.mono; font-size: 10px; color: Theme.faint; overflow: elide; }
             }
             if root.recents.length > 0 && root.max-recent > 0 : VerticalLayout {
-                spacing: 2px;
-                Rectangle { height: 16px; }
+                spacing: 1px;
+                Rectangle { height: 14px; }
                 HorizontalLayout { height: 22px; Cap { text: @tr("RECENT"); } }
                 for r[i] in root.recents : Rectangle {
-                    height: i < root.max-recent ? 40px : 0px;
+                    height: i < root.max-recent ? 38px : 0px;
                     visible: i < root.max-recent;
                     border-radius: 7px;
                     background: rt.has-hover ? Theme.hover : transparent;
+                    animate background { duration: 110ms; }
                     rt := TouchArea { mouse-cursor: pointer; clicked => { root.recent(r.gid); } }
                     HorizontalLayout {
-                        padding-left: 4px;
-                        padding-right: 6px;
-                        spacing: 10px;
-                        FileTile { kind: r.kind; size: 28px; y: (parent.height - self.height) / 2; }
+                        padding-left: 2px;
+                        padding-right: 4px;
+                        spacing: 9px;
+                        FileTile { kind: r.kind; size: 26px; y: (parent.height - self.height) / 2; }
                         VerticalLayout {
                             alignment: center;
-                            spacing: 2px;
+                            spacing: 1px;
                             horizontal-stretch: 1;
                             min-width: 0px;
-                            Text { text: r.name; font-size: 13px; color: Theme.text; overflow: elide; }
-                            Text { text: r.sub; font-family: Theme.mono; font-size: 10.5px; color: Theme.faint; overflow: elide; }
+                            Text { text: r.name; font-size: 12.5px; color: Theme.text; overflow: elide; }
+                            Text { text: r.sub; font-family: Theme.mono; font-size: 10px; color: Theme.faint; overflow: elide; }
                         }
                     }
                 }
             }
         }
-      }
 
-        if root.d.mode == 0 : HorizontalLayout {
-            spacing: 8px;
-            padding-bottom: 6px;
-            Glyph { width: 14px; text: "\u{E946}"; font-size: 14px; color: Theme.faint; }
-            Text { text: @tr("Select a download to see its details."); font-size: 13px; color: Theme.faint; wrap: word-wrap; horizontal-stretch: 1; }
+        // ----- Task details (one download) -----
+        if root.d.mode == 1 : VerticalLayout {
+            spacing: 0px;
+            HorizontalLayout {
+                spacing: 10px;
+                FileTile { kind: root.d.kind; size: 34px; y: 0; }
+                VerticalLayout {
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    Text { text: root.d.name; font-size: 14px; font-weight: 600; color: Theme.bright; wrap: word-wrap; max-height: 56px; overflow: elide; }
+                    Text { text: root.d.status; font-size: 12px; color: Theme.state-color(root.d.state); overflow: elide; }
+                }
+            }
+            Rectangle { height: 14px; }
+            HorizontalLayout {
+                height: 34px;
+                spacing: 6px;
+                alignment: start;
+                Text { text: root.d.speed; font-size: 26px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; overflow: elide; }
+                VerticalLayout {
+                    padding-bottom: 5px;
+                    alignment: end;
+                    Text { text: root.d.unit; font-family: Theme.mono; font-size: 12px; color: root.d.state == 0 ? Theme.accent : Theme.dim; }
+                }
+            }
+            if root.d.state <= 2 : Spark { height: 34px; line: root.spark-line; area: root.spark-area; }
+            Text { height: 20px; text: root.d.sub; font-family: Theme.mono; font-size: 10px; letter-spacing: 0.3px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; }
+            Rectangle { height: 10px; }
+            if root.d.state != 3 : VerticalLayout {
+                spacing: 6px;
+                Bar { height: 4px; value: root.d.progress; tint: Theme.state-color(root.d.state); }
+                HorizontalLayout {
+                    Text { text: root.d.progress-text; font-family: Theme.mono; font-size: 10.5px; color: Theme.dim; horizontal-stretch: 1; overflow: elide; }
+                }
+                if root.d.eta != "" : Text { text: root.d.eta; font-family: Theme.mono; font-size: 10.5px; color: Theme.dim; }
+            }
+            if root.d.state == 3 : Rectangle {
+                height: err.preferred-height + 16px;
+                border-radius: 8px;
+                background: #e5737b14;
+                border-width: 1px;
+                border-color: #e5737b33;
+                err := HorizontalLayout {
+                    padding: 8px;
+                    spacing: 7px;
+                    Glyph { width: 13px; text: "\u{E783}"; font-size: 13px; color: Theme.bad; vertical-alignment: top; }
+                    Text { text: root.d.error; font-size: 12px; color: #f0a8ae; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+            }
+            Rectangle { height: 12px; }
+            Divider { }
+            Rectangle { height: 6px; }
+            InfoRow { label: @tr("Size"); value: root.d.size; mono: true; }
+            InfoRow { label: @tr("Type"); value: root.d.type; }
+            InfoRow { label: root.d.state == 4 ? @tr("Finished") : @tr("Connections"); value: root.d.state == 4 ? root.d.finished : root.d.conns; }
+            InfoRow { label: @tr("Added"); value: root.d.added; }
+            InfoRow { label: @tr("Folder"); value: root.d.folder; mono: true; }
+            InfoRow { label: @tr("Link"); value: root.d.url; mono: true; }
         }
+
+        // ----- Several selected -----
+        if root.d.mode == 2 : VerticalLayout {
+            spacing: 0px;
+            HorizontalLayout {
+                height: 36px;
+                spacing: 6px;
+                alignment: start;
+                Text { text: root.d.speed; font-size: 30px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; }
+                VerticalLayout {
+                    padding-bottom: 6px;
+                    alignment: end;
+                    Text { text: root.d.unit; font-family: Theme.mono; font-size: 12px; color: Theme.dim; }
+                }
+            }
+            Text { height: 22px; text: root.d.sub; font-family: Theme.mono; font-size: 10.5px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; }
+            Rectangle { height: 10px; }
+            Divider { }
+            Rectangle { height: 6px; }
+            InfoRow { label: @tr("Total size"); value: root.d.size; mono: true; }
+            Text { text: root.d.status; font-size: 12px; color: Theme.dim; wrap: word-wrap; }
+        }
+      }
 
         // Actions
         if root.d.mode != 0 : VerticalLayout {
-            spacing: 14px;
+            spacing: 10px;
             Divider { }
+            if root.d.mode == 1 : HorizontalLayout {
+                if root.d.state == 4 : Btn { icon: "\u{E8E5}"; text: @tr("Open"); primary: true; horizontal-stretch: 1; clicked => { root.act("open"); } }
+                if root.d.state == 2 : Btn { icon: "\u{E768}"; text: @tr("Resume"); primary: true; horizontal-stretch: 1; clicked => { root.act("resume"); } }
+                if root.d.state == 3 : Btn { icon: "\u{E72C}"; text: @tr("Retry"); primary: true; horizontal-stretch: 1; clicked => { root.act("retry"); } }
+                if root.d.state <= 1 : Btn { icon: "\u{E769}"; text: @tr("Pause"); horizontal-stretch: 1; clicked => { root.act("pause"); } }
+            }
+            if root.d.mode == 2 : HorizontalLayout {
+                spacing: 6px;
+                Btn { icon: "\u{E768}"; text: @tr("Resume"); ghost: true; horizontal-stretch: 1; clicked => { root.act("resume"); } }
+                Btn { icon: "\u{E769}"; text: @tr("Pause"); ghost: true; horizontal-stretch: 1; clicked => { root.act("pause"); } }
+            }
             HorizontalLayout {
-                spacing: 8px;
-                if root.d.mode == 1 && root.d.state == 4 : Btn { icon: "\u{E8E5}"; text: @tr("Open"); primary: true; clicked => { root.act("open"); } }
-                if root.d.mode == 1 && root.d.state == 2 : Btn { icon: "\u{E768}"; text: @tr("Resume"); primary: true; clicked => { root.act("resume"); } }
-                if root.d.mode == 1 && root.d.state == 3 : Btn { icon: "\u{E72C}"; text: @tr("Retry"); primary: true; clicked => { root.act("retry"); } }
-                if root.d.mode == 1 && root.d.state <= 1 : Btn { icon: "\u{E769}"; text: @tr("Pause"); ghost: true; clicked => { root.act("pause"); } }
-                if root.d.mode == 1 : Btn { icon: "\u{E838}"; text: @tr("Folder"); ghost: true; clicked => { root.act("folder"); } }
-                if root.d.mode == 2 : Btn { icon: "\u{E768}"; text: @tr("Resume"); ghost: true; clicked => { root.act("resume"); } }
-                if root.d.mode == 2 : Btn { icon: "\u{E769}"; text: @tr("Pause"); ghost: true; clicked => { root.act("pause"); } }
-                Rectangle { horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; IconBtn { icon: "\u{E8C8}"; size: 14px; clicked => { root.act("copy"); } } }
-                VerticalLayout { alignment: center; IconBtn { icon: "\u{E74D}"; size: 14px; clicked => { root.act("remove"); } } }
+                alignment: space-between;
+                if root.d.mode == 1 : IconBtn { icon: "\u{E838}"; size: 14px; clicked => { root.act("folder"); } }
+                if root.d.mode == 1 : IconBtn { icon: "\u{E8C8}"; size: 14px; clicked => { root.act("copy"); } }
+                if root.d.mode == 2 : Rectangle { }
+                IconBtn { icon: "\u{E74D}"; size: 14px; clicked => { root.act("remove"); } }
             }
         }
     }
@@ -1280,6 +1385,15 @@ export component AppWindow inherits Window {
     in property <string> global-line;
     in property <string> global-area;
     in-out property <int> filter: 0;
+    // -1 = every category, otherwise a file type (see Kinds).
+    in-out property <int> category: -1;
+    in property <int> tab-all;
+    in property <int> tab-down;
+    in property <int> tab-queue;
+    in property <int> tab-done;
+    in property <int> tab-error;
+    in property <string> update-version;
+    callback open-update();
     in-out property <string> search;
     in property <int> n-all;
     in property <int> n-down;
@@ -1297,8 +1411,8 @@ export component AppWindow inherits Window {
     in-out property <bool> show-details: true;
     in-out property <bool> show-new: false;
     in-out property <string> new-urls;
-    property <bool> details-visible: root.show-details && root.width >= 1040px;
-    property <length> list-width: root.width - 224px - (root.details-visible ? 349px : 0px);
+    property <bool> details-visible: root.show-details && root.width >= 940px;
+    property <length> list-width: root.width - 224px - (root.details-visible ? 225px : 0px);
     // Narrow list: the time left moves next to the percentage.
     property <bool> compact: root.list-width < 730px;
     // Narrower still: one column, details under each name.
@@ -1330,7 +1444,8 @@ export component AppWindow inherits Window {
     in-out property <string> set-folder;
     in-out property <int> set-conns: 16;
     in-out property <int> set-parallel: 5;
-    in-out property <int> set-zoom: 0;
+    in-out property <bool> set-sort: true;
+    in-out property <bool> set-tray: true;
 
     forward-focus: keys;
 
@@ -1368,6 +1483,10 @@ export component AppWindow inherits Window {
     callback start-resize(int);
     callback clear-selection();
 
+    function pick-category(c: int) {
+        root.category = c;
+        root.set-filter(root.filter);
+    }
     function pick-filter(f: int) {
         root.filter = f;
         root.set-filter(f);
@@ -1427,7 +1546,6 @@ export component AppWindow inherits Window {
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.start-drag(); }
                 }
-                double-clicked => { root.toggle-max(); }
             }
             VerticalLayout {
                 padding-left: 10px;
@@ -1439,31 +1557,43 @@ export component AppWindow inherits Window {
                     height: 60px;
                     padding-left: 6px;
                     spacing: 10px;
-                    Image {
-                        width: 28px;
-                        height: 28px;
-                        y: (parent.height - self.height) / 2;
-                        source: @image-url("../assets/logo-64.png");
-                    }
-                    Text { text: "Ferry"; font-size: 17px; font-weight: 600; color: Theme.bright; vertical-alignment: center; letter-spacing: -0.2px; }
+                    Logo { size: 32px; y: (parent.height - self.height) / 2; }
+                    Text { text: "Ferry"; font-size: 19px; font-weight: 600; color: Theme.bright; vertical-alignment: center; letter-spacing: -0.2px; }
                 }
-                HorizontalLayout { padding-left: 11px; Cap { height: 30px; text: @tr("LIBRARY"); } }
-                SideItem { icon: "\u{E8FD}"; text: @tr("All downloads"); count: root.n-all; active: root.filter == 0; clicked => { root.pick-filter(0); } }
-                SideItem { icon: "\u{E896}"; text: @tr("Active"); count: root.n-down; active: root.filter == 1; clicked => { root.pick-filter(1); } }
-                SideItem { icon: "\u{E823}"; text: @tr("Queued"); count: root.n-queue; active: root.filter == 2; clicked => { root.pick-filter(2); } }
-                SideItem { icon: "\u{E73E}"; text: @tr("Completed"); count: root.n-done; active: root.filter == 3; clicked => { root.pick-filter(3); } }
-                SideItem { icon: "\u{E783}"; text: @tr("Failed"); count: root.n-error; active: root.filter == 4; clicked => { root.pick-filter(4); } }
-                if root.kinds.length > 0 : Rectangle { height: 12px; }
-                if root.kinds.length > 0 : HorizontalLayout { padding-left: 11px; Cap { height: 30px; text: @tr("FILE TYPES"); } }
+                HorizontalLayout { padding-left: 11px; Cap { height: 30px; text: @tr("CATEGORIES"); } }
+                SideItem { icon: "\u{E8FD}"; text: @tr("All downloads"); count: root.n-all; active: root.category == -1; clicked => { root.pick-category(-1); } }
                 for k in root.kinds : SideItem {
                     icon: Kinds.glyph(k.kind);
                     tint: Kinds.tint(k.kind);
                     text: Kinds.label(k.kind);
                     count: k.count;
-                    active: root.filter == 10 + k.kind;
-                    clicked => { root.pick-filter(10 + k.kind); }
+                    active: root.category == k.kind;
+                    clicked => { root.pick-category(k.kind); }
                 }
                 Rectangle { vertical-stretch: 1; min-height: 10px; }
+                // New version on GitHub.
+                if root.update-version != "" : Rectangle {
+                    height: 52px;
+                    border-radius: 10px;
+                    background: up.has-hover ? #e8b26a26 : #e8b26a14;
+                    animate background { duration: 120ms; }
+                    border-width: 1px;
+                    border-color: #e8b26a44;
+                    up := TouchArea { mouse-cursor: pointer; clicked => { root.open-update(); } }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        Glyph { width: 16px; text: "\u{E896}"; font-size: 15px; color: Theme.accent; }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            Text { text: @tr("Update available"); font-size: 13px; font-weight: 600; color: Theme.bright; overflow: elide; }
+                            Text { text: root.update-version + "  ·  " + @tr("Download"); font-family: Theme.mono; font-size: 10.5px; color: Theme.accent; overflow: elide; }
+                        }
+                    }
+                }
+                if root.update-version != "" : Rectangle { height: 8px; }
                 // Live speed card (no graph on short windows; the panel still has one).
                 Rectangle {
                     height: root.height < 700px ? 60px : 108px;
@@ -1521,22 +1651,6 @@ export component AppWindow inherits Window {
                         alignment: center;
                         Btn { height: 38px; icon: "\u{E710}"; text: root.width < 1040px ? "" : @tr("Add"); primary: true; clicked => { root.submit-link(); } }
                     }
-                    VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 38px;
-                            height: 38px;
-                            border-radius: 9px;
-                            background: opt.has-hover ? Theme.el2 : Theme.btn;
-                            border-width: 1px;
-                            border-color: Theme.border;
-                            opt := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.new-urls = link.text; link.clear(); root.show-new = true; }
-                            }
-                            Glyph { text: "\u{E9E9}"; font-size: 14px; color: opt.has-hover ? Theme.text : Theme.dim; }
-                        }
-                    }
                     Rectangle { horizontal-stretch: 0.3; min-width: 12px; }
                     VerticalLayout {
                         alignment: center;
@@ -1556,17 +1670,19 @@ export component AppWindow inherits Window {
                         IconBtn {
                             icon: "\u{E8A0}";
                             active: root.details-visible;
-                            enabled: root.width >= 1040px;
+                            enabled: root.width >= 940px;
                             clicked => { root.show-details = !root.show-details; root.details-toggled(root.show-details); }
                         }
                     }
                     VerticalLayout { alignment: center; IconBtn { icon: "\u{E713}"; clicked => { root.open-settings(); root.show-settings = true; } } }
                     Rectangle { width: 4px; }
+                    Rectangle { width: 1px; height: 20px; y: (parent.height - 20px) / 2; background: Theme.line; }
                     HorizontalLayout {
-                        alignment: start;
-                        CaptionBtn { height: 40px; icon: "\u{E921}"; clicked => { root.minimize(); } }
-                        CaptionBtn { height: 40px; icon: root.win-max ? "\u{E923}" : "\u{E922}"; clicked => { root.toggle-max(); } }
-                        CaptionBtn { height: 40px; icon: "\u{E8BB}"; close: true; clicked => { root.close-window(); } }
+                        padding-right: 12px;
+                        spacing: 2px;
+                        VerticalLayout { alignment: center; CaptionBtn { icon: "\u{E921}"; clicked => { root.minimize(); } } }
+                        VerticalLayout { alignment: center; CaptionBtn { icon: root.win-max ? "\u{E923}" : "\u{E922}"; clicked => { root.toggle-max(); } } }
+                        VerticalLayout { alignment: center; CaptionBtn { icon: "\u{E8BB}"; close: true; clicked => { root.close-window(); } } }
                     }
                 }
             }
@@ -1576,9 +1692,24 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    // Status tabs
+                    Rectangle {
+                        height: 46px;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 2px;
+                            alignment: start;
+                            VerticalLayout { alignment: center; Tab { text: @tr("All"); count: root.tab-all; active: root.filter == 0; clicked => { root.pick-filter(0); } } }
+                            VerticalLayout { alignment: center; Tab { text: @tr("Active"); count: root.tab-down; active: root.filter == 1; clicked => { root.pick-filter(1); } } }
+                            VerticalLayout { alignment: center; Tab { text: @tr("Queued"); count: root.tab-queue; active: root.filter == 2; clicked => { root.pick-filter(2); } } }
+                            VerticalLayout { alignment: center; Tab { text: @tr("Done"); count: root.tab-done; active: root.filter == 3; clicked => { root.pick-filter(3); } } }
+                            VerticalLayout { alignment: center; Tab { text: @tr("Failed"); count: root.tab-error; active: root.filter == 4; clicked => { root.pick-filter(4); } } }
+                        }
+                    }
                     // Column header
                     Rectangle {
-                        height: 34px;
+                        height: 30px;
                         HorizontalLayout {
                             padding-left: 62px;
                             padding-right: 14px;
@@ -1645,7 +1776,7 @@ export component AppWindow inherits Window {
                 }
                 if root.details-visible : Rectangle { width: 1px; background: Theme.line; }
                 if root.details-visible : Inspector {
-                    width: 348px;
+                    width: 224px;
                     d: root.details;
                     spark-line: root.detail-line;
                     spark-area: root.detail-area;
@@ -1700,9 +1831,9 @@ export component AppWindow inherits Window {
 
     // Resize handles around the frameless window.
     if !root.win-max : TouchArea { x: 0; y: 0; width: 5px; height: root.height; mouse-cursor: MouseCursor.ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(3); } } }
-    if !root.win-max : TouchArea { x: root.width - 5px; y: 40px; width: 5px; height: root.height - 40px; mouse-cursor: MouseCursor.ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(1); } } }
+    if !root.win-max : TouchArea { x: root.width - 5px; y: 0; width: 5px; height: root.height; mouse-cursor: MouseCursor.ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(1); } } }
     if !root.win-max : TouchArea { x: 0; y: root.height - 5px; width: root.width; height: 5px; mouse-cursor: MouseCursor.ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(2); } } }
-    if !root.win-max : TouchArea { x: 0; y: 0; width: root.width - 140px; height: 4px; mouse-cursor: MouseCursor.ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(0); } } }
+    if !root.win-max : TouchArea { x: 0; y: 0; width: root.width; height: 4px; mouse-cursor: MouseCursor.ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(0); } } }
     if !root.win-max : TouchArea { x: root.width - 10px; y: root.height - 10px; width: 10px; height: 10px; mouse-cursor: MouseCursor.nwse-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(5); } } }
     if !root.win-max : TouchArea { x: 0; y: root.height - 10px; width: 10px; height: 10px; mouse-cursor: MouseCursor.nesw-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(6); } } }
 
@@ -1752,7 +1883,8 @@ export component AppWindow inherits Window {
         folder <=> root.set-folder;
         conns <=> root.set-conns;
         parallel <=> root.set-parallel;
-        zoom <=> root.set-zoom;
+        sort <=> root.set-sort;
+        tray <=> root.set-tray;
         cancel => { root.show-settings = false; keys.focus(); }
         save => { root.show-settings = false; root.save-settings(); keys.focus(); }
         browse(cur) => { return root.browse-folder(cur); }

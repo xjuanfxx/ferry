@@ -2,6 +2,9 @@
 
 mod aria2;
 mod history;
+#[cfg(windows)]
+mod tray;
+mod update;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -65,6 +68,8 @@ struct PendingAdd {
     name: Option<String>,
     conns: u32,
     dir: String,
+    /// Put each link in its category subfolder of `dir`.
+    sort: bool,
     conflicts: VecDeque<(String, Option<String>)>, // (url, existing gid)
 }
 
@@ -164,16 +169,42 @@ fn kind_name(k: i32) -> String {
     }
 }
 
-/// filter: 0 all, 1 active, 2 queued/paused, 3 completed, 4 failed, 10+kind = file type.
-fn matches(filter: i32, i: &Item) -> bool {
+/// Status tab: 0 all, 1 active, 2 queued/paused, 3 completed, 4 failed.
+fn matches_status(filter: i32, i: &Item) -> bool {
     let st = state_of(i);
     match filter {
         1 => st == 0,
         2 => st == 1 || st == 2,
         3 => st == 4,
         4 => st == 3,
-        f if f >= 10 => kind_of(&i.name) == f - 10,
         _ => true,
+    }
+}
+
+/// Category from the sidebar: -1 = all, otherwise a file type.
+fn matches_category(category: i32, i: &Item) -> bool {
+    category < 0 || kind_of(&i.name) == category
+}
+
+/// Subfolder for a file type when "category folders" is on (None = keep the base folder).
+fn category_folder(kind: i32) -> Option<&'static str> {
+    match kind {
+        1 => Some("Video"),
+        2 => Some("Music"),
+        3 => Some("Compressed"),
+        4 => Some("Documents"),
+        5 => Some("Programs"),
+        6 => Some("Images"),
+        7 => Some("Disk images"),
+        _ => None,
+    }
+}
+
+/// Where a link is saved: the base folder, or its category subfolder.
+fn target_dir(base: &str, file: &str, sort: bool) -> String {
+    match category_folder(kind_of(file)).filter(|_| sort) {
+        Some(sub) => Path::new(base).join(sub).to_string_lossy().to_string(),
+        None => base.to_string(),
     }
 }
 
@@ -284,6 +315,14 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             let p = progress_of(i);
             let hist = s.item_speeds.get(&i.gid);
             d.mode = 1;
+            d.status = match st {
+                0 => tr("Downloading", "Descargando"),
+                1 => tr("Queued", "En cola"),
+                2 => tr("Paused", "Pausada"),
+                3 => tr("Failed", "Error"),
+                _ => tr("Completed", "Completada"),
+            }
+            .into();
             d.name = i.name.clone().into();
             d.url = short_url(&i.url).into();
             d.kind = kind_of(&i.name);
@@ -412,6 +451,7 @@ fn refresh(ui: &AppWindow) {
         let mut s = s.borrow_mut();
         let Some(s) = s.as_mut() else { return };
         let f = ui.get_filter();
+        let cat = ui.get_category();
         let q = ui.get_search().to_lowercase();
         let present: HashSet<&String> = s.items.iter().map(|i| &i.gid).collect();
         s.selected.retain(|g| present.contains(g));
@@ -419,7 +459,7 @@ fn refresh(ui: &AppWindow) {
         let vis: Vec<&Item> = s
             .items
             .iter()
-            .filter(|i| matches(f, i))
+            .filter(|i| matches_category(cat, i) && matches_status(f, i))
             .filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
             .collect();
         let rows: Vec<TaskData> = vis.iter().map(|i| to_row(i, s.selected.contains(&i.gid))).collect();
@@ -437,12 +477,18 @@ fn refresh(ui: &AppWindow) {
             s.visible = new_visible;
         }
 
-        // File types present, in a fixed order.
+        // Every category, in a fixed order (they are also download folders).
         let kinds: Vec<KindCount> = [1, 2, 3, 4, 5, 6, 7, 0]
             .iter()
             .map(|k| KindCount { kind: *k, count: s.items.iter().filter(|i| kind_of(&i.name) == *k).count() as i32 })
-            .filter(|k| k.count > 0)
             .collect();
+        // Tab counts inside the chosen category.
+        let in_cat = |want: &dyn Fn(i32) -> bool| s.items.iter().filter(|i| matches_category(cat, i) && want(state_of(i))).count() as i32;
+        ui.set_tab_all(in_cat(&|_| true));
+        ui.set_tab_down(in_cat(&|st| st == 0));
+        ui.set_tab_queue(in_cat(&|st| st == 1 || st == 2));
+        ui.set_tab_done(in_cat(&|st| st == 4));
+        ui.set_tab_error(in_cat(&|st| st == 3));
         if s.kinds.iter().collect::<Vec<_>>() != kinds {
             s.kinds.set_vec(kinds);
         }
@@ -524,6 +570,13 @@ fn push_speed(ui: &AppWindow, down: u64, up: u64) {
             if up > 0 {
                 sub.push_str(&format!("  ·  ↑ {}/s", human(up)));
             }
+            #[cfg(windows)]
+            TRAY.with(|t| {
+                if let Some(t) = t.borrow_mut().as_mut() {
+                    let tip = if active > 0 { format!("Ferry  ·  {}/s  ·  {sub}", human(down)) } else { "Ferry".to_string() };
+                    t.set_tip(&tip);
+                }
+            });
             ui.set_speed_sub(sub.into());
         }
     });
@@ -697,13 +750,6 @@ fn open_in_explorer(arg: String) {
     let _ = cmd.spawn();
 }
 
-/// Interface size choices in Settings (index 0 = 100%, the default).
-const ZOOMS: [f32; 4] = [1.0, 1.15, 1.25, 1.5];
-
-fn zoom_setting(s: &serde_json::Value) -> i32 {
-    s.get("zoom").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 3) as i32
-}
-
 /// Windows' scale for this machine (1.0 = 100 %).
 #[cfg(windows)]
 fn system_scale() -> f32 {
@@ -723,18 +769,6 @@ fn system_scale() -> f32 {
     1.0
 }
 
-/// Scales the whole UI (Windows' scale × the interface size from Settings).
-/// Slint reads this when the window is created, so a change needs a restart.
-/// Returns the factor in use.
-fn set_ui_scale(idx: i32) -> f32 {
-    if let Some(f) = std::env::var("SLINT_SCALE_FACTOR").ok().and_then(|v| v.parse::<f32>().ok()) {
-        return f;
-    }
-    let f = system_scale() * ZOOMS[idx.clamp(0, 3) as usize];
-    std::env::set_var("SLINT_SCALE_FACTOR", format!("{f:.3}"));
-    f
-}
-
 /// Usable screen area in pixels (without the taskbar).
 #[cfg(windows)]
 fn work_area() -> (f32, f32) {
@@ -750,12 +784,106 @@ fn work_area() -> (f32, f32) {
     (f32::MAX, f32::MAX)
 }
 
-/// Opening size: 1060×660 at the chosen scale (like Rayburst), at most about two thirds of the screen.
+/// Opening size: 1060×660 at Windows' scale (like Rayburst), at most about two thirds of the screen.
 fn initial_size(ui: &AppWindow, scale: f32) {
     let (sw, sh) = work_area();
     let w = (1060.0 * scale).min(sw * 0.66).max((900.0 * scale).min(sw * 0.92));
     let h = (660.0 * scale).min(sh * 0.75).max((500.0 * scale).min(sh * 0.92));
     ui.window().set_size(slint::PhysicalSize::new(w as u32, h as u32));
+}
+
+/// Windows runs its own move/resize loop after a drag starts, so Slint never
+/// sees the mouse button go up and its touch area stays "pressed" (the next
+/// drag then does nothing). Tell Slint the button is up, far off any control.
+fn release_pointer(ui: &AppWindow) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let position = slint::LogicalPosition::new(-10_000.0, -10_000.0);
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    ui.window().dispatch_event(WindowEvent::PointerExited);
+}
+
+thread_local! {
+    static UPDATE_URL: RefCell<String> = const { RefCell::new(String::new()) };
+    static APP_CTX: RefCell<Option<(slint::Weak<AppWindow>, Rc<Sender<Cmd>>)>> = const { RefCell::new(None) };
+}
+#[cfg(windows)]
+thread_local! {
+    static TRAY: RefCell<Option<tray::Tray>> = const { RefCell::new(None) };
+}
+
+/// Explorer restarted: put the tray icon back.
+#[cfg(windows)]
+pub(crate) fn tray_readd() {
+    TRAY.with(|t| {
+        if let Some(t) = t.borrow().as_ref() {
+            t.readd();
+        }
+    });
+}
+
+#[cfg(windows)]
+fn tray_labels() {
+    tray::set_labels(
+        tr("Show Ferry", "Mostrar Ferry"),
+        tr("Pause all", "Pausar todo"),
+        tr("Resume all", "Reanudar todo"),
+        tr("Quit", "Salir"),
+    );
+}
+
+fn show_window(ui: &AppWindow) {
+    let _ = ui.show();
+    with_winit(ui, |win| {
+        win.set_minimized(false);
+        win.focus_window();
+    });
+}
+
+/// Runs on the Slint event loop (see tray.rs).
+#[cfg(windows)]
+fn on_tray(ev: tray::TrayEvent) {
+    APP_CTX.with(|a| {
+        let a = a.borrow();
+        let Some((w, tx)) = a.as_ref() else { return };
+        let Some(ui) = w.upgrade() else { return };
+        let gids = |want: &dyn Fn(i32) -> bool| -> Vec<String> {
+            ST.with(|s| s.borrow().as_ref().map(|s| s.items.iter().filter(|i| want(state_of(i))).map(|i| i.gid.clone()).collect()).unwrap_or_default())
+        };
+        match ev {
+            tray::TrayEvent::Show => show_window(&ui),
+            tray::TrayEvent::PauseAll => {
+                let g = gids(&|st| st == 0 || st == 1);
+                if !g.is_empty() {
+                    let _ = tx.send(Cmd::Pause(g));
+                }
+            }
+            tray::TrayEvent::ResumeAll => {
+                let g = gids(&|st| st == 2);
+                if !g.is_empty() {
+                    let _ = tx.send(Cmd::Resume(g));
+                }
+            }
+            tray::TrayEvent::Quit => {
+                let _ = slint::quit_event_loop();
+            }
+        }
+    });
+}
+
+/// Sends the links grouped by their target folder (category folders).
+fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: u32, base: &str, sort: bool, overwrite: bool) {
+    let mut groups: Vec<(String, Vec<String>)> = vec![];
+    for u in urls {
+        let file = name.clone().unwrap_or_else(|| guess_name(&u));
+        let dir = target_dir(base, &file, sort);
+        match groups.iter_mut().find(|(d, _)| *d == dir) {
+            Some((_, v)) => v.push(u),
+            None => groups.push((dir, vec![u])),
+        }
+    }
+    for (dir, urls) in groups {
+        let _ = tx.send(Cmd::Add { urls, name: name.clone(), conns, dir, overwrite });
+    }
 }
 
 fn with_winit(ui: &AppWindow, f: impl FnOnce(&slint::winit_030::winit::window::Window)) {
@@ -776,8 +904,7 @@ fn main() {
     let settings = load_settings(&data_dir);
     let lang = settings.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     apply_language(lang);
-    let zoom = zoom_setting(&settings);
-    let scale = set_ui_scale(zoom);
+    let scale = system_scale();
     let ui = AppWindow::new().expect("window");
     initial_size(&ui, scale);
     let start_dir = settings
@@ -792,8 +919,9 @@ fn main() {
     ui.set_default_conns(conns);
     let settings = Rc::new(RefCell::new(settings));
     let cfg_dir = data_dir.clone();
-    // Set when the interface size changes: Ferry reopens itself after closing.
-    let restart = Rc::new(std::cell::Cell::new(false));
+    // Close button: hide to the tray (default) or quit.
+    let tray_close = Rc::new(std::cell::Cell::new(settings.borrow().get("tray").and_then(|v| v.as_bool()).unwrap_or(true)));
+    let sort_folders = Rc::new(std::cell::Cell::new(settings.borrow().get("sort").and_then(|v| v.as_bool()).unwrap_or(true)));
 
     ui.set_show_details(settings.borrow().get("details").and_then(|v| v.as_bool()).unwrap_or(true));
     let model = Rc::new(VecModel::<TaskData>::default());
@@ -885,9 +1013,11 @@ fn main() {
     {
         let w = ui.as_weak();
         ui.on_start_drag(move || {
-            with_winit(&w.unwrap(), |win| {
+            let ui = w.unwrap();
+            with_winit(&ui, |win| {
                 let _ = win.drag_window();
-            })
+            });
+            release_pointer(&ui);
         });
     }
     {
@@ -903,8 +1033,32 @@ fn main() {
         let w = ui.as_weak();
         ui.on_minimize(move || w.unwrap().window().set_minimized(true));
     }
-    ui.on_close_window(|| {
-        let _ = slint::quit_event_loop();
+    {
+        let w = ui.as_weak();
+        let tray_close = tray_close.clone();
+        ui.on_close_window(move || {
+            let tray_up = {
+                #[cfg(windows)]
+                {
+                    TRAY.with(|t| t.borrow().is_some())
+                }
+                #[cfg(not(windows))]
+                {
+                    false
+                }
+            };
+            if tray_close.get() && tray_up {
+                let _ = w.unwrap().hide();
+            } else {
+                let _ = slint::quit_event_loop();
+            }
+        });
+    }
+    ui.on_open_update(|| {
+        let url = UPDATE_URL.with(|u| u.borrow().clone());
+        if !url.is_empty() {
+            open_in_explorer(format!("\"{url}\""));
+        }
     });
     {
         let w = ui.as_weak();
@@ -918,9 +1072,11 @@ fn main() {
                 5 => R::SouthEast,
                 _ => R::SouthWest,
             };
-            with_winit(&w.unwrap(), |win| {
+            let ui = w.unwrap();
+            with_winit(&ui, |win| {
                 let _ = win.drag_resize_window(d);
-            })
+            });
+            release_pointer(&ui);
         });
     }
 
@@ -1168,6 +1324,7 @@ fn main() {
         let settings = settings.clone();
         let cfg_dir = cfg_dir.clone();
         let dup = dup.clone();
+        let sort_folders = sort_folders.clone();
         ui.on_add_download(move |urls: SharedString, name: SharedString, conns: i32, dir: SharedString| {
             let urls: Vec<String> = urls.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
             if urls.is_empty() {
@@ -1178,6 +1335,8 @@ fn main() {
             let dir = dir.trim().to_string();
             let conns = conns.clamp(1, 16) as u32;
             let ui = w.unwrap();
+            // Category subfolders only for the usual folder, not one picked for this download.
+            let sort = sort_folders.get() && ui.get_default_dir().as_str() == dir;
             if ui.get_default_dir().as_str() != dir {
                 ui.set_default_dir(dir.clone().into());
                 let mut s = settings.borrow_mut();
@@ -1194,7 +1353,7 @@ fn main() {
                 for u in urls {
                     let existing = items.iter().find(|i| i.url == u).map(|i| i.gid.clone());
                     let file = name.clone().unwrap_or_else(|| guess_name(&u));
-                    let on_disk = !file.is_empty() && Path::new(&dir).join(&file).is_file();
+                    let on_disk = !file.is_empty() && Path::new(&target_dir(&dir, &file, sort)).join(&file).is_file();
                     if existing.is_some() || on_disk {
                         conflicts.push_back((u, existing));
                     } else {
@@ -1203,10 +1362,10 @@ fn main() {
                 }
             });
             if !fresh.is_empty() {
-                let _ = tx.send(Cmd::Add { urls: fresh, name: name.clone(), conns, dir: dir.clone(), overwrite: false });
+                send_adds(&tx, fresh, &name, conns, &dir, sort, false);
             }
             if !conflicts.is_empty() {
-                let p = PendingAdd { name, conns, dir, conflicts };
+                let p = PendingAdd { name, conns, dir, sort, conflicts };
                 ask_duplicate(&ui, &p);
                 *dup.borrow_mut() = Some(p);
             }
@@ -1225,12 +1384,13 @@ fn main() {
             match choice {
                 0 | 1 => {
                     let urls: Vec<String> = batch.iter().map(|(u, _)| u.clone()).collect();
-                    let _ = tx.send(Cmd::Add { urls, name: p.name.clone(), conns: p.conns, dir: p.dir.clone(), overwrite: choice == 1 });
+                    send_adds(&tx, urls, &p.name, p.conns, &p.dir, p.sort, choice == 1);
                 }
                 2 => {
                     let gids: Vec<String> = batch.iter().filter_map(|(_, g)| g.clone()).collect();
                     if !gids.is_empty() {
                         ui.set_filter(0);
+                        ui.set_category(-1);
                         ui.set_search("".into());
                         select_only(&gids);
                         refresh(&ui);
@@ -1281,7 +1441,8 @@ fn main() {
             ui.set_set_folder(ui.get_default_dir());
             ui.set_set_conns(ui.get_default_conns());
             ui.set_set_parallel(s.get("parallel").and_then(|v| v.as_i64()).unwrap_or(5) as i32);
-            ui.set_set_zoom(zoom_setting(&s));
+            ui.set_set_sort(s.get("sort").and_then(|v| v.as_bool()).unwrap_or(true));
+            ui.set_set_tray(s.get("tray").and_then(|v| v.as_bool()).unwrap_or(true));
         });
     }
     {
@@ -1289,21 +1450,23 @@ fn main() {
         let tx = tx.clone();
         let settings = settings.clone();
         let cfg_dir = cfg_dir.clone();
-        let restart = restart.clone();
-        let zoom_now = zoom;
+        let tray_close = tray_close.clone();
+        let sort_folders = sort_folders.clone();
         ui.on_save_settings(move || {
             let ui = w.unwrap();
             let lang = ui.get_set_lang();
             let folder = ui.get_set_folder().trim().to_string();
             let conns = ui.get_set_conns().clamp(1, 16);
             let parallel = ui.get_set_parallel().clamp(1, 10);
-            let zoom = ui.get_set_zoom().clamp(0, 3);
+            let sort = ui.get_set_sort();
+            let tray = ui.get_set_tray();
             {
                 let mut s = settings.borrow_mut();
                 s["lang"] = serde_json::json!(lang);
                 s["conns"] = serde_json::json!(conns);
                 s["parallel"] = serde_json::json!(parallel);
-                s["zoom"] = serde_json::json!(zoom);
+                s["sort"] = serde_json::json!(sort);
+                s["tray"] = serde_json::json!(tray);
                 if !folder.is_empty() {
                     s["last_dir"] = serde_json::json!(folder);
                 }
@@ -1314,13 +1477,12 @@ fn main() {
             }
             ui.set_default_conns(conns);
             apply_language(lang);
+            #[cfg(windows)]
+            tray_labels();
+            tray_close.set(tray);
+            sort_folders.set(sort);
             let _ = tx.send(Cmd::SetParallel(parallel as u32));
             refresh(&ui);
-            if zoom != zoom_now {
-                // The new size only takes effect in a new window: reopen Ferry.
-                restart.set(true);
-                let _ = slint::quit_event_loop();
-            }
         });
     }
 
@@ -1357,17 +1519,43 @@ fn main() {
             }
         });
     }
-    slint::run_event_loop().expect("event loop");
+    APP_CTX.with(|a| *a.borrow_mut() = Some((ui.as_weak(), tx.clone())));
+    #[cfg(windows)]
+    {
+        tray_labels();
+        let t = tray::Tray::new(on_tray, "Ferry");
+        TRAY.with(|slot| *slot.borrow_mut() = t);
+    }
+
+    // Look for a new version shortly after start, then twice a day.
+    {
+        let w = ui.as_weak();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            loop {
+                if let Some(r) = update::check() {
+                    let w = w.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        UPDATE_URL.with(|u| *u.borrow_mut() = r.url);
+                        if let Some(ui) = w.upgrade() {
+                            ui.set_update_version(r.version.into());
+                        }
+                    });
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(12 * 3600));
+            }
+        });
+    }
+
+    // Keeps running while the window is hidden in the tray.
+    slint::run_event_loop_until_quit().expect("event loop");
     let _ = ui.hide();
+    #[cfg(windows)]
+    TRAY.with(|t| t.borrow_mut().take());
 
     let _ = tx.send(Cmd::Quit);
     if let Some(w) = worker {
         let _ = w.join();
-    }
-    // Only after aria2 has saved the session, so the new instance resumes everything.
-    if restart.get() {
-        if let Ok(exe) = std::env::current_exe() {
-            let _ = std::process::Command::new(exe).env_remove("SLINT_SCALE_FACTOR").spawn();
-        }
     }
 }

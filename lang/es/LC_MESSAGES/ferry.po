@@ -279,3 +279,42 @@ msgstr "DISCO"
 
 msgid "RECENT"
 msgstr "RECIENTES"
+
+msgid "TASK DETAILS"
+msgstr "DETALLES"
+
+msgid "DONE"
+msgstr "COMPLETAS"
+
+msgid "CATEGORIES"
+msgstr "CATEGORÍAS"
+
+msgid "Update available"
+msgstr "Actualización disponible"
+
+msgid "Done"
+msgstr "Completas"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Finished"
+msgstr "Terminada"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Total size"
+msgstr "Tamaño total"
+
+msgid "Category folders"
+msgstr "Carpetas por categoría"
+
+msgid "Save each category in its own subfolder"
+msgstr "Guardar cada categoría en su propia subcarpeta"
+
+msgid "When closing"
+msgstr "Al cerrar"
+
+msgid "Keep Ferry running in the tray"
+msgstr "Mantener Ferry en la bandeja"
