@@ -767,8 +767,6 @@ component Modal inherits Rectangle {
     opacity: 0;
     init => { self.opacity = 1; }
     animate opacity { duration: 140ms; easing: ease-out; }
-    // Clicking the dimmed area closes the dialog.
-    TouchArea { clicked => { root.dismiss(); } }
     FocusScope {
         width: parent.width;
         height: parent.height;
@@ -776,6 +774,9 @@ component Modal inherits Rectangle {
             if (e.text == Key.Escape) { root.dismiss(); return accept; }
             reject
         }
+        // Clicking the dimmed area closes the dialog. It has to sit inside the
+        // FocusScope, which takes clicks for itself.
+        TouchArea { clicked => { root.dismiss(); } }
         Rectangle {
             width: root.card-width;
             height: root.card-height;

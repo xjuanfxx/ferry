@@ -18,7 +18,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 ## Decisiones de arquitectura
 
 - **Interfaz:** Rust + [Slint](https://slint.dev) con **renderizado por software**. Medido en el prototipo: ~6 MB privados y 25 MB en uso. Sin WebView, sin Java, sin GPU.
-- **Motor de descargas:** **aria2** (o su fork `aria2-next`, el mismo que usa Rayburst) como proceso aparte, controlado por JSON-RPC en `127.0.0.1` con un token secreto aleatorio en cada arranque.
+- **Motor de descargas:** [`aria2-next`](https://github.com/AnInsomniacy/aria2-next) 3.1.3 (fork de aria2, el mismo que usa Rayburst) como proceso aparte, junto a `ferry.exe`. Guarda su estado en `%APPDATA%\Ferry\state` (`--state-dir`). Sigue funcionando con el `aria2c.exe` original. Se controla por JSON-RPC en `127.0.0.1` con un token secreto aleatorio en cada arranque.
   - Nos da gratis: multiconexión, reanudación, HTTP/HTTPS/FTP/SFTP, BitTorrent, magnet, metalink, límites de velocidad y proxy.
   - Licencia: aria2 es GPL-2.0. Si lo **incluimos como ejecutable aparte**, hay que distribuir su licencia y ofrecer su código fuente. La app en sí puede tener la licencia que quieras.
 - **Persistencia:**
@@ -57,8 +57,16 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - **Pie:** elementos, activas y completas, y «Quitar completadas».
 - **Todo lo dibuja la app:** menú, diálogos y campos. Única excepción: el explorador de carpetas de Windows.
 - **Idioma:** inglés por defecto. En Ajustes: Sistema, English o Español.
-- **Tamaño de la interfaz:** el diseño base ya es grande: letras e iconos un 15 % más grandes que en v2, y también controles más altos. La ventana se abre a 1060×660, como Rayburst, y nunca ocupa más de dos tercios de la pantalla. El tamaño mínimo es 900×500. En Ajustes hay zoom opcional: 100 % (por defecto), 115 %, 125 % o 150 %. El zoom agranda la ventana entera, se multiplica por la escala de Windows y reinicia Ferry después de que aria2 guarde la sesión. La ventana nunca se abre más grande que la pantalla.
+- **Tamaño de la interfaz:** el diseño base ya es grande: letras e iconos un 15 % más grandes que en v2, y también controles más altos. La ventana se abre a 1060×660, como Rayburst, y nunca ocupa más de dos tercios de la pantalla. El tamaño mínimo es 900×500. El ajuste de zoom se quitó (v3): solo se usa la escala de Windows. La ventana nunca se abre más grande que la pantalla.
 - **Memoria:** la interfaz ocupa 10,6 MB privados con 3 descargas activas (antes 7,7 MB).
+
+- **v3 (04/12/2026):**
+  - Barra lateral con **categorías** (Todas, Vídeo, Audio, Comprimidos, Documentos, Programas, Imágenes, Imágenes de disco, Otros) y pestañas de estado arriba de la lista (Todas · Activas · En cola · Hechas · Fallidas), con contadores.
+  - Las descargas a la carpeta por defecto van a una subcarpeta por categoría (`Descargas\Video`…). Se puede desactivar en Ajustes.
+  - Panel derecho estrecho (224 px, como la barra lateral): resumen o «Detalles de la tarea» al seleccionar.
+  - Icono en la bandeja: clic = mostrar; menú con Mostrar · Pausar todo · Reanudar todo · Salir. Cerrar la ventana la deja en la bandeja (desactivable).
+  - Aviso de actualización arriba de la tarjeta de velocidad (consulta GitHub Releases al arrancar y cada 12 h, sin descargar nada).
+  - Logo vectorial más grande; los diálogos se cierran al hacer clic fuera; botones de la ventana centrados; animaciones ligeras; doble clic en la barra lateral ya no maximiza; arreglo de la ventana que dejaba de moverse.
 
 ## Funciones y fases
 
@@ -131,7 +139,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 
   Con varios enlaces repetidos, la casilla «Hacer lo mismo con todos» aplica la misma respuesta a todos.
 - [x] **Buscador** en la barra de título y **Ctrl+V** para pegar enlaces del portapapeles en «Nueva descarga».
-- [ ] Icono en la bandeja del sistema con velocidad, y minimizar a la bandeja.
+- [x] Icono en la bandeja del sistema con velocidad, y minimizar a la bandeja.
 - [ ] Notificaciones nativas al terminar o fallar.
 - [ ] Una sola instancia: abrir la app otra vez enfoca la ventana existente y le pasa las URLs.
 - [ ] Tema claro / oscuro / según el sistema.
@@ -153,7 +161,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 ### Fase 4 — Control avanzado
 - [ ] Límite de velocidad global y por descarga.
 - [ ] Programador: descargar solo en ciertas horas o días, y apagar o suspender el equipo al terminar.
-- [ ] Categorías automáticas por extensión, con una carpeta por categoría.
+- [x] Categorías automáticas por extensión, con una carpeta por categoría.
 - [ ] Colas múltiples con prioridad.
 - [ ] Proxy (HTTP/SOCKS) y detección del proxy del sistema.
 - [ ] Reintentos automáticos configurables y verificación de checksum (MD5/SHA).
@@ -161,7 +169,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 
 ### Fase 5 — Pulido y distribución
 - [ ] Instalador (MSI o NSIS) y versión portable.
-- [ ] Actualizaciones automáticas (canales estable y beta).
+- [ ] Actualizaciones automáticas (canales estable y beta). Ya avisa de versiones nuevas.
 - [x] Idiomas: inglés y español (`lang/es/LC_MESSAGES/ferry.po`).
 - [ ] Más idiomas.
 - [ ] Builds para Linux y macOS (Slint y aria2 son multiplataforma).
@@ -182,8 +190,7 @@ $env:CARGO_TARGET_DIR = "$env:TEMP\ferry-target"   # evita el límite de 260 car
 cargo build --release
 ```
 
-Mientras no incluyamos aria2 con la app, Ferry lo busca así:
-1. `aria2c.exe` o `aria2-next.exe` junto a `ferry.exe`.
+Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/releases)) junto a `ferry.exe`. Ferry busca el motor así:
+1. `aria2-next.exe` o `aria2c.exe` junto a `ferry.exe`.
 2. La variable de entorno `FERRY_ARIA2` (o `NIMBO_ARIA2`).
-3. `C:\Program Files\Rayburst\aria2-next.exe` (solo para desarrollo).
-4. `aria2c` en el `PATH`.
+3. `aria2c` en el `PATH`.

@@ -832,6 +832,8 @@ fn tray_labels() {
 }
 
 fn show_window(ui: &AppWindow) {
+    // The pointer left through the close button while the window was hidden.
+    release_pointer(ui);
     let _ = ui.show();
     with_winit(ui, |win| {
         win.set_minimized(false);
