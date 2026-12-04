@@ -800,6 +800,18 @@ fn initial_size(ui: &AppWindow, scale: f32) {
     let w = (1060.0 * scale).min(sw * 0.66).max((900.0 * scale).min(sw * 0.92));
     let h = (660.0 * scale).min(sh * 0.75).max((500.0 * scale).min(sh * 0.92));
     ui.window().set_size(slint::PhysicalSize::new(w as u32, h as u32));
+    // Open in the middle of the screen (above the taskbar), like the popups.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+        let mut wa: RECT = std::mem::zeroed();
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) != 0 {
+            let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
+            let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
+            ui.window().set_position(slint::PhysicalPosition::new(x.max(wa.left as f32) as i32, y.max(wa.top as f32) as i32));
+        }
+    }
 }
 
 /// Windows runs its own move/resize loop after a drag starts, so Slint never
