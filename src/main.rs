@@ -3,6 +3,8 @@
 mod aria2;
 mod history;
 mod browser;
+mod host;
+mod popup;
 #[cfg(windows)]
 mod chrome;
 #[cfg(windows)]
@@ -10,7 +12,7 @@ mod tray;
 mod update;
 
 use aria2::{Cmd, Item, Snapshot};
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -546,6 +548,7 @@ fn refresh(ui: &AppWindow) {
         ui.set_details(d);
         ui.set_detail_line(line.into());
         ui.set_detail_area(area.into());
+        popup::update(&s.items);
     });
 }
 
@@ -806,6 +809,8 @@ fn release_pointer(ui: &AppWindow) {
 }
 
 thread_local! {
+    /// "Category folders" setting, for downloads that come from the browser.
+    static SORT_FOLDERS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     static UPDATE_URL: RefCell<String> = const { RefCell::new(String::new()) };
     static APP_CTX: RefCell<Option<(slint::Weak<AppWindow>, Rc<Sender<Cmd>>)>> = const { RefCell::new(None) };
 }
@@ -834,16 +839,6 @@ fn tray_labels() {
     );
 }
 
-/// (scale factor, maximized) of the main window, for the native hit test.
-#[cfg(windows)]
-pub(crate) fn window_scale() -> Option<(f32, bool)> {
-    APP_CTX.with(|a| {
-        let a = a.borrow();
-        let ui = a.as_ref()?.0.upgrade()?;
-        Some((ui.window().scale_factor(), ui.window().is_maximized()))
-    })
-}
-
 /// 0 = a control (or a dialog is open), 1 = top bar, 2 = sidebar. Logical pixels.
 #[cfg(windows)]
 pub(crate) fn drag_zone(x: f32, y: f32) -> i32 {
@@ -868,6 +863,7 @@ fn show_window(ui: &AppWindow) {
     // The pointer left through the close button while the window was hidden.
     release_pointer(ui);
     let _ = ui.show();
+    native_setup(ui.as_weak(), false);
     with_winit(ui, |win| {
         win.set_minimized(false);
         win.focus_window();
@@ -906,7 +902,8 @@ fn on_tray(ev: tray::TrayEvent) {
 }
 
 /// Sends the links grouped by their target folder (category folders).
-fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: u32, base: &str, sort: bool, overwrite: bool) {
+#[allow(clippy::too_many_arguments)]
+fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: u32, base: &str, sort: bool, overwrite: bool, paused: bool) {
     let mut groups: Vec<(String, Vec<String>)> = vec![];
     for u in urls {
         let file = name.clone().unwrap_or_else(|| guess_name(&u));
@@ -917,7 +914,7 @@ fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: 
         }
     }
     for (dir, urls) in groups {
-        let _ = tx.send(Cmd::Add { urls, name: name.clone(), conns, dir, overwrite });
+        let _ = tx.send(Cmd::Add { urls, name: name.clone(), conns, dir, overwrite, paused });
     }
 }
 
@@ -942,12 +939,120 @@ fn cli_links() -> (Vec<String>, Option<String>) {
 /// A download from the browser extension (or a second ferry.exe).
 fn on_browser_add(add: browser::BrowserAdd) {
     APP_CTX.with(|a| {
-        let Some(ui) = a.borrow().as_ref().and_then(|a| a.0.upgrade()) else { return };
-        show_window(&ui);
+        let a = a.borrow();
+        let Some((w, tx)) = a.as_ref() else { return };
+        let Some(ui) = w.upgrade() else { return };
         let name = if add.urls.len() == 1 { add.filename.clone() } else { String::new() };
         let dir = if add.dir.is_empty() { ui.get_default_dir().to_string() } else { add.dir.clone() };
-        ui.invoke_add_download(add.urls.join("\n").into(), name.into(), ui.get_default_conns(), dir.into());
+        if add.show {
+            // A second ferry.exe with links: same as typing them in the link bar.
+            show_window(&ui);
+            ui.invoke_add_download(add.urls.join("\n").into(), name.into(), ui.get_default_conns(), dir.into());
+            return;
+        }
+        // From the browser: a small window to check the folder and the name.
+        // A file that already exists is saved as "name.1.ext", no questions.
+        let conns = ui.get_default_conns().clamp(1, 16) as u32;
+        let sort = SORT_FOLDERS.with(|c| c.get());
+        if add.urls.len() == 1 {
+            let name = if name.is_empty() { guess_name(&add.urls[0]) } else { name };
+            popup::confirm(add.urls[0].clone(), name, dir, sort, add.size, conns, tx.clone());
+        } else {
+            // Several links at once: no window per file, they just go in the list.
+            let sort = sort && ui.get_default_dir().as_str() == dir;
+            send_adds(tx, add.urls, &None, conns, &dir, sort, false, false);
+        }
     });
+}
+
+/// Native folder picker; returns `current` when cancelled.
+fn pick_folder(current: SharedString) -> SharedString {
+    let mut d = rfd::FileDialog::new().set_title("Ferry");
+    if !current.is_empty() {
+        d = d.set_directory(current.as_str());
+    }
+    match d.pick_folder() {
+        Some(p) => p.to_string_lossy().to_string().into(),
+        None => current,
+    }
+}
+
+/// Focus a window that was just shown (Windows only lets the foreground
+/// app do that; Ferry usually is not, so this asks winit).
+fn bring_to_front(w: &slint::Window) {
+    use slint::winit_030::WinitWindowAccessor;
+    let _ = w.with_winit_window(|win| win.focus_window());
+}
+
+/// Hands a command to the aria2 thread (used by the popups).
+fn send_cmd(cmd: Cmd) {
+    APP_CTX.with(|a| {
+        if let Some((_, tx)) = a.borrow().as_ref() {
+            let _ = tx.send(cmd);
+        }
+    });
+}
+
+fn gid_for_url(url: &str) -> Option<String> {
+    ST.with(|s| s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.url == url).map(|i| i.gid.clone())))
+}
+
+/// Bring the main window up with this download selected and visible.
+fn show_in_list(gid: &str) {
+    APP_CTX.with(|a| {
+        let Some(ui) = a.borrow().as_ref().and_then(|a| a.0.upgrade()) else { return };
+        show_window(&ui);
+        ui.set_filter(0);
+        ui.set_category(-1);
+        ui.set_search("".into());
+        select_only(&[gid.to_string()]);
+        refresh(&ui);
+    });
+}
+
+fn item_url(gid: &str) -> Option<String> {
+    ST.with(|s| s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.gid == gid).map(|i| i.url.clone())))
+}
+
+/// Native rounded corners and shadow for a frameless window (Windows 11), the
+/// taskbar icon and the native hit test. The native window only exists once
+/// the event loop has made it, so this retries every 50 ms until it is there.
+fn native_setup<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool) {
+    #[cfg(windows)]
+    {
+        fn attempt<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool, n: u32) {
+            let Some(c) = weak.upgrade() else { return };
+            use slint::winit_030::WinitWindowAccessor;
+            let done = c
+                .window()
+                .with_winit_window(|win| {
+                    use slint::winit_030::winit::platform::windows::{CornerPreference, IconExtWindows, WindowExtWindows};
+                    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                    use slint::winit_030::winit::window::Icon;
+                    win.set_undecorated_shadow(true);
+                    win.set_corner_preference(CornerPreference::Round);
+                    if popup {
+                        win.set_skip_taskbar(true);
+                    } else if let Ok(icon) = Icon::from_resource(1, None) {
+                        // Taskbar and Alt+Tab icon, from the icon built into the exe (resource 1).
+                        win.set_taskbar_icon(Some(icon));
+                    }
+                    if let Ok(h) = win.window_handle() {
+                        if let RawWindowHandle::Win32(h) = h.as_raw() {
+                            let kind = if popup { chrome::Kind::Popup } else { chrome::Kind::Main };
+                            chrome::install(h.hwnd.get() as _, kind);
+                        }
+                    }
+                })
+                .is_some();
+            if !done && n < 100 {
+                slint::Timer::single_shot(std::time::Duration::from_millis(50), move || attempt(weak, popup, n + 1));
+            }
+        }
+        attempt(weak, popup, 0);
+    }
+    #[cfg(not(windows))]
+    let _ = (weak, popup);
 }
 
 fn on_browser_show() {
@@ -959,6 +1064,16 @@ fn on_browser_show() {
 }
 
 fn main() {
+    // Started by the browser as its native messaging host (see host.rs).
+    if host::is_host_launch() {
+        host::run();
+        return;
+    }
+    // `ferry.exe --register`: only point the browsers at this ferry.exe.
+    if std::env::args().any(|a| a == "--register") {
+        host::register();
+        return;
+    }
     // Only one Ferry: a second one hands its links to the first and leaves.
     if browser::another_instance() {
         let (urls, dir) = cli_links();
@@ -995,6 +1110,7 @@ fn main() {
     // Close button: hide to the tray (default) or quit.
     let tray_close = Rc::new(std::cell::Cell::new(settings.borrow().get("tray").and_then(|v| v.as_bool()).unwrap_or(true)));
     let sort_folders = Rc::new(std::cell::Cell::new(settings.borrow().get("sort").and_then(|v| v.as_bool()).unwrap_or(true)));
+    SORT_FOLDERS.with(|c| c.set(sort_folders.get()));
 
     ui.set_show_details(settings.borrow().get("details").and_then(|v| v.as_bool()).unwrap_or(true));
     let model = Rc::new(VecModel::<TaskData>::default());
@@ -1428,7 +1544,7 @@ fn main() {
                 }
             });
             if !fresh.is_empty() {
-                send_adds(&tx, fresh, &name, conns, &dir, sort, false);
+                send_adds(&tx, fresh, &name, conns, &dir, sort, false, false);
             }
             if !conflicts.is_empty() {
                 let p = PendingAdd { name, conns, dir, sort, conflicts };
@@ -1450,7 +1566,7 @@ fn main() {
             match choice {
                 0 | 1 => {
                     let urls: Vec<String> = batch.iter().map(|(u, _)| u.clone()).collect();
-                    send_adds(&tx, urls, &p.name, p.conns, &p.dir, p.sort, choice == 1);
+                    send_adds(&tx, urls, &p.name, p.conns, &p.dir, p.sort, choice == 1, false);
                 }
                 2 => {
                     let gids: Vec<String> = batch.iter().filter_map(|(_, g)| g.clone()).collect();
@@ -1485,16 +1601,7 @@ fn main() {
             .collect();
         links.join(" ").into()
     });
-    ui.on_browse_folder(|current: SharedString| {
-        let mut d = rfd::FileDialog::new().set_title("Ferry");
-        if !current.is_empty() {
-            d = d.set_directory(current.as_str());
-        }
-        match d.pick_folder() {
-            Some(p) => p.to_string_lossy().to_string().into(),
-            None => current,
-        }
-    });
+    ui.on_browse_folder(pick_folder);
 
     // ----- settings -----
     {
@@ -1547,52 +1654,23 @@ fn main() {
             tray_labels();
             tray_close.set(tray);
             sort_folders.set(sort);
+            SORT_FOLDERS.with(|c| c.set(sort));
             let _ = tx.send(Cmd::SetParallel(parallel as u32));
             refresh(&ui);
         });
     }
 
-    ui.show().expect("show");
-    // Native rounded corners and shadow for the frameless window (Windows 11),
-    // plus the taskbar icon. The native window only exists once the event loop
-    // runs, so this retries every 50 ms until it is there.
-    #[cfg(windows)]
-    let native_setup = Rc::new(slint::Timer::default());
-    #[cfg(windows)]
-    {
-        let ui_weak = ui.as_weak();
-        let timer = Rc::downgrade(&native_setup);
-        native_setup.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            use slint::winit_030::WinitWindowAccessor;
-            let done = ui
-                .window()
-                .with_winit_window(|win| {
-                    use slint::winit_030::winit::platform::windows::{CornerPreference, IconExtWindows, WindowExtWindows};
-                    use slint::winit_030::winit::window::Icon;
-                    win.set_undecorated_shadow(true);
-                    win.set_corner_preference(CornerPreference::Round);
-                    // Taskbar and Alt+Tab icon, from the icon built into the exe (resource 1).
-                    if let Ok(icon) = Icon::from_resource(1, None) {
-                        win.set_taskbar_icon(Some(icon));
-                    }
-                    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-                    if let Ok(h) = win.window_handle() {
-                        if let RawWindowHandle::Win32(h) = h.as_raw() {
-                            chrome::install(h.hwnd.get() as _);
-                        }
-                    }
-                })
-                .is_some();
-            if done {
-                if let Some(t) = timer.upgrade() {
-                    t.stop();
-                }
-            }
-        });
+    // Started by the extension (Ferry was closed): stay in the tray, the
+    // download gets its popup.
+    let background = std::env::args().any(|a| a == "--background");
+    if !background {
+        ui.show().expect("show");
+        native_setup(ui.as_weak(), false);
     }
     APP_CTX.with(|a| *a.borrow_mut() = Some((ui.as_weak(), tx.clone())));
     browser::serve(on_browser_add, on_browser_show);
+    // Lets the extension start Ferry when it is closed.
+    std::thread::spawn(host::register);
     #[cfg(windows)]
     {
         tray_labels();

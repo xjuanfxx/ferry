@@ -42,7 +42,8 @@ pub struct Snapshot {
 }
 
 pub enum Cmd {
-    Add { urls: Vec<String>, name: Option<String>, conns: u32, dir: String, overwrite: bool },
+    /// `paused`: put it on the list without starting it.
+    Add { urls: Vec<String>, name: Option<String>, conns: u32, dir: String, overwrite: bool, paused: bool },
     /// How many downloads run at the same time.
     SetParallel(u32),
     Pause(Vec<String>),
@@ -51,6 +52,8 @@ pub enum Cmd {
     Remove(Vec<String>, bool),
     /// Add failed downloads again with the same URL, folder and name.
     Retry(Vec<String>),
+    /// Stop unfinished downloads, remove them and delete their partial files.
+    Cancel(Vec<String>),
     Quit,
 }
 
@@ -333,7 +336,7 @@ impl Aria2 {
     }
 }
 
-fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool) {
+fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool) {
     let conns = conns.clamp(1, 16);
     let mut opts = json!({
         "dir": dir,
@@ -346,6 +349,9 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
     if overwrite {
         // Replace the existing file instead of saving as name.1.ext
         opts["allow-overwrite"] = json!("true");
+    }
+    if paused {
+        opts["pause"] = json!("true");
     }
     // Sent by the browser extension: the browser's cookies, page and user agent.
     if let Some(x) = crate::browser::take_extra(url) {
@@ -376,11 +382,11 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
 fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, cmd: Cmd) {
     let st = |g: &String| status.get(g).map(|s| s.as_str()).unwrap_or("");
     match cmd {
-        Cmd::Add { urls, name, conns, dir, overwrite } => {
+        Cmd::Add { urls, name, conns, dir, overwrite, paused } => {
             let single = urls.len() == 1;
             for u in urls {
                 let out = if single { name.clone().unwrap_or_default() } else { String::new() };
-                add_one(a, hist, &u, &dir, &out, conns, overwrite);
+                add_one(a, hist, &u, &dir, &out, conns, overwrite, paused);
             }
         }
         Cmd::Pause(gids) => {
@@ -431,13 +437,46 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, cmd: 
                 std::thread::spawn(move || trash_files(files));
             }
         }
+        Cmd::Cancel(gids) => {
+            // Where the partial files are (aria2 knows even before our history does).
+            let mut files = vec![];
+            for g in &gids {
+                if let Ok(v) = a.call("aria2.tellStatus", vec![json!(g), json!(["files", "status"])]) {
+                    if v.get("status").and_then(Value::as_str) == Some("complete") {
+                        continue; // finished meanwhile: keep it
+                    }
+                    if let Some(p) = v.pointer("/files/0/path").and_then(Value::as_str) {
+                        if !p.is_empty() {
+                            files.push(p.replace('/', "\\"));
+                        }
+                    }
+                }
+                let _ = a.call("aria2.forceRemove", vec![json!(g)]);
+                hist.remove(g);
+            }
+            if !files.is_empty() {
+                std::thread::spawn(move || {
+                    for f in files {
+                        for p in [f.clone(), format!("{f}.aria2")] {
+                            // aria2 may still hold the file for a moment.
+                            for _ in 0..25 {
+                                if !Path::new(&p).exists() || std::fs::remove_file(&p).is_ok() {
+                                    break;
+                                }
+                                std::thread::sleep(Duration::from_millis(200));
+                            }
+                        }
+                    }
+                });
+            }
+        }
         Cmd::Retry(gids) => {
             for g in gids {
                 let Some(r) = hist.get(&g).cloned() else { continue };
                 if r.status != "error" || r.url.is_empty() {
                     continue;
                 }
-                add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false);
+                add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false);
                 hist.remove(&g);
             }
         }

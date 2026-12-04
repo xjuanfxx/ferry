@@ -68,6 +68,8 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   - Aviso de actualización arriba de la tarjeta de velocidad (consulta GitHub Releases al arrancar y cada 12 h, sin descargar nada).
   - Arrastre de la ventana nativo (WM_NCHITTEST): las zonas vacías de la barra superior y de la barra lateral cuentan como barra de título y los bordes como bordes de redimensionar. Windows hace el arrastre, Aero Snap y el doble clic (solo en la barra superior). Ya no se traba.
   - Fondos más oscuros (el centro se veía grisáceo).
+  - El hover de los iconos de las filas tiñe en ámbar translúcido (antes era un gris frío que desentonaba con la fila seleccionada).
+  - `ferry.exe` lleva información de versión y manifiesto de aplicación (Defender marcó el exe como falso positivo; sin firma de código puede volver a pasar).
   - Logo vectorial más grande; los diálogos se cierran al hacer clic fuera; botones de la ventana centrados; animaciones ligeras; doble clic en la barra lateral ya no maximiza; arreglo de la ventana que dejaba de moverse.
 
 ## Funciones y fases
@@ -151,8 +153,15 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   - Reenvía el referer, las cookies y el user-agent (necesario para descargas con sesión iniciada).
   - Captura por tipo de archivo y tamaño mínimo, y una lista de sitios excluidos.
 - [x] Endpoint HTTP local en `127.0.0.1:17860` (`/ping`, `/add`, `/show`). Exige la cabecera `X-Ferry` (obliga a un preflight CORS que siempre se rechaza) y rechaza orígenes de páginas web.
-- [ ] Fase 2: native messaging host para que la extensión pueda abrir Ferry si está cerrado, y publicar la extensión en las tiendas.
-- [ ] Extensión para Firefox.
+- [x] **Ventana «Añadir descarga»** (inspirada en ABDM) para cada descarga del navegador: enlace, carpeta (con «Guardar en la carpeta de la categoría»), nombre, tipo y tamaño; **Descargar**, **Añadir en pausa** o **Cancelar**. Si el enlace ya está en la lista o el archivo ya existe, muestra un aviso con «Conservar ambos» / «Reemplazar» y «Mostrar». Compacta (440×232), centrada en la pantalla y se arrastra por la cabecera.
+- [x] **Ventana de progreso** (como ABDM) por cada descarga del navegador: siempre encima, centrada en la pantalla (varias se escalonan). Nombre, estado, porcentaje, velocidad, tiempo restante, barra, tamaño y conexiones; **Pausar/Reanudar** y **Cancelar** (borra el archivo a medias); al terminar, **Abrir** y **Abrir carpeta**; si falla, **Reintentar**. Se arrastra por la cabecera.
+- [x] **Fase 2 — native messaging:** `ferry.exe` es su propio host. Si Ferry está cerrado, la extensión lo abre en la bandeja (`--background`) y le pasa la descarga. Ferry se registra en cada arranque para Chrome, Edge, Brave, Chromium, Vivaldi y Firefox (HKCU, sin admin). Se puede desactivar en el botón de la extensión.
+- [x] En Chromium la descarga se toma en `onDeterminingFilename`: antes de escribir el archivo y antes del diálogo «Guardar como».
+- [x] ID fijo de la extensión (clave en el manifiesto): `ebcelebbmdemhjeiemjlphphofkflbeo`.
+- [x] Las ventanas sin marco ya no se agrandan dos veces al pasar a un monitor con otra escala (winit y Slint reescalaban los dos).
+- [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente).
+- [ ] Ajuste: no mostrar la ventana de progreso; ignorar archivos pequeños o ciertos sitios.
+- [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
 - [ ] Manejador del protocolo `magnet:` y asociación con archivos `.torrent`.
 
 ### Fase 3 — Torrents (paridad con Rayburst)
@@ -197,3 +206,10 @@ Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/rele
 1. `aria2-next.exe` o `aria2c.exe` junto a `ferry.exe`.
 2. La variable de entorno `FERRY_ARIA2` (o `NIMBO_ARIA2`).
 3. `aria2c` en el `PATH`.
+
+### Publicación
+
+- [x] Licencia GPL-3.0-only (Slint se usa con su licencia GPL-3.0). aria2-next (GPL-2.0-or-later) va como programa aparte con su licencia y enlace a su código; las demás crates son MIT/Apache/BSD/Zlib/ISC y sus avisos van en `THIRD-PARTY-LICENSES.txt`.
+- [x] GitHub Actions compila en cada push y, con una etiqueta `v*`, publica el zip, las extensiones y `SHA256SUMS.txt` en Releases.
+- [x] Página web en `docs/` (GitHub Pages): https://xjuanfxx.github.io/ferry/
+- [ ] Firmar el exe (evita avisos de SmartScreen/Defender).

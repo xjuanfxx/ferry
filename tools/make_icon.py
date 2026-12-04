@@ -5,6 +5,7 @@ Run from the project folder:  python tools/make_icon.py
 ferry.res is linked into ferry.exe by build.rs (the Explorer/taskbar icon).
 """
 import io
+import re
 import struct
 from pathlib import Path
 
@@ -93,7 +94,75 @@ def write_res(entries, path):
         dim = 0 if size >= 256 else size
         group += struct.pack("<BBBBHHIH", dim, dim, 0, 0, 1, 32, len(png), n)
     out += res(14, 1, group, 0x1030)  # RT_GROUP_ICON
+    out += res(16, 1, version_info(), 0x0030)  # RT_VERSION
+    out += res(24, 1, MANIFEST.encode("utf-8"), 0x0030)  # RT_MANIFEST
     path.write_bytes(out)
+
+
+# Windows treats unsigned programs with no version information and no
+# manifest with more suspicion, so ferry.exe carries both.
+MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="Ferry" version="1.0.0.0"/>
+  <description>Ferry download manager</description>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>
+"""
+
+
+def cargo_version():
+    text = (OUT.parent / "Cargo.toml").read_text(encoding="utf-8")
+    m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+    ver = m.group(1) if m else "0.1.0"
+    nums = [int(x) for x in re.findall(r"\d+", ver)[:3]]
+    return (nums + [0, 0, 0, 0])[:4], ver
+
+
+def version_info():
+    """A VS_VERSIONINFO block: company, description, version..."""
+    (a, b, c, d), text = cargo_version()
+
+    def pad4(data):
+        return data + b"\0" * ((4 - len(data) % 4) % 4)
+
+    def block(key, value=b"", wtype=1, value_len=0, children=b""):
+        head = pad4(struct.pack("<HHH", 0, value_len, wtype) + (key + "\0").encode("utf-16-le"))
+        out = head + value
+        if children:
+            out = pad4(out) + children
+        return struct.pack("<H", len(out)) + out[2:]
+
+    def string(key, val):
+        v = (val + "\0").encode("utf-16-le")
+        return pad4(block(key, v, 1, len(v) // 2))
+
+    strings = b"".join(string(k, v) for k, v in [
+        ("CompanyName", "Ferry"),
+        ("FileDescription", "Ferry download manager"),
+        ("FileVersion", text),
+        ("InternalName", "ferry"),
+        ("LegalCopyright", "Ferry contributors"),
+        ("OriginalFilename", "ferry.exe"),
+        ("ProductName", "Ferry"),
+        ("ProductVersion", text),
+    ])
+    sfi = pad4(block("StringFileInfo", children=pad4(block("040904B0", children=strings))))
+    vfi = pad4(block("VarFileInfo", children=block("Translation", struct.pack("<HH", 0x0409, 0x04B0), 0, 4)))
+    ms, ls = (a << 16) | b, (c << 16) | d
+    fixed = struct.pack("<13I", 0xFEEF04BD, 0x00010000, ms, ls, ms, ls, 0x3F, 0, 0x40004, 1, 0, 0, 0)
+    return block("VS_VERSION_INFO", fixed, 0, len(fixed), children=sfi + vfi)
 
 
 def write_ico(entries, path):

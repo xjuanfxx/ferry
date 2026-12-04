@@ -222,7 +222,7 @@ component IconBtn inherits Rectangle {
     width: 34px;
     height: 34px;
     border-radius: 7px;
-    background: root.active ? Theme.el : ta.has-hover && enabled ? Theme.el : transparent;
+    background: root.active ? #e8b26a1a : ta.pressed && enabled ? #ffffff17 : ta.has-hover && enabled ? #ffffff0d : transparent;
     animate background { duration: 120ms; }
     ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
     Glyph { text: root.icon; font-size: root.size; color: !root.enabled ? Theme.faint : root.active ? Theme.accent : ta.has-hover ? Theme.text : Theme.dim; }
@@ -541,13 +541,14 @@ component RowAct inherits Rectangle {
     width: 30px;
     height: 30px;
     border-radius: 6px;
-    background: ta.has-hover ? Theme.el2 : transparent;
+    // Translucent amber, so it tints whatever row colour is under it.
+    background: ta.pressed ? #e8b26a33 : ta.has-hover ? #e8b26a1f : transparent;
     animate background { duration: 100ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(root.absolute-position.x, root.absolute-position.y + root.height); }
     }
-    Glyph { text: root.icon; font-size: 14px; color: ta.has-hover ? Theme.bright : Theme.dim; }
+    Glyph { text: root.icon; font-size: 14px; color: ta.has-hover ? Theme.accent : Theme.dim; animate color { duration: 100ms; } }
 }
 
 component TaskRow inherits Rectangle {
@@ -1903,5 +1904,230 @@ export component AppWindow inherits Window {
         cancel => { root.show-settings = false; keys.focus(); }
         save => { root.show-settings = false; root.save-settings(); keys.focus(); }
         browse(cur) => { return root.browse-folder(cur); }
+    }
+}
+
+
+// Small always-on-top window for a download that came from the browser:
+// progress, speed and time left, with pause and cancel (open when done).
+export component DownloadPopup inherits Window {
+    title: "Ferry";
+    icon: @image-url("../assets/logo-256.png");
+    no-frame: true;
+    always-on-top: true;
+    width: 384px;
+    height: 196px;
+    background: Theme.bg;
+    in property <TaskData> task;
+    // "1.1 GB of 1.2 GB  ·  16 connections" or the folder when finished.
+    in property <string> detail;
+    callback toggle();
+    callback cancel();
+    callback open();
+    callback open-folder();
+    callback retry();
+    callback close();
+
+    // Height of the part that drags the window (see chrome.rs).
+    out property <length> drag-height: 50px;
+
+    // No border of our own: Windows draws a thin one that follows the rounded corners.
+    Rectangle {
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: 160ms; easing: ease-out; }
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 12px;
+            spacing: 9px;
+            HorizontalLayout {
+                height: 34px;
+                spacing: 10px;
+                FileTile { kind: root.task.kind; size: 34px; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    Text { text: root.task.name; font-size: 13.5px; font-weight: 600; color: Theme.bright; overflow: elide; }
+                    Text { text: root.task.status; font-size: 11.5px; color: Theme.state-color(root.task.state); overflow: elide; }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    CaptionBtn { width: 32px; height: 28px; icon: "\u{E8BB}"; close: true; clicked => { root.close(); } }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.task.state == 4 ? root.task.size : root.task.pct;
+                    font-size: 26px;
+                    font-weight: 600;
+                    color: Theme.bright;
+                    vertical-alignment: bottom;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.task.state == 0
+                        ? root.task.speed + (root.task.eta != "" && root.task.eta != "—" ? "  ·  " + root.task.eta : "")
+                        : root.task.state == 4 ? @tr("Download complete") : "";
+                    font-family: Theme.mono;
+                    font-size: 12.5px;
+                    color: root.task.state == 4 ? Theme.ok : Theme.dim;
+                    vertical-alignment: bottom;
+                }
+            }
+            Bar { height: 6px; value: root.task.state == 4 ? 1 : root.task.progress; tint: Theme.state-color(root.task.state); }
+            Text { text: root.detail; font-family: Theme.mono; font-size: 11px; color: Theme.faint; overflow: elide; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if root.task.state <= 2 : Btn { ghost: true; icon: "\u{E711}"; text: @tr("Cancel"); clicked => { root.cancel(); } }
+                if root.task.state <= 2 : Btn {
+                    primary: true;
+                    icon: root.task.state == 2 ? "\u{E768}" : "\u{E769}";
+                    text: root.task.state == 2 ? @tr("Resume") : @tr("Pause");
+                    clicked => { root.toggle(); }
+                }
+                if root.task.state == 3 : Btn { ghost: true; text: @tr("Close"); clicked => { root.close(); } }
+                if root.task.state == 3 : Btn { primary: true; icon: "\u{E72C}"; text: @tr("Retry"); clicked => { root.retry(); } }
+                if root.task.state == 4 : Btn { icon: "\u{E838}"; text: @tr("Open folder"); clicked => { root.open-folder(); } }
+                if root.task.state == 4 : Btn { primary: true; icon: "\u{E8E5}"; text: @tr("Open"); clicked => { root.open(); } }
+            }
+        }
+    }
+}
+
+
+// Shown when the browser sends a download: check the folder and the name,
+// then Download (starts now, with the progress popup) or Add (paused).
+export component AddWindow inherits Window {
+    title: "Ferry";
+    icon: @image-url("../assets/logo-256.png");
+    no-frame: true;
+    always-on-top: true;
+    width: 440px;
+    height: root.conflict > 0 ? 274px : 232px;
+    background: Theme.bg;
+    in-out property <string> url;
+    in-out property <string> folder;
+    in-out property <string> filename;
+    in-out property <bool> use-category: true;
+    in property <string> size-text;
+    // 0 = new, 1 = a file with this name is already in the folder,
+    // 2 = this link is already in the list.
+    in property <int> conflict;
+    // What to do about it: 0 = keep both (name.1.ext), 1 = replace.
+    in-out property <int> choice;
+    pure callback kind-of(string) -> int;
+    callback browse(string) -> string;
+    callback download();
+    callback add();
+    callback cancel();
+    // Name, folder or category changed: look for a clash again.
+    callback recheck();
+    callback show-existing();
+    property <int> kind: root.kind-of(root.filename);
+    changed filename => { root.recheck(); }
+    changed folder => { root.recheck(); }
+    changed use-category => { root.recheck(); }
+
+    // No border of our own: Windows draws a thin one that follows the rounded corners.
+    Rectangle {
+        opacity: 0;
+        init => { self.opacity = 1; name-field.focus(); }
+        animate opacity { duration: 160ms; easing: ease-out; }
+        FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { root.cancel(); return accept; }
+                if (e.text == Key.Return) { root.download(); return accept; }
+                reject
+            }
+            VerticalLayout {
+                padding: 12px;
+                padding-top: 8px;
+                spacing: 8px;
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 8px;
+                    Logo { size: 18px; y: (parent.height - self.height) / 2; }
+                    Text { text: @tr("Add download"); font-size: 13px; font-weight: 600; color: Theme.bright; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; CaptionBtn { width: 32px; height: 28px; icon: "\u{E8BB}"; close: true; clicked => { root.cancel(); } } }
+                }
+                Field { height: 32px; icon: "\u{E71B}"; text <=> root.url; font-size: 12.5px; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        Check {
+                            height: 22px;
+                            checked <=> root.use-category;
+                            text: @tr("Save in the category folder") + "  ·  " + Kinds.label(root.kind);
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Field { height: 32px; icon: "\u{E8B7}"; text <=> root.folder; font-size: 12.5px; }
+                            VerticalLayout { alignment: center; IconBtn { icon: "\u{E838}"; clicked => { root.folder = root.browse(root.folder); } } }
+                        }
+                        name-field := Field { height: 32px; icon: "\u{E8A5}"; text <=> root.filename; font-size: 12.5px; accepted => { root.download(); } }
+                    }
+                    // What it is and how big.
+                    Rectangle {
+                        width: 96px;
+                        border-radius: 10px;
+                        background: Theme.input;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 7px;
+                            padding: 8px;
+                            HorizontalLayout { alignment: center; FileTile { kind: root.kind; size: 36px; } }
+                            Text { text: Kinds.label(root.kind); font-size: 12px; color: Theme.text; horizontal-alignment: center; overflow: elide; }
+                            Text { text: root.size-text; font-family: Theme.mono; font-size: 11px; color: Theme.faint; horizontal-alignment: center; overflow: elide; }
+                        }
+                    }
+                }
+                if root.conflict > 0 : Rectangle {
+                    height: 38px;
+                    border-radius: 8px;
+                    background: #e5737b14;
+                    border-width: 1px;
+                    border-color: #e5737b38;
+                    HorizontalLayout {
+                        padding-left: 11px;
+                        padding-right: 6px;
+                        spacing: 8px;
+                        Glyph { width: 16px; text: "\u{E7BA}"; font-size: 14px; color: Theme.bad; }
+                        Text {
+                            text: root.conflict == 2 ? @tr("Already in your list") : @tr("A file with this name exists");
+                            font-size: 12.5px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Segment {
+                                options: [@tr("Keep both"), @tr("Replace")];
+                                current <=> root.choice;
+                                height: 28px;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            TextBtn { text: @tr("Show"); clicked => { root.show-existing(); } }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Btn { height: 32px; ghost: true; icon: "\u{E710}"; text: @tr("Add paused"); clicked => { root.add(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { height: 32px; text: @tr("Cancel"); clicked => { root.cancel(); } }
+                    Btn { height: 32px; primary: true; icon: "\u{E896}"; text: @tr("Download"); clicked => { root.download(); } }
+                }
+            }
+        }
     }
 }

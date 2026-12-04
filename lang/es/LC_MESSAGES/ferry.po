@@ -318,3 +318,39 @@ msgstr "Al cerrar"
 
 msgid "Keep Ferry running in the tray"
 msgstr "Mantener Ferry en la bandeja"
+
+msgid "Open folder"
+msgstr "Abrir carpeta"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Download complete"
+msgstr "Descarga completa"
+
+msgid "Add download"
+msgstr "Añadir descarga"
+
+msgid "Add paused"
+msgstr "Añadir en pausa"
+
+msgid "Save in the category folder"
+msgstr "Guardar en la carpeta de la categoría"
+
+msgid "Unknown size"
+msgstr "Tamaño desconocido"
+
+msgid "Already in your list"
+msgstr "Ya está en tu lista"
+
+msgid "A file with this name exists"
+msgstr "Ya existe un archivo con este nombre"
+
+msgid "Keep both"
+msgstr "Conservar ambos"
+
+msgid "Replace"
+msgstr "Reemplazar"
+
+msgid "Show"
+msgstr "Mostrar"

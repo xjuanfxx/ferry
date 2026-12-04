@@ -4,3 +4,4 @@
 /proto-slint/
 *.exe
 *.pdb
+/dist/

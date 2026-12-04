@@ -17,6 +17,7 @@
   input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #8a8a94; transition: transform .15s, background .15s; }
   input:checked { background: #e8b26a; }
   input:checked::after { transform: translateX(14px); background: #17130c; }
+  label.second { padding-top: 0; }
   small { display: block; color: #5f5f69; font-size: 11.5px; margin-top: 2px; }
 </style>
 </head>
@@ -24,8 +25,12 @@
   <header><img src="icons/48.png" alt=""><b>Ferry</b></header>
   <div class="status" id="status"><span class="dot"></span><span id="status-text">Checking…</span></div>
   <label>
-    <span>Catch browser downloads<small>When Ferry is closed, the browser downloads as usual.</small></span>
+    <span>Catch browser downloads<small>Downloads start in Ferry right away.</small></span>
     <input type="checkbox" id="enabled">
+  </label>
+  <label class="second">
+    <span>Open Ferry when it's closed<small>Otherwise the browser downloads as usual.</small></span>
+    <input type="checkbox" id="launch">
   </label>
   <script src="popup.js"></script>
 </body>

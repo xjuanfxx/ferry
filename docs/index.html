@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ferry — An ultra-light download manager for Windows</title>
+  <meta name="description" content="Fast, segmented downloads with a browser extension, in about 10 MB of RAM. No WebView. Free and open source.">
+  <meta name="theme-color" content="#e8b26a">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="canonical" href="https://xjuanfxx.github.io/ferry/">
+  <meta property="og:site_name" content="Ferry">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://xjuanfxx.github.io/ferry/">
+  <meta property="og:title" content="Ferry — An ultra-light download manager">
+  <meta property="og:description" content="Fast, segmented downloads with a browser extension, in about 10 MB of RAM. Free and open source, for Windows.">
+  <meta property="og:image" content="https://xjuanfxx.github.io/ferry/shots/main.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2c483"/>
+      <stop offset="1" stop-color="#d99a4e"/>
+    </linearGradient>
+    <symbol id="logo" viewBox="0 0 100 100">
+      <rect width="100" height="100" rx="24" fill="url(#tile)"/>
+      <path d="M50 18v26" stroke="#17130c" stroke-width="7" stroke-linecap="round" fill="none"/>
+      <path d="M22 42h56L63 64H37Z" fill="#17130c"/>
+      <path d="M20 80q7.5-7 15 0t15 0 15 0 15 0" stroke="#17130c" stroke-width="6" stroke-linecap="round" fill="none"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="bg" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div></div>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="#top"><svg class="logo" width="26" height="26" aria-hidden="true"><use href="#logo"/></svg><span>Ferry</span></a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#browser">Browser</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="top-actions">
+      <a class="link-gh" href="https://github.com/xjuanfxx/ferry" aria-label="Ferry on GitHub">
+        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+      <a class="btn btn-sm" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">Download</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap hero-inner">
+      <a class="pill" href="https://github.com/xjuanfxx/ferry/releases/latest">
+        <span class="pill-tag" id="ver">v0.2.0</span>
+        <span>Now with a browser extension</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      <h1>Downloads that <span class="grad">carry their weight</span>, not yours.</h1>
+      <p class="lede">Ferry is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, all in about 10&nbsp;MB of memory.</p>
+      <div class="cta">
+        <a class="btn btn-lg" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 2.3 6.5 1.4v6.2H0V2.3Zm7.3-1L16 0v7.6H7.3V1.3ZM0 8.4h6.5v6.2L0 13.7V8.4Zm7.3 0H16V16l-8.7-1.2V8.4Z"/></svg>
+          Download for Windows
+        </a>
+        <a class="btn btn-lg btn-ghost" href="https://github.com/xjuanfxx/ferry">View source</a>
+      </div>
+      <ul class="facts">
+        <li>Free &amp; open source</li>
+        <li>Windows 10 &amp; 11</li>
+        <li>Chrome · Edge · Brave · Firefox</li>
+      </ul>
+    </div>
+    <div class="wrap">
+      <figure class="frame shot-main"><img src="shots/main.png" width="1060" height="660" alt="Ferry's main window: categories on the left, the download list with live progress in the middle and an overview with a speed graph on the right"></figure>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div class="wrap stats-row">
+      <div class="stat" data-rv><b>~10&nbsp;MB</b><span>of memory for the whole interface, drawn by the CPU, no WebView</span></div>
+      <div class="stat" data-rv><b>16</b><span>connections per file, resumed where they left off after a restart</span></div>
+      <div class="stat" data-rv><b>1</b><span>click from the browser: confirm the folder and it starts</span></div>
+      <div class="stat" data-rv><b>0</b><span>accounts, ads or telemetry; it only checks GitHub for updates</span></div>
+    </div>
+  </section>
+
+  <section id="features" class="sec">
+    <div class="wrap">
+      <header class="sec-head" data-rv>
+        <p class="kicker">Features</p>
+        <h2>Small window, full toolbox.</h2>
+        <p>Everything a download manager should do, in a window that opens instantly and stays out of the way.</p>
+      </header>
+      <div class="grid">
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+          <h3>Segmented and resumable</h3>
+          <p>Up to 16 connections per file, live speed and time left. Unfinished downloads pick up where they stopped, even after a restart.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div>
+          <h3>Sorted for you</h3>
+          <p>Video, audio, archives, documents, programs, images and disk images, each in its own subfolder if you like, with tabs for active, queued, done and failed.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/></svg></div>
+          <h3>See what's happening</h3>
+          <p>A 60-second speed graph, free disk space, recent downloads and every detail of the selected file, in a panel as narrow as the sidebar.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6"/></svg></div>
+          <h3>No double downloads</h3>
+          <p>Already have it? Keep both, replace it, or jump to the one you have. Failed downloads retry with one click.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
+          <h3>Lives in the tray</h3>
+          <p>Close the window and Ferry keeps downloading in the notification area. Open it twice and it brings the existing window back.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></div>
+          <h3>English and Spanish</h3>
+          <p>Follows your system language, or pick one in Settings.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="browser" class="sec sec-alt">
+    <div class="wrap">
+      <header class="sec-head" data-rv>
+        <p class="kicker">Browser extension</p>
+        <h2>Click download in the browser. Ferry does the rest.</h2>
+        <p>The extension hands each download to Ferry with the site's cookies, so links that need you to be signed in still work. If Ferry is closed, it opens it in the tray.</p>
+      </header>
+      <div class="flow">
+        <div class="flow-step" data-rv>
+          <span class="num">01</span>
+          <h3>Confirm</h3>
+          <p>Check the folder and the name. If the file already exists, choose to keep both or replace it.</p>
+          <figure class="frame"><img src="shots/confirm.png" width="440" height="232" alt="Ferry's Add download window" loading="lazy"></figure>
+        </div>
+        <div class="flow-step" data-rv>
+          <span class="num">02</span>
+          <h3>Follow</h3>
+          <p>A small window shows progress, speed and time left, with Pause and Cancel. Open or show the file when it's done.</p>
+          <figure class="frame"><img src="shots/progress.png" width="384" height="196" alt="Ferry's progress window" loading="lazy"></figure>
+        </div>
+      </div>
+      <p class="note" data-rv>Works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers, and in Firefox. Right-click any link, image or video for <em>Download with Ferry</em>.</p>
+    </div>
+  </section>
+
+  <section id="install" class="sec">
+    <div class="wrap">
+      <header class="sec-head" data-rv>
+        <p class="kicker">Install</p>
+        <h2>Unzip, run, done.</h2>
+      </header>
+      <ol class="steps" data-rv>
+        <li><b>Download</b> <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip"><code>Ferry-windows-x64.zip</code></a> and unzip it anywhere. Keep <code>ferry.exe</code> and <code>aria2-next.exe</code> together.</li>
+        <li><b>Run</b> <code>ferry.exe</code> once, so the extension can find it later.</li>
+        <li><b>Chrome, Edge or Brave:</b> open <code>chrome://extensions</code>, turn on <em>Developer mode</em>, choose <em>Load unpacked</em> and pick the <code>extension-chrome</code> folder from the zip.</li>
+        <li><b>Firefox:</b> open <code>about:debugging</code> → <em>This Firefox</em> → <em>Load Temporary Add-on</em> and pick <code>extension-firefox/manifest.json</code>.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="faq" class="sec sec-alt">
+    <div class="wrap faq-wrap">
+      <header class="sec-head" data-rv>
+        <p class="kicker">FAQ</p>
+        <h2>Questions, answered.</h2>
+        <p>Something else? <a href="https://github.com/xjuanfxx/ferry/issues">Open an issue</a>.</p>
+      </header>
+      <div class="faq">
+        <details data-rv>
+          <summary>How can it use so little memory?</summary>
+          <div class="faq-a"><p>The interface is native Rust drawn by the CPU with <a href="https://slint.dev">Slint</a>, instead of a hidden web browser. The downloading is done by <a href="https://github.com/AnInsomniacy/aria2-next">aria2-next</a>, a small, battle-tested engine that runs next to it.</p></div>
+        </details>
+        <details data-rv>
+          <summary>Windows or my antivirus warned me about ferry.exe.</summary>
+          <div class="faq-a"><p>Ferry is new and not code-signed yet, which makes Windows cautious. Every release is built by GitHub Actions from the public code, and <code>SHA256SUMS.txt</code> in each release lets you check the files.</p></div>
+        </details>
+        <details data-rv>
+          <summary>Does the extension see my browsing?</summary>
+          <div class="faq-a"><p>It only reacts to downloads and to its right-click menu. It sends the link, the page it came from and that site's cookies to Ferry on your own computer (<code>127.0.0.1</code>) and nowhere else. Web pages can't talk to Ferry.</p></div>
+        </details>
+        <details data-rv>
+          <summary>What happens if Ferry is closed?</summary>
+          <div class="faq-a"><p>The extension opens it in the tray and hands over the download. You can turn that off in the extension's button; then the browser downloads as usual.</p></div>
+        </details>
+        <details data-rv>
+          <summary>Is it really free?</summary>
+          <div class="faq-a"><p>Yes. Ferry is free and open source under the GPL-3.0 licence, with no account and no telemetry.</p></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec final">
+    <div class="wrap">
+      <div class="final-card" data-rv>
+        <svg class="logo" width="56" height="56" aria-hidden="true"><use href="#logo"/></svg>
+        <h2>Lighter downloads start here.</h2>
+        <p>Free, open source and ready in a minute.</p>
+        <div class="cta">
+          <a class="btn btn-lg" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">Download for Windows</a>
+          <a class="btn btn-lg btn-ghost" href="https://github.com/xjuanfxx/ferry/releases">Release notes</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <a class="brand" href="#top"><svg class="logo" width="24" height="24" aria-hidden="true"><use href="#logo"/></svg><span>Ferry</span></a>
+      <p>An ultra-light download manager for Windows.</p>
+    </div>
+    <div>
+      <h4>Product</h4>
+      <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">Download</a>
+      <a href="https://github.com/xjuanfxx/ferry/releases">Releases</a>
+      <a href="https://github.com/xjuanfxx/ferry/blob/main/extension/README.md">Browser extension</a>
+    </div>
+    <div>
+      <h4>Project</h4>
+      <a href="https://github.com/xjuanfxx/ferry">Source code</a>
+      <a href="https://github.com/xjuanfxx/ferry/issues">Report a problem</a>
+      <a href="https://github.com/xjuanfxx/ferry/blob/main/ROADMAP.md">Roadmap</a>
+    </div>
+    <div>
+      <h4>Legal</h4>
+      <a href="https://github.com/xjuanfxx/ferry/blob/main/LICENSE">GPL-3.0 licence</a>
+      <a href="https://github.com/AnInsomniacy/aria2-next">aria2-next (GPL-2.0)</a>
+    </div>
+  </div>
+  <div class="wrap foot-base"><p>Made by <a href="https://github.com/xjuanfxx">xjuanfxx</a>. Downloads powered by aria2-next.</p></div>
+</footer>
+
+<script src="main.js?v=1" defer></script>
+</body>
+</html>

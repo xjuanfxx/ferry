@@ -25,6 +25,11 @@ pub struct BrowserAdd {
     /// File name the browser chose (only used for a single link).
     pub filename: String,
     pub dir: String,
+    /// Bring the window up and treat the links like typed ones (a second
+    /// ferry.exe). Browser downloads start quietly with a progress popup.
+    pub show: bool,
+    /// Size the browser reported (0 = unknown).
+    pub size: u64,
 }
 
 /// Request headers to send with a link (cookies, referrer, user agent), so
@@ -156,7 +161,9 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
     }
     // Keep only a plain file name from the browser's suggestion.
     let filename = s("filename").rsplit(['/', '\\']).next().unwrap_or("").to_string();
-    Some(BrowserAdd { urls, filename, dir: s("dir") })
+    let show = v.get("show").and_then(Value::as_bool).unwrap_or(false);
+    let size = v.get("size").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(0.0) as u64;
+    Some(BrowserAdd { urls, filename, dir: s("dir"), show, size })
 }
 
 /// True when another Ferry is already running (for this user session).
@@ -177,6 +184,39 @@ pub fn another_instance() -> bool {
     false
 }
 
+/// True when Ferry is running, without claiming the single-instance mutex.
+#[cfg(windows)]
+pub fn is_running() -> bool {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::OpenMutexW;
+    let name: Vec<u16> = "Local\\Ferry.SingleInstance".encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let h = OpenMutexW(0x0010_0000 /* SYNCHRONIZE */, 0, name.as_ptr());
+        if h.is_null() {
+            return false;
+        }
+        CloseHandle(h);
+        true
+    }
+}
+
+#[cfg(not(windows))]
+pub fn is_running() -> bool {
+    false
+}
+
+/// POST to the running Ferry. Returns the JSON answer.
+pub fn post(path: &str, body: &Value, timeout: Duration) -> Option<Value> {
+    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+    agent
+        .post(&format!("http://127.0.0.1:{PORT}{path}"))
+        .set("X-Ferry", "1")
+        .send_json(body.clone())
+        .ok()?
+        .into_json()
+        .ok()
+}
+
 /// Second instance: give the links (or just "show yourself") to the running one.
 pub fn forward(urls: Vec<String>, dir: Option<String>) {
     let base = format!("http://127.0.0.1:{PORT}");
@@ -184,7 +224,7 @@ pub fn forward(urls: Vec<String>, dir: Option<String>) {
     let res = if urls.is_empty() {
         agent.post(&format!("{base}/show")).set("X-Ferry", "1").send_string("")
     } else {
-        let mut body = json!({ "urls": urls });
+        let mut body = json!({ "urls": urls, "show": true });
         if let Some(d) = dir {
             body["dir"] = json!(d);
         }

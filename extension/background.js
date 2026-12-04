@@ -1,13 +1,19 @@
-// Ferry browser extension (Chrome / Edge, Manifest V3).
+// Ferry browser extension (Chrome / Edge / Brave: Manifest V3; Firefox: MV2).
 //
-// When the browser starts a download and Ferry is running, the browser's copy
-// is cancelled and the link goes to Ferry together with the cookies, the page
-// it came from and the user agent, so links that need you to be signed in
-// still work. If Ferry is closed, the browser downloads as usual.
+// When the browser starts a download, the browser's copy is cancelled and the
+// link goes to Ferry together with the cookies, the page it came from and the
+// user agent, so links that need you to be signed in still work. Ferry asks
+// where to save it, then shows a small progress window.
+//
+// Ferry is reached on http://127.0.0.1:17860. If it is closed, the extension
+// asks the native messaging host (ferry.exe itself) to start it in the tray.
+// If that fails too, the browser downloads as usual.
 
+const api = globalThis.browser ?? globalThis.chrome;
 const API = "http://127.0.0.1:17860";
+const HOST = "com.ferry.app";
 
-// Links handed back to the browser (Ferry refused them): don't catch them again.
+// Links handed back to the browser: don't catch them again.
 const skip = new Set();
 
 async function call(path, body, timeoutMs = 800) {
@@ -28,65 +34,121 @@ async function call(path, body, timeoutMs = 800) {
   }
 }
 
-async function enabled() {
-  const { enabled = true } = await chrome.storage.local.get("enabled");
-  return enabled;
+// Ask ferry.exe (native messaging host) to start Ferry and take the message.
+async function viaHost(message, timeoutMs = 15000) {
+  try {
+    const reply = await Promise.race([
+      api.runtime.sendNativeMessage(HOST, message),
+      new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    ]);
+    return reply && reply.ok ? reply : null;
+  } catch {
+    return null; // host not installed (Ferry never ran) or failed
+  }
+}
+
+async function settings() {
+  const { enabled = true, launch = true } = await api.storage.local.get(["enabled", "launch"]);
+  return { enabled, launch };
 }
 
 async function cookiesFor(url) {
   try {
-    const list = await chrome.cookies.getAll({ url });
+    const list = await api.cookies.getAll({ url });
     return list.map((c) => `${c.name}=${c.value}`).join("; ");
   } catch {
     return "";
   }
 }
 
-async function sendToFerry(urls, { filename = "", referrer = "" } = {}) {
-  return call("/add", {
+async function payload(urls, filename = "", referrer = "", size = 0) {
+  return {
     urls,
-    filename,
+    size: size > 0 ? size : 0,
+    filename: (filename || "").split(/[\\/]/).pop(),
     referrer,
     cookies: urls.length === 1 ? await cookiesFor(urls[0]) : "",
     userAgent: navigator.userAgent,
-  }, 3000);
+  };
+}
+
+/** Sends links to Ferry, starting it if needed. True when Ferry took them. */
+async function sendToFerry(urls, filename, referrer, size = 0) {
+  const body = await payload(urls, filename, referrer, size);
+  if (await call("/add", body, 3000)) return true;
+  const { launch } = await settings();
+  if (!launch) return false;
+  return !!(await viaHost({ cmd: "add", ...body }));
+}
+
+/** Is Ferry there to take a download (starting it when allowed)? */
+async function ferryReady() {
+  if (await call("/ping")) return true;
+  const { launch } = await settings();
+  return launch && !!(await viaHost({ cmd: "ping" }));
 }
 
 const catchable = (url) => /^(https?|ftp):/i.test(url || "");
 
-chrome.downloads.onCreated.addListener(async (item) => {
+async function shouldCatch(item) {
   const url = item.finalUrl || item.url;
   // blob:, data: and similar are made inside the page: only the browser has them.
-  if (!catchable(url) || item.state !== "in_progress") return;
+  if (!catchable(url)) return false;
   if (skip.has(url)) {
     skip.delete(url);
-    return;
+    return false;
   }
-  if (!(await enabled())) return;
-  if (!(await call("/ping"))) return; // Ferry is not running
+  const { enabled } = await settings();
+  return enabled && (await ferryReady());
+}
 
-  try { await chrome.downloads.cancel(item.id); } catch {}
-  try { await chrome.downloads.erase({ id: item.id }); } catch {}
-
-  const ok = await sendToFerry([url], { filename: item.filename, referrer: item.referrer });
+async function takeOver(item) {
+  const url = item.finalUrl || item.url;
+  try { await api.downloads.cancel(item.id); } catch {}
+  try { await api.downloads.erase({ id: item.id }); } catch {}
+  const ok = await sendToFerry([url], item.filename, item.referrer || "", item.totalBytes || item.fileSize || 0);
   if (!ok) {
     // Ferry went away in the meantime: let the browser have it after all.
     skip.add(url);
-    chrome.downloads.download({ url });
+    api.downloads.download({ url });
   }
-});
+}
+
+if (api.downloads.onDeterminingFilename) {
+  // Chromium: decide before the file is written and before any "Save as"
+  // dialog, so nothing flashes in the browser.
+  api.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    shouldCatch(item).then((yes) => {
+      if (yes) {
+        takeOver(item);
+      } else {
+        suggest();
+      }
+    });
+    return true; // we answer asynchronously
+  });
+} else {
+  // Firefox has no onDeterminingFilename: take it over as soon as it starts.
+  api.downloads.onCreated.addListener(async (item) => {
+    if (item.state !== "in_progress") return;
+    if (await shouldCatch(item)) {
+      await takeOver(item);
+      try { await api.downloads.removeFile(item.id); } catch {}
+    }
+  });
+}
 
 // Right-click menu on links and media.
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
+api.runtime.onInstalled.addListener(() => {
+  api.contextMenus.create({
     id: "ferry-link",
     title: "Download with Ferry",
     contexts: ["link", "image", "video", "audio"],
   });
 });
 
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+api.contextMenus.onClicked.addListener(async (info, tab) => {
   const url = info.linkUrl || info.srcUrl;
   if (!catchable(url)) return;
-  await sendToFerry([url], { referrer: info.pageUrl || tab?.url || "" });
+  await sendToFerry([url], "", info.pageUrl || tab?.url || "");
 });
