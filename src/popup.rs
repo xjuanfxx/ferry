@@ -152,9 +152,9 @@ fn center(win: &AddWindow, nth: usize) {
             return;
         }
         let s = GetDpiForSystem().max(96) as f32 / 96.0;
-        let (w, h) = (440.0 * s, 232.0 * s);
+        let (w, h) = (440.0 * s, 244.0 * s);
         let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
-        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.5;
+        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
         // Several at once: each one a little lower and to the right.
         let off = (nth % 6) as f32 * 28.0 * s;
         win.window().set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
@@ -329,7 +329,7 @@ fn place(win: &DownloadPopup, slot: usize) {
         }
         let s = GetDpiForSystem().max(96) as f32 / 96.0;
         let x = wa.left as f32 + ((wa.right - wa.left) as f32 - W * s) / 2.0;
-        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - H * s) / 2.5;
+        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - H * s) / 2.0;
         let off = (slot % 6) as f32 * 28.0 * s;
         win.window().set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
     }
