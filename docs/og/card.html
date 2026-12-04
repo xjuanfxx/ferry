@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Source of og-card.png (1200×630). Rebuild: node tools/og_card.mjs -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Inter"; src: url("../fonts/Inter-Medium.ttf"); font-weight: 500; }
+  @font-face { font-family: "Inter"; src: url("../fonts/Inter-SemiBold.ttf"); font-weight: 600; }
+  @font-face { font-family: "Archivo Expanded"; src: url("../fonts/ArchivoExpanded-ExtraBold.ttf"); font-weight: 800; }
+  @font-face { font-family: "Archivo Expanded"; src: url("../fonts/ArchivoExpanded-SemiBold.ttf"); font-weight: 600; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; background: #0b0b0d; }
+  body { position: relative; font-family: "Inter", sans-serif; color: #ececef; }
+  .grid { position: absolute; inset: 0; background-image: linear-gradient(#ffffff0d 1px, transparent 1px), linear-gradient(90deg, #ffffff0d 1px, transparent 1px); background-size: 48px 48px; mask-image: radial-gradient(ellipse 75% 90% at 20% 30%, #000 25%, transparent 80%); }
+  .glow { position: absolute; border-radius: 50%; }
+  .g1 { width: 760px; height: 560px; left: -240px; top: -260px; background: radial-gradient(closest-side, #e8b26a55, transparent); }
+  .g2 { width: 640px; height: 640px; right: -160px; bottom: -300px; background: radial-gradient(closest-side, #e8b26a30, transparent); }
+  .g3 { width: 520px; height: 420px; left: 420px; top: 200px; background: radial-gradient(closest-side, #6a7ee81c, transparent); }
+
+  .left { position: absolute; left: 72px; top: 54px; width: 600px; }
+  .brand { display: flex; align-items: center; gap: 18px; }
+  .brand svg { width: 64px; height: 64px; filter: drop-shadow(0 10px 26px #e8b26a66); }
+  .brand span { font: 800 34px "Archivo Expanded"; letter-spacing: -0.01em; }
+  .pill { display: inline-flex; align-items: center; gap: 12px; margin-top: 30px; padding: 10px 20px 10px 16px; border-radius: 999px; background: #ffffff08; border: 1px solid #ffffff22; font: 600 19px "Inter"; color: #ececef; }
+  .pill i { width: 12px; height: 12px; border-radius: 50%; background: #e8b26a; box-shadow: 0 0 12px #e8b26a; }
+  h1 { margin-top: 28px; font: 800 62px/1.04 "Archivo Expanded"; letter-spacing: -0.035em; }
+  .grad { background: linear-gradient(100deg, #f8dcb0, #f2c483 40%, #e8b26a 75%, #d99a4e); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { margin-top: 22px; font: 500 21px/1.5 "Inter"; color: #a3a3ac; max-width: 34ch; }
+  .facts { position: absolute; left: 72px; bottom: 44px; display: flex; gap: 30px; font: 500 19px "Inter"; color: #8c8c95; }
+  .facts span { display: inline-flex; align-items: center; gap: 10px; }
+  .facts span::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: #86d6a0; box-shadow: 0 0 10px #86d6a080; }
+
+  .shot { position: absolute; left: 690px; top: 96px; width: 760px; padding: 9px; border-radius: 22px; background: linear-gradient(180deg, #ffffff1c, #ffffff06); border: 1px solid #ffffff22; box-shadow: 0 60px 120px -30px #000, 0 0 0 1px #0006; transform: perspective(1800px) rotateY(-14deg) rotateX(4deg); transform-origin: 0 50%; }
+  .shot img { display: block; width: 100%; border-radius: 14px; border: 1px solid #ffffff14; }
+  .shot::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; background: conic-gradient(from 200deg, transparent 0 70%, #f2c483cc 82%, #fff 86%, transparent 92%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+  .speed { position: absolute; left: 610px; top: 430px; padding: 16px 22px; border-radius: 16px; background: #17171bee; border: 1px solid #ffffff1f; box-shadow: 0 30px 60px -20px #000; display: flex; align-items: center; gap: 16px; }
+  .speed b { font: 800 34px "Archivo Expanded"; letter-spacing: -0.02em; }
+  .speed small { font: 600 15px "Inter"; color: #8c8c95; display: block; }
+  .speed i { width: 44px; height: 44px; border-radius: 12px; background: #e8b26a22; box-shadow: inset 0 0 0 1px #e8b26a44; display: grid; place-items: center; }
+  .speed i svg { width: 24px; height: 24px; fill: none; stroke: #e8b26a; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2c483"/><stop offset="1" stop-color="#d99a4e"/></linearGradient>
+    <symbol id="logo" viewBox="0 0 100 100">
+      <rect width="100" height="100" rx="24" fill="url(#tile)"/>
+      <path d="M50 18v26" stroke="#17130c" stroke-width="7" stroke-linecap="round" fill="none"/>
+      <path d="M22 42h56L63 64H37Z" fill="#17130c"/>
+      <path d="M20 80q7.5-7 15 0t15 0 15 0 15 0" stroke="#17130c" stroke-width="6" stroke-linecap="round" fill="none"/>
+    </symbol>
+  </defs>
+</svg>
+<div class="grid"></div>
+<div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+
+<div class="left">
+  <div class="brand"><svg><use href="#logo"/></svg><span>Ferry</span></div>
+  <div class="pill"><i></i>Free &amp; open source</div>
+  <h1>Downloads that <span class="grad">carry their weight.</span></h1>
+  <p class="lede">Segmented downloads, torrents, debrid and a browser extension, in about 40&nbsp;MB of RAM.</p>
+</div>
+<div class="facts"><span>Windows 10 &amp; 11</span><span>Chrome · Edge · Firefox</span></div>
+
+<figure class="shot" style="margin:0"><img src="../shots/main.png" alt=""></figure>
+<div class="speed"><i><svg viewBox="0 0 24 24"><path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></i><div><b>24.5 MB/s</b><small>16 connections</small></div></div>
+</body>
+</html>

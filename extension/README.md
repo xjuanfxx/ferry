@@ -1,33 +1,62 @@
-# Ferry browser extension
+<p align="center"><img src="icons/icon128.png" width="88" alt="Ferry"></p>
 
-Sends the downloads your browser starts to Ferry. Works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers (Manifest V3) and in Firefox (Manifest V2, which Firefox still fully supports and which grants the site access at install).
+<h1 align="center">Ferry for your browser</h1>
 
-## Install (for now, unpacked)
+<p align="center">Sends the downloads you start in the browser to <a href="https://github.com/xjuanfxx/ferry">Ferry</a>, with the site's cookies, so they download faster and still work when you need to be signed in.</p>
 
-Run Ferry once first: it registers itself so the extension can start it later.
+<p align="center">
+  <img alt="Chrome" src="https://img.shields.io/badge/Chrome-✓-e8b26a?style=flat-square">
+  <img alt="Edge" src="https://img.shields.io/badge/Edge-✓-e8b26a?style=flat-square">
+  <img alt="Brave" src="https://img.shields.io/badge/Brave-✓-e8b26a?style=flat-square">
+  <img alt="Vivaldi" src="https://img.shields.io/badge/Vivaldi-✓-e8b26a?style=flat-square">
+  <img alt="Firefox" src="https://img.shields.io/badge/Firefox-✓-e8b26a?style=flat-square">
+</p>
 
-**Chrome / Edge / Brave**
-1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and pick this `extension` folder (or `dist/extension-chrome` after `python tools/pack_extension.py`).
+<br>
 
-**Firefox** (until the add-on is signed by Mozilla, it stays only until Firefox closes)
-1. Run `python tools/pack_extension.py`.
-2. Open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → pick `dist/extension-firefox/manifest.json`.
+It works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers (Manifest V3), and in Firefox (Manifest V2, which Firefox still fully supports and which grants site access at install).
 
-## How it works
+## 📦 Install
 
-- When a download starts, the browser's copy is cancelled and the link goes to Ferry with the site's cookies, the page it came from and the browser's user agent, so downloads that need you to be signed in still work.
-- Ferry starts it right away (no questions; a file that already exists is saved as `name.1.ext`) and shows a small progress window in the corner with **Pause/Resume** and **Cancel**, and **Open** / **Open folder** when it is done.
-- If Ferry is closed, the extension starts it in the tray through native messaging (`ferry.exe` is its own host). This can be turned off in the extension's button; then the browser downloads as usual.
-- In Chromium browsers the download is taken over before the file is written and before any "Save as" dialog (`downloads.onDeterminingFilename`). Firefox has no such event, so there it is taken over as soon as it starts.
-- Right-click a link, image, video or audio → **Download with Ferry**.
+The easy way is from Ferry itself: **Settings → Browser**, then pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page. Until the extension is in the stores:
 
-The extension ID in Chromium is fixed by the `key` in `manifest.json`: `ebcelebbmdemhjeiemjlphphofkflbeo`. In Firefox it is `ferry-browser@ferry.app`.
+| Browser | Steps |
+|---|---|
+| **Chrome · Edge · Brave · Vivaldi** | Turn on **Developer mode**, click **Load unpacked** and paste the folder |
+| **Firefox** | **Load Temporary Add-on…** and pick `manifest.json` in the folder. It stays until Firefox closes, until Mozilla signs the add-on |
+
+<details>
+<summary>From the source code</summary>
+
+- **Chromium:** open `chrome://extensions` (or `edge://extensions`), turn on *Developer mode*, then *Load unpacked* and pick this `extension` folder, or `dist/extension-chrome` after `python tools/pack_extension.py`.
+- **Firefox:** run `python tools/pack_extension.py`, open `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on…* and pick `dist/extension-firefox/manifest.json`.
+
+</details>
+
+## 🎛️ The popup
+
+Click the extension's button to see whether Ferry is connected, how many downloads are running and how fast. It has an **Open Ferry** button and two switches:
+
+- **Catch browser downloads**: off, and the browser downloads as usual.
+- **Open Ferry when it's closed**: off, and downloads stay in the browser while Ferry isn't running.
+
+In English and Spanish, following the browser's language.
+
+## ⚙️ How it works
+
+- **Catching a download.** When a download starts, the browser's copy is cancelled. The link goes to Ferry with the site's cookies, the page it came from and the browser's user agent. In Chromium browsers this happens before the file is written and before any *Save as* dialog (`downloads.onDeterminingFilename`). Firefox has no such event, so there it's taken over as soon as it starts.
+- **In Ferry.** A small window confirms the folder and the name, and what to do if the file already exists. Then a progress popup shows speed and time left, with **Pause** and **Cancel**, and **Open** or **Show in folder** when it's done.
+- **Debrid.** Caught downloads are sent marked as `caught`, and Ferry downloads them directly: the browser could already fetch them. Hoster links you send with the right-click menu go through your debrid service, if you have one set up.
+- **When Ferry is closed.** The extension starts it in the tray through native messaging, with `ferry.exe` as its own host. If the browser keeps its hosts in a job that ends their children, Ferry asks Explorer to start it instead, so it isn't killed when the host exits.
+- **Right-click** a link, image, video or audio → **Download with Ferry**.
+
+The extension ID in Chromium is fixed by the `key` in `manifest.json`: `ebcelebbmdemhjeiemjlphphofkflbeo`. In Firefox it's `ferry-browser@ferry.app`.
+
+## 🔌 For developers
 
 ### Native messaging host
 
-On every start Ferry writes `%APPDATA%\Ferry\native\chrome.json` and `firefox.json` and points these per-user registry keys at them (no admin rights):
+On every start, Ferry writes `%APPDATA%\Ferry\native\chrome.json` and `firefox.json` and points these per-user registry keys at them (no admin rights):
 
 ```
 HKCU\Software\Google\Chrome\NativeMessagingHosts\com.ferry.app
@@ -38,14 +67,14 @@ HKCU\Software\Vivaldi\NativeMessagingHosts\com.ferry.app
 HKCU\Software\Mozilla\NativeMessagingHosts\com.ferry.app
 ```
 
-When the browser runs `ferry.exe` as the host, it shows no window: it starts Ferry with `--background` if needed, waits for the local endpoint and hands the download over. Messages: `{"cmd":"ping"}` and `{"cmd":"add", ...same fields as /add}`.
+When the browser runs `ferry.exe` as the host, it shows no window. It starts Ferry in the tray if needed, waits for the local endpoint and hands the download over. Messages: `{"cmd":"ping"}` and `{"cmd":"add", ...the same fields as /add}`.
 
 ### Local endpoint
 
-Ferry listens on `http://127.0.0.1:17860`, only on this computer. Web pages can't use it: requests must carry an `X-Ferry` header, which forces a CORS preflight that Ferry always refuses, and requests from web-page origins are refused too.
+Ferry listens on `http://127.0.0.1:17860`, only on this computer. Web pages can't use it. Requests must carry an `X-Ferry` header, which forces a CORS preflight that Ferry always refuses, and requests from web-page origins are refused too.
 
-| Endpoint | Body | |
+| Endpoint | Body | Answer / effect |
 |---|---|---|
-| `POST /ping` | – | `{"app":"ferry","version":"…"}` |
-| `POST /add` | `{"urls":[…], "filename", "referrer", "cookies", "userAgent", "dir", "show"}` | starts the downloads with a progress popup (`"show": true`: bring the window up and use the link-bar path instead, as a second `ferry.exe` does) |
-| `POST /show` | – | brings the window to the front |
+| `POST /ping` | – | `{"app":"ferry","version":"…","active":n,"speed":bytes_per_s}` |
+| `POST /add` | `{"urls":[…], "filename", "referrer", "cookies", "userAgent", "dir", "size", "caught", "show"}` | Starts the downloads. `"caught": true` means the browser was already downloading it, so no debrid. `"show": true` brings the window up and uses the link bar instead, as a second `ferry.exe` does |
+| `POST /show` | – | Brings the window to the front |

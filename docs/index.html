@@ -12,11 +12,20 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://xjuanfxx.github.io/ferry/">
   <meta property="og:title" content="Ferry — An ultra-light download manager">
-  <meta property="og:description" content="Fast, segmented downloads, torrents and a browser extension, in about 40 MB of RAM. Free and open source, for Windows.">
-  <meta property="og:image" content="https://xjuanfxx.github.io/ferry/shots/main.png">
+  <meta property="og:description" content="Fast, segmented downloads, torrents, debrid services and a browser extension, in about 40 MB of RAM. Free and open source, for Windows.">
+  <meta property="og:image" content="https://xjuanfxx.github.io/ferry/og-card.png?v=1">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Ferry: Downloads that carry their weight, not yours. A screenshot of the app next to the title.">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ferry — An ultra-light download manager">
+  <meta name="twitter:description" content="Fast, segmented downloads, torrents and a browser extension, in about 40 MB of RAM.">
+  <meta name="twitter:image" content="https://xjuanfxx.github.io/ferry/og-card.png?v=1">
   <link rel="preload" href="fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=1">
+  <link rel="preload" href="fonts/ArchivoExpanded-ExtraBold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -34,7 +43,11 @@
   </defs>
 </svg>
 
-<div class="bg" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div></div>
+<div class="bg" aria-hidden="true">
+  <div class="bg-grid"></div>
+  <div class="bg-glow g1"></div>
+  <div class="bg-glow g2"></div>
+</div>
 
 <header class="top">
   <div class="wrap top-row">
@@ -57,37 +70,52 @@
 <main id="top">
   <section class="hero">
     <div class="wrap hero-inner">
-      <a class="pill" href="https://github.com/xjuanfxx/ferry/releases/latest">
+      <a class="pill" href="https://github.com/xjuanfxx/ferry/releases/latest" data-hero>
         <span class="pill-tag" id="ver">v0.1.1</span>
         <span>Now with torrents and one-click updates</span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
-      <h1>Downloads that <span class="grad">carry their weight</span>, not yours.</h1>
-      <p class="lede">Ferry is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, all in about 40&nbsp;MB of memory and no CPU while it waits.</p>
-      <div class="cta">
+      <h1 class="title" data-split>Downloads that <span class="grad">carry their weight,</span> not yours.</h1>
+      <p class="lede" data-hero>Ferry is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, all in about 40&nbsp;MB of memory and no CPU while it waits.</p>
+      <div class="cta" data-hero>
         <a class="btn btn-lg" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe">
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 2.3 6.5 1.4v6.2H0V2.3Zm7.3-1L16 0v7.6H7.3V1.3ZM0 8.4h6.5v6.2L0 13.7V8.4Zm7.3 0H16V16l-8.7-1.2V8.4Z"/></svg>
           Download for Windows
         </a>
         <a class="btn btn-lg btn-ghost" href="https://github.com/xjuanfxx/ferry">View source</a>
       </div>
-      <ul class="facts">
+      <ul class="facts" data-hero>
         <li>Free &amp; open source</li>
         <li>Windows 10 &amp; 11</li>
         <li>Chrome · Edge · Brave · Firefox</li>
       </ul>
     </div>
     <div class="wrap">
-      <figure class="frame shot-main"><img src="shots/main.png" width="1060" height="660" alt="Ferry's main window: categories on the left, the download list with live progress in the middle and an overview with a speed graph on the right"></figure>
+      <div class="stage" data-hero>
+        <figure class="frame" id="heroShot">
+          <div class="beam" aria-hidden="true"></div>
+          <img src="shots/main.png" width="1060" height="660" alt="Ferry's main window: categories on the left, the download list with live progress in the middle and an overview with a speed graph on the right">
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="strip" aria-label="Works with">
+    <p class="strip-label">Works with</p>
+    <div class="marquee">
+      <div class="marquee-track">
+        <span>Chrome</span><span>Edge</span><span>Brave</span><span>Vivaldi</span><span>Firefox</span><span>Real-Debrid</span><span>AllDebrid</span><span>Premiumize</span><span>TorBox</span><span>Magnets &amp; .torrent</span><span>Windows 11</span><span>Windows 10</span>
+        <span aria-hidden="true">Chrome</span><span aria-hidden="true">Edge</span><span aria-hidden="true">Brave</span><span aria-hidden="true">Vivaldi</span><span aria-hidden="true">Firefox</span><span aria-hidden="true">Real-Debrid</span><span aria-hidden="true">AllDebrid</span><span aria-hidden="true">Premiumize</span><span aria-hidden="true">TorBox</span><span aria-hidden="true">Magnets &amp; .torrent</span><span aria-hidden="true">Windows 11</span><span aria-hidden="true">Windows 10</span>
+      </div>
     </div>
   </section>
 
   <section class="stats">
     <div class="wrap stats-row">
-      <div class="stat" data-rv><b>~12&nbsp;MB</b><span>of its own memory for the whole interface, drawn by the CPU, no WebView</span></div>
-      <div class="stat" data-rv><b>16</b><span>connections per file, resumed where they left off after a restart</span></div>
-      <div class="stat" data-rv><b>1</b><span>click from the browser: confirm the folder and it starts</span></div>
-      <div class="stat" data-rv><b>0</b><span>accounts, ads or telemetry; it only checks GitHub for updates</span></div>
+      <div class="stat" data-rv><b>~<span data-count="12">12</span>&nbsp;MB</b><span>of its own memory for the whole interface, drawn by the CPU, no WebView</span></div>
+      <div class="stat" data-rv><b><span data-count="16">16</span></b><span>connections per file, resumed where they left off after a restart</span></div>
+      <div class="stat" data-rv><b><span data-count="1">1</span>&nbsp;click</b><span>from the browser: confirm the folder and it starts</span></div>
+      <div class="stat" data-rv><b><span data-count="0">0</span></b><span>accounts, ads or telemetry; it only checks GitHub for updates</span></div>
     </div>
   </section>
 
@@ -127,7 +155,7 @@
         <article class="card" data-rv>
           <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></div>
           <h3>Debrid services</h3>
-          <p>Add your Real-Debrid, AllDebrid, Premiumize or TorBox key. Hoster links download at full speed through your premium account, falling back to the next service if one fails, and cached torrents come straight from it.</p>
+          <p>Add your Real-Debrid, AllDebrid, Premiumize or TorBox key. Hoster links you paste download at full speed through your premium account, falling back to the next service if one fails, and cached torrents come straight from it. Skip any host you like.</p>
         </article>
       </div>
     </div>
@@ -208,7 +236,8 @@
   <section class="sec final">
     <div class="wrap">
       <div class="final-card" data-rv>
-        <svg class="logo" width="56" height="56" aria-hidden="true"><use href="#logo"/></svg>
+        <div class="beam" aria-hidden="true"></div>
+        <svg class="logo logo-lg" width="56" height="56" aria-hidden="true"><use href="#logo"/></svg>
         <h2>Lighter downloads start here.</h2>
         <p>Free, open source and ready in a minute.</p>
         <div class="cta">
@@ -247,6 +276,7 @@
   <div class="wrap foot-base"><p>Made by <a href="https://github.com/xjuanfxx">xjuanfxx</a>. Downloads powered by aria2-next.</p></div>
 </footer>
 
-<script src="main.js?v=1" defer></script>
+<script defer src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
+<script defer src="main.js?v=2"></script>
 </body>
 </html>
