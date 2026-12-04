@@ -12,6 +12,8 @@ mod chrome;
 #[cfg(windows)]
 mod tray;
 mod update;
+mod extension;
+mod torrent;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -689,6 +691,9 @@ fn ask_remove(ui: &AppWindow, pending: &RefCell<Vec<String>>, sel: Vec<String>, 
 
 /// File name aria2 will most likely use for a link.
 fn guess_name(url: &str) -> String {
+    if torrent::is_file(url) {
+        return torrent::path_of(url).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    }
     let last = url.split(['?', '#']).next().unwrap_or(url);
     let last = last.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     // Minimal percent-decoding for spaces and common characters.
@@ -715,6 +720,8 @@ fn guess_name(url: &str) -> String {
 fn ask_duplicate(ui: &AppWindow, p: &PendingAdd) {
     let Some((url, existing)) = p.conflicts.front() else { return };
     let name = if p.conflicts.len() == 1 { p.name.clone().unwrap_or_else(|| guess_name(url)) } else { guess_name(url) };
+    // Long names would push the dialog's buttons out of its card.
+    let name = if name.chars().count() > 60 { format!("{}…", name.chars().take(58).collect::<String>()) } else { name };
     let text = if p.conflicts.len() == 1 {
         tr(
             &format!("“{name}” is already in your list or in the download folder. What do you want to do?"),
@@ -827,7 +834,48 @@ fn release_pointer(ui: &AppWindow) {
 thread_local! {
     /// "Category folders" setting, for downloads that come from the browser.
     static SORT_FOLDERS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-    static UPDATE_URL: RefCell<String> = const { RefCell::new(String::new()) };
+    /// The newer release found on GitHub, if any.
+    static UPDATE: RefCell<Option<update::Release>> = const { RefCell::new(None) };
+    /// Where Settings → Browser last wrote the extension.
+    static EXT_DIR: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// "Check for new versions automatically".
+static AUTO_UPDATE: AtomicBool = AtomicBool::new(true);
+
+/// A newer release was found (by the background check or "Check now").
+fn found_update(ui: &AppWindow, r: update::Release) {
+    ui.set_update_state(if r.setup.is_some() && update::installed() { 1 } else { 0 });
+    ui.set_update_version(r.version.clone().into());
+    ui.set_upd_state(2);
+    ui.set_upd_text(format!("{} {}", r.version, tr("is available", "está disponible")).into());
+    UPDATE.with(|u| *u.borrow_mut() = Some(r));
+}
+
+/// Settings → Browser: is the extension talking to Ferry?
+fn refresh_extension_status(ui: &AppWindow) {
+    match browser::extension_seen() {
+        Some((secs, name)) => {
+            ui.set_ext_ok(true);
+            let when = if secs < 90 {
+                tr("just now", "ahora mismo")
+            } else if secs < 3600 {
+                format!("{} {}", secs / 60, tr("min ago", "min"))
+            } else {
+                format!("{} h", secs / 3600)
+            };
+            ui.set_ext_status(format!("{name}  ·  {} {when}", tr("last seen", "visto")).into());
+        }
+        None => {
+            ui.set_ext_ok(false);
+            ui.set_ext_status(
+                tr("Install it below. If it is already installed, it shows up here when the browser starts.", "Instálala abajo. Si ya la tienes, aparece aquí cuando se abre el navegador.").into(),
+            );
+        }
+    }
+}
+
+thread_local! {
     static APP_CTX: RefCell<Option<(slint::Weak<AppWindow>, Rc<Sender<Cmd>>)>> = const { RefCell::new(None) };
 }
 #[cfg(windows)]
@@ -923,7 +971,7 @@ fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: 
     let mut groups: Vec<(String, Vec<String>)> = vec![];
     for u in urls {
         let file = name.clone().unwrap_or_else(|| guess_name(&u));
-        let dir = target_dir(base, &file, sort);
+        let dir = if torrent::is_file(&u) { base.to_string() } else { target_dir(base, &file, sort) };
         match groups.iter_mut().find(|(d, _)| *d == dir) {
             Some((_, v)) => v.push(u),
             None => groups.push((dir, vec![u])),
@@ -946,7 +994,7 @@ fn cli_links() -> (Vec<String>, Option<String>) {
     for a in std::env::args().skip(1) {
         if let Some(d) = a.strip_prefix("--dir=") {
             dir = Some(d.to_string());
-        } else if a.contains("://") || a.starts_with("magnet:") {
+        } else if a.contains("://") || a.starts_with("magnet:") || torrent::is_file(&a) {
             urls.push(a);
         }
     }
@@ -1212,12 +1260,25 @@ fn main() {
     ui.set_default_conns(conns);
     let settings = Rc::new(RefCell::new(settings));
     let cfg_dir = data_dir.clone();
-    // Close button: hide to the tray (default) or quit.
-    let tray_close = Rc::new(std::cell::Cell::new(settings.borrow().get("tray").and_then(|v| v.as_bool()).unwrap_or(true)));
+    // Close button: 0 ask the first time, 1 hide to the tray, 2 quit.
+    // (Older versions saved "tray": true / false.)
+    let close_mode = {
+        let s = settings.borrow();
+        let m = match (s.get("close").and_then(|v| v.as_i64()), s.get("tray").and_then(|v| v.as_bool())) {
+            (Some(m), _) => m as i32,
+            (None, Some(true)) => 1,
+            (None, Some(false)) => 2,
+            (None, None) => 0,
+        };
+        Rc::new(std::cell::Cell::new(m.clamp(0, 2)))
+    };
+    AUTO_UPDATE.store(settings.borrow().get("auto_update").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     let sort_folders = Rc::new(std::cell::Cell::new(settings.borrow().get("sort").and_then(|v| v.as_bool()).unwrap_or(true)));
     SORT_FOLDERS.with(|c| c.set(sort_folders.get()));
 
     ui.set_show_details(settings.borrow().get("details").and_then(|v| v.as_bool()).unwrap_or(true));
+    ui.set_cats_open(settings.borrow().get("cats_open").and_then(|v| v.as_bool()).unwrap_or(false));
     let model = Rc::new(VecModel::<TaskData>::default());
     let kinds = Rc::new(VecModel::<KindCount>::default());
     let recents = Rc::new(VecModel::<Recent>::default());
@@ -1257,6 +1318,8 @@ fn main() {
                             return;
                         }
                         ui.set_down_speed(format!("{}/s", human(snap.down)).into());
+                        browser::ACTIVE.store(snap.items.iter().filter(|i| i.status == "active").count() as u32, Ordering::Relaxed);
+                        browser::SPEED.store(snap.down, Ordering::Relaxed);
                         ST.with(|s| {
                             if let Some(s) = s.borrow_mut().as_mut() {
                                 s.items = snap.items;
@@ -1323,7 +1386,7 @@ fn main() {
     }
     {
         let w = ui.as_weak();
-        let tray_close = tray_close.clone();
+        let close_mode = close_mode.clone();
         ui.on_close_window(move || {
             let tray_up = {
                 #[cfg(windows)]
@@ -1335,19 +1398,146 @@ fn main() {
                     false
                 }
             };
-            if tray_close.get() && tray_up {
-                let _ = w.unwrap().hide();
-            } else {
-                let _ = slint::quit_event_loop();
+            match close_mode.get() {
+                0 if tray_up => w.unwrap().set_show_close(true),
+                1 if tray_up => {
+                    let _ = w.unwrap().hide();
+                }
+                _ => {
+                    let _ = slint::quit_event_loop();
+                }
             }
         });
     }
-    ui.on_open_update(|| {
-        let url = UPDATE_URL.with(|u| u.borrow().clone());
-        if !url.is_empty() {
-            open_in_explorer(format!("\"{url}\""));
+    {
+        let w = ui.as_weak();
+        let close_mode = close_mode.clone();
+        let settings = settings.clone();
+        let cfg_dir = cfg_dir.clone();
+        ui.on_close_picked(move |quit, remember| {
+            if remember {
+                close_mode.set(if quit { 2 } else { 1 });
+                let mut s = settings.borrow_mut();
+                s["close"] = serde_json::json!(close_mode.get());
+                if let Some(o) = s.as_object_mut() {
+                    o.remove("tray");
+                }
+                save_settings(&cfg_dir, &s);
+            }
+            if quit {
+                let _ = slint::quit_event_loop();
+            } else {
+                let _ = w.unwrap().hide();
+            }
+        });
+    }
+    // Settings → Browser: write the extension, copy its folder, open the browser.
+    {
+        let w = ui.as_weak();
+        let dir = cfg_dir.clone();
+        ui.on_ext_install(move |b| {
+            let ui = w.unwrap();
+            match extension::unpack(&dir, b) {
+                Ok(path) => {
+                    let p = path.to_string_lossy().to_string();
+                    if let Ok(mut c) = arboard::Clipboard::new() {
+                        let _ = c.set_text(p.clone());
+                    }
+                    ui.set_ext_path(p.clone().into());
+                    EXT_DIR.with(|d| *d.borrow_mut() = p);
+                    ui.set_ext_browser(b);
+                    extension::open_browser(b);
+                }
+                Err(e) => {
+                    ui.set_ext_browser(-1);
+                    ui.set_ext_status(e.into());
+                }
+            }
+        });
+    }
+    ui.on_ext_copy(|| {
+        let p = EXT_DIR.with(|d| d.borrow().clone());
+        if let Ok(mut c) = arboard::Clipboard::new() {
+            let _ = c.set_text(p);
         }
     });
+    ui.on_ext_folder(|| {
+        let p = EXT_DIR.with(|d| d.borrow().clone());
+        if !p.is_empty() {
+            open_in_explorer(format!("\"{p}\""));
+        }
+    });
+    // Settings → Updates: "Check now".
+    {
+        let w = ui.as_weak();
+        ui.on_check_updates(move || {
+            let ui = w.unwrap();
+            ui.set_upd_busy(true);
+            let w = ui.as_weak();
+            std::thread::spawn(move || {
+                let r = update::check();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = w.upgrade() else { return };
+                    ui.set_upd_busy(false);
+                    match r {
+                        Ok(Some(rel)) => found_update(&ui, rel),
+                        Ok(None) => {
+                            ui.set_upd_state(1);
+                            ui.set_upd_text(tr("You have the latest version", "Tienes la última versión").into());
+                        }
+                        Err(e) => {
+                            ui.set_upd_state(3);
+                            ui.set_upd_text(format!("{}: {e}", tr("Could not check", "No se pudo comprobar")).into());
+                        }
+                    }
+                });
+            });
+        });
+    }
+    // Keeps the extension status fresh while Settings is open.
+    let ext_timer = slint::Timer::default();
+    {
+        let w = ui.as_weak();
+        ext_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(1500), move || {
+            if let Some(ui) = w.upgrade() {
+                if ui.get_show_settings() && ui.get_settings_tab() == 1 {
+                    refresh_extension_status(&ui);
+                }
+            }
+        });
+    }
+    // Update card: an installed Ferry updates itself (see update.rs), any
+    // other copy (or a failed attempt) opens the release page.
+    {
+        let w = ui.as_weak();
+        ui.on_open_update(move || {
+            let ui = w.unwrap();
+            let Some((page, version, setup)) = UPDATE.with(|u| u.borrow().as_ref().map(|r| (r.url.clone(), r.version.clone(), r.setup.clone()))) else { return };
+            match (ui.get_update_state(), setup) {
+                (1, Some((setup, sums))) => {
+                    ui.set_update_state(2);
+                    let w = ui.as_weak();
+                    std::thread::spawn(move || {
+                        let r = update::download_and_run(&setup, &sums, &version);
+                        let _ = slint::invoke_from_event_loop(move || match r {
+                            // The installer closes and reopens Ferry.
+                            Ok(()) => {
+                                let _ = slint::quit_event_loop();
+                            }
+                            Err(e) => {
+                                eprintln!("Ferry: update failed: {e}");
+                                if let Some(ui) = w.upgrade() {
+                                    ui.set_update_state(3);
+                                }
+                            }
+                        });
+                    });
+                }
+                (2, _) => {}
+                _ => open_in_explorer(format!("\"{page}\"")),
+            }
+        });
+    }
     {
         let w = ui.as_weak();
         ui.on_start_resize(move |dir| {
@@ -1581,13 +1771,22 @@ fn main() {
         });
     }
     {
+        let settings = settings.clone();
+        let cfg_dir = cfg_dir.clone();
+        ui.on_cats_toggled(move |on| {
+            let mut s = settings.borrow_mut();
+            s["cats_open"] = serde_json::json!(on);
+            save_settings(&cfg_dir, &s);
+        });
+    }
+    {
         // Link bar: Enter adds right away with the default folder and connections.
         let w = ui.as_weak();
         ui.on_quick_add(move |text: SharedString| {
             let ui = w.unwrap();
             let links: Vec<&str> = text
                 .split(|c: char| c.is_whitespace())
-                .filter(|t| t.contains("://") || t.starts_with("magnet:"))
+                .filter(|t| t.contains("://") || t.starts_with("magnet:") || torrent::is_file(t))
                 .collect();
             if links.is_empty() {
                 ui.set_new_urls(text.trim().into());
@@ -1641,7 +1840,8 @@ fn main() {
                 for u in urls {
                     let existing = items.iter().find(|i| i.url == u).map(|i| i.gid.clone());
                     let file = name.clone().unwrap_or_else(|| guess_name(&u));
-                    let on_disk = !file.is_empty() && Path::new(&target_dir(&dir, &file, sort)).join(&file).is_file();
+                    // A .torrent's own file name says nothing about what it downloads.
+                    let on_disk = !torrent::is_file(&u) && !file.is_empty() && Path::new(&target_dir(&dir, &file, sort)).join(&file).is_file();
                     if existing.is_some() || on_disk {
                         conflicts.push_back((u, existing));
                     } else {
@@ -1703,11 +1903,15 @@ fn main() {
         let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
         let links: Vec<&str> = text
             .split(|c: char| c.is_whitespace())
-            .filter(|t| t.contains("://") || t.starts_with("magnet:"))
+            .filter(|t| t.contains("://") || t.starts_with("magnet:") || torrent::is_file(t))
             .collect();
         links.join(" ").into()
     });
     ui.on_browse_folder(pick_folder);
+    ui.on_pick_torrents(|| {
+        let files = rfd::FileDialog::new().set_title("Ferry").add_filter("Torrent", &["torrent"]).pick_files().unwrap_or_default();
+        files.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n").into()
+    });
 
     // ----- settings -----
     // Debrid accounts being edited in Settings (saved with "Save").
@@ -1773,6 +1977,7 @@ fn main() {
         let settings = settings.clone();
         let draft = debrid_draft.clone();
         let rows = debrid_rows.clone();
+        let close_mode = close_mode.clone();
         ui.on_open_settings(move || {
             let ui = w.unwrap();
             let s = settings.borrow();
@@ -1789,7 +1994,9 @@ fn main() {
             ui.set_set_conns(ui.get_default_conns());
             ui.set_set_parallel(s.get("parallel").and_then(|v| v.as_i64()).unwrap_or(5) as i32);
             ui.set_set_sort(s.get("sort").and_then(|v| v.as_bool()).unwrap_or(true));
-            ui.set_set_tray(s.get("tray").and_then(|v| v.as_bool()).unwrap_or(true));
+            ui.set_set_close(close_mode.get());
+            ui.set_set_auto_update(AUTO_UPDATE.load(Ordering::Relaxed));
+            refresh_extension_status(&ui);
         });
     }
     {
@@ -1797,7 +2004,7 @@ fn main() {
         let tx = tx.clone();
         let settings = settings.clone();
         let cfg_dir = cfg_dir.clone();
-        let tray_close = tray_close.clone();
+        let close_mode = close_mode.clone();
         let sort_folders = sort_folders.clone();
         let draft = debrid_draft.clone();
         ui.on_save_settings(move || {
@@ -1807,14 +2014,19 @@ fn main() {
             let conns = ui.get_set_conns().clamp(1, 16);
             let parallel = ui.get_set_parallel().clamp(1, 10);
             let sort = ui.get_set_sort();
-            let tray = ui.get_set_tray();
+            let close = ui.get_set_close().clamp(0, 2);
+            let auto_update = ui.get_set_auto_update();
             {
                 let mut s = settings.borrow_mut();
                 s["lang"] = serde_json::json!(lang);
                 s["conns"] = serde_json::json!(conns);
                 s["parallel"] = serde_json::json!(parallel);
                 s["sort"] = serde_json::json!(sort);
-                s["tray"] = serde_json::json!(tray);
+                s["close"] = serde_json::json!(close);
+                s["auto_update"] = serde_json::json!(auto_update);
+                if let Some(o) = s.as_object_mut() {
+                    o.remove("tray");
+                }
                 let accts = draft.borrow().clone();
                 if accts.len() == debrid::ALL.len() {
                     s["debrid"] = debrid_to_settings(&accts);
@@ -1832,7 +2044,8 @@ fn main() {
             apply_language(lang);
             #[cfg(windows)]
             tray_labels();
-            tray_close.set(tray);
+            close_mode.set(close);
+            AUTO_UPDATE.store(auto_update, Ordering::Relaxed);
             sort_folders.set(sort);
             SORT_FOLDERS.with(|c| c.set(sort));
             let _ = tx.send(Cmd::SetParallel(parallel as u32));
@@ -1864,15 +2077,16 @@ fn main() {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(4));
             loop {
-                if let Some(r) = update::check() {
-                    let w = w.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        UPDATE_URL.with(|u| *u.borrow_mut() = r.url);
-                        if let Some(ui) = w.upgrade() {
-                            ui.set_update_version(r.version.into());
-                        }
-                    });
-                    break;
+                if AUTO_UPDATE.load(Ordering::Relaxed) {
+                    if let Ok(Some(r)) = update::check() {
+                        let w = w.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = w.upgrade() {
+                                found_update(&ui, r);
+                            }
+                        });
+                        break;
+                    }
                 }
                 std::thread::sleep(std::time::Duration::from_secs(12 * 3600));
             }

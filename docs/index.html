@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ferry — An ultra-light download manager for Windows</title>
-  <meta name="description" content="Fast, segmented downloads with a browser extension, in about 10 MB of RAM. No WebView. Free and open source.">
+  <meta name="description" content="Fast, segmented downloads, torrents and a browser extension, in about 40 MB of RAM. No WebView. Free and open source.">
   <meta name="theme-color" content="#e8b26a">
   <link rel="icon" type="image/png" href="assets/icon.png">
   <link rel="canonical" href="https://xjuanfxx.github.io/ferry/">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://xjuanfxx.github.io/ferry/">
   <meta property="og:title" content="Ferry — An ultra-light download manager">
-  <meta property="og:description" content="Fast, segmented downloads with a browser extension, in about 10 MB of RAM. Free and open source, for Windows.">
+  <meta property="og:description" content="Fast, segmented downloads, torrents and a browser extension, in about 40 MB of RAM. Free and open source, for Windows.">
   <meta property="og:image" content="https://xjuanfxx.github.io/ferry/shots/main.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
@@ -49,7 +49,7 @@
       <a class="link-gh" href="https://github.com/xjuanfxx/ferry" aria-label="Ferry on GitHub">
         <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
       </a>
-      <a class="btn btn-sm" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">Download</a>
+      <a class="btn btn-sm" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe">Download</a>
     </div>
   </div>
 </header>
@@ -58,14 +58,14 @@
   <section class="hero">
     <div class="wrap hero-inner">
       <a class="pill" href="https://github.com/xjuanfxx/ferry/releases/latest">
-        <span class="pill-tag" id="ver">v0.2.0</span>
-        <span>Now with a browser extension</span>
+        <span class="pill-tag" id="ver">v0.3.0</span>
+        <span>Now with torrents and one-click updates</span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
       <h1>Downloads that <span class="grad">carry their weight</span>, not yours.</h1>
-      <p class="lede">Ferry is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, all in about 10&nbsp;MB of memory.</p>
+      <p class="lede">Ferry is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, all in about 40&nbsp;MB of memory and no CPU while it waits.</p>
       <div class="cta">
-        <a class="btn btn-lg" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">
+        <a class="btn btn-lg" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe">
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 2.3 6.5 1.4v6.2H0V2.3Zm7.3-1L16 0v7.6H7.3V1.3ZM0 8.4h6.5v6.2L0 13.7V8.4Zm7.3 0H16V16l-8.7-1.2V8.4Z"/></svg>
           Download for Windows
         </a>
@@ -84,7 +84,7 @@
 
   <section class="stats">
     <div class="wrap stats-row">
-      <div class="stat" data-rv><b>~10&nbsp;MB</b><span>of memory for the whole interface, drawn by the CPU, no WebView</span></div>
+      <div class="stat" data-rv><b>~12&nbsp;MB</b><span>of its own memory for the whole interface, drawn by the CPU, no WebView</span></div>
       <div class="stat" data-rv><b>16</b><span>connections per file, resumed where they left off after a restart</span></div>
       <div class="stat" data-rv><b>1</b><span>click from the browser: confirm the folder and it starts</span></div>
       <div class="stat" data-rv><b>0</b><span>accounts, ads or telemetry; it only checks GitHub for updates</span></div>
@@ -116,18 +116,18 @@
         </article>
         <article class="card" data-rv>
           <div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6"/></svg></div>
-          <h3>No double downloads</h3>
-          <p>Already have it? Keep both, replace it, or jump to the one you have. Failed downloads retry with one click.</p>
+          <h3>Torrents too</h3>
+          <p>Paste a magnet or open a <code>.torrent</code>. It downloads peer to peer and stops when it's done. Already have a file? Keep both, replace it or skip it.</p>
         </article>
         <article class="card" data-rv>
           <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
-          <h3>Lives in the tray</h3>
-          <p>Close the window and Ferry keeps downloading in the notification area. Open it twice and it brings the existing window back. In English and Spanish.</p>
+          <h3>Lives in the tray, updates itself</h3>
+          <p>Close the window and Ferry keeps downloading in the notification area. New versions install in one click, checked against the release's checksums. In English and Spanish.</p>
         </article>
         <article class="card" data-rv>
           <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></div>
           <h3>Debrid services</h3>
-          <p>Add your Real-Debrid, AllDebrid, Premiumize or TorBox key, and file-hoster links and cached magnets download at full speed through your premium account.</p>
+          <p>Add your Real-Debrid, AllDebrid, Premiumize or TorBox key. Hoster links download at full speed through your premium account, falling back to the next service if one fails, and cached torrents come straight from it.</p>
         </article>
       </div>
     </div>
@@ -162,13 +162,13 @@
     <div class="wrap">
       <header class="sec-head" data-rv>
         <p class="kicker">Install</p>
-        <h2>Unzip, run, done.</h2>
+        <h2>Install, pick your browser, done.</h2>
       </header>
       <ol class="steps" data-rv>
-        <li><b>Download</b> <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip"><code>Ferry-windows-x64.zip</code></a> and unzip it anywhere. Keep <code>ferry.exe</code> and <code>aria2-next.exe</code> together.</li>
-        <li><b>Run</b> <code>ferry.exe</code> once, so the extension can find it later.</li>
-        <li><b>Chrome, Edge or Brave:</b> open <code>chrome://extensions</code>, turn on <em>Developer mode</em>, choose <em>Load unpacked</em> and pick the <code>extension-chrome</code> folder from the zip.</li>
-        <li><b>Firefox:</b> open <code>about:debugging</code> → <em>This Firefox</em> → <em>Load Temporary Add-on</em> and pick <code>extension-firefox/manifest.json</code>.</li>
+        <li><b>Run</b> <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe"><code>Ferry-Setup.exe</code></a>. It installs for your user only, no admin rights, and adds Ferry to the Start menu.</li>
+        <li><b>Open</b> Ferry → <em>Settings</em> → <em>Browser</em> and pick your browser. Ferry gets the extension ready and opens the browser's extensions page.</li>
+        <li><b>Chrome, Edge, Brave or Vivaldi:</b> turn on <em>Developer mode</em>, choose <em>Load unpacked</em> and paste the folder Ferry copied. <b>Firefox:</b> <em>Load Temporary Add-on</em> and pick its <code>manifest.json</code>.</li>
+        <li><b>No installer?</b> <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip"><code>Ferry-windows-x64.zip</code></a> runs from any folder.</li>
       </ol>
     </div>
   </section>
@@ -212,7 +212,7 @@
         <h2>Lighter downloads start here.</h2>
         <p>Free, open source and ready in a minute.</p>
         <div class="cta">
-          <a class="btn btn-lg" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">Download for Windows</a>
+          <a class="btn btn-lg" href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe">Download for Windows</a>
           <a class="btn btn-lg btn-ghost" href="https://github.com/xjuanfxx/ferry/releases">Release notes</a>
         </div>
       </div>
@@ -228,7 +228,7 @@
     </div>
     <div>
       <h4>Product</h4>
-      <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip">Download</a>
+      <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe">Download</a>
       <a href="https://github.com/xjuanfxx/ferry/releases">Releases</a>
       <a href="https://github.com/xjuanfxx/ferry/blob/main/extension/README.md">Browser extension</a>
     </div>

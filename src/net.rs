@@ -1,5 +1,5 @@
 //! Small HTTPS client on WinHTTP (Windows' own TLS), so Ferry still bundles
-//! no TLS library. Used for the debrid services.
+//! no TLS library. Used for the debrid services and the in-place update.
 
 pub struct Response {
     pub status: u32,
@@ -31,8 +31,21 @@ pub fn form(pairs: &[(&str, &str)]) -> String {
 
 /// One request. `body` is sent as a form when it is `Some`.
 /// `url` is `https://host[:port]/path?query` (plain `http://` only for tests).
-#[cfg(windows)]
 pub fn request(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>) -> Result<Response, String> {
+    send(method, url, bearer, body, "application/json", 16 << 20)
+}
+
+/// Downloads a file of up to `max` bytes (redirects are followed).
+pub fn fetch(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    let r = send("GET", url, None, None, "*/*", max)?;
+    if r.status != 200 {
+        return Err(format!("HTTP {}", r.status));
+    }
+    Ok(r.body)
+}
+
+#[cfg(windows)]
+fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, accept: &str, max: usize) -> Result<Response, String> {
     use windows_sys::Win32::Networking::WinHttp::*;
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
@@ -78,7 +91,7 @@ pub fn request(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>
         if req.0.is_null() {
             return Err(err("request"));
         }
-        let mut headers = String::from("Accept: application/json\r\n");
+        let mut headers = format!("Accept: {accept}\r\n");
         if let Some(t) = bearer {
             headers.push_str(&format!("Authorization: Bearer {t}\r\n"));
         }
@@ -122,7 +135,7 @@ pub fn request(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>
                 return Err(err("read"));
             }
             body.truncate(start + read as usize);
-            if body.len() > 16 << 20 {
+            if body.len() > max {
                 return Err("response too large".into());
             }
         }
@@ -131,7 +144,7 @@ pub fn request(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>
 }
 
 #[cfg(not(windows))]
-pub fn request(_method: &str, _url: &str, _bearer: Option<&str>, _body: Option<&str>) -> Result<Response, String> {
+fn send(_method: &str, _url: &str, _bearer: Option<&str>, _body: Option<&str>, _accept: &str, _max: usize) -> Result<Response, String> {
     Err("not supported on this platform".into())
 }
 
@@ -186,7 +199,7 @@ pub fn unprotect(s: &str) -> String {
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn b64(data: &[u8]) -> String {
+pub fn b64(data: &[u8]) -> String {
     let mut o = String::new();
     for c in data.chunks(3) {
         let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;

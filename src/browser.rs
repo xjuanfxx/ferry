@@ -46,6 +46,34 @@ fn extras() -> &'static Mutex<HashMap<String, Extra>> {
     E.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Downloads running and total speed (bytes/s), for the extension's popup.
+pub static ACTIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static SPEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Last time the extension talked to Ferry, and from which browser.
+fn seen() -> &'static Mutex<Option<(std::time::Instant, String)>> {
+    static S: OnceLock<Mutex<Option<(std::time::Instant, String)>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(None))
+}
+
+/// (seconds since the extension last talked to Ferry, browser name).
+pub fn extension_seen() -> Option<(u64, String)> {
+    let g = seen().lock().ok()?;
+    g.as_ref().map(|(t, b)| (t.elapsed().as_secs(), b.clone()))
+}
+
+fn browser_name(origin: &str, ua: &str) -> &'static str {
+    if origin.starts_with("moz-extension:") || ua.contains("Firefox/") {
+        "Firefox"
+    } else if ua.contains("Edg/") {
+        "Edge"
+    } else if ua.contains("OPR/") {
+        "Opera"
+    } else {
+        "Chrome"
+    }
+}
+
 /// Headers the browser gave for this link, if any (used once, when it is added).
 pub fn take_extra(url: &str) -> Option<Extra> {
     extras().lock().ok()?.remove(url)
@@ -108,6 +136,12 @@ fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
     if method == "OPTIONS" || origin.starts_with("http:") || origin.starts_with("https:") || !headers.contains_key("x-ferry") {
         return reply(stream, "403 Forbidden", &json!({ "error": "forbidden" }));
     }
+    if origin.starts_with("chrome-extension:") || origin.starts_with("moz-extension:") {
+        let ua = headers.get("user-agent").map(String::as_str).unwrap_or("");
+        if let Ok(mut g) = seen().lock() {
+            *g = Some((std::time::Instant::now(), browser_name(origin, ua).to_string()));
+        }
+    }
     let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
     if len > 1024 * 1024 {
         return reply(stream, "413 Payload Too Large", &json!({ "error": "too large" }));
@@ -118,7 +152,16 @@ fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
     }
     let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     match (method.as_str(), path.as_str()) {
-        ("GET", "/ping") | ("POST", "/ping") => reply(stream, "200 OK", &json!({ "app": "ferry", "version": env!("CARGO_PKG_VERSION") })),
+        ("GET", "/ping") | ("POST", "/ping") => reply(
+            stream,
+            "200 OK",
+            &json!({
+                "app": "ferry",
+                "version": env!("CARGO_PKG_VERSION"),
+                "active": ACTIVE.load(std::sync::atomic::Ordering::Relaxed),
+                "speed": SPEED.load(std::sync::atomic::Ordering::Relaxed),
+            }),
+        ),
         ("POST", "/show") => {
             let _ = slint::invoke_from_event_loop(on_show);
             reply(stream, "200 OK", &json!({ "ok": true }))
@@ -143,7 +186,7 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
     };
     urls.retain(|u| {
         let l = u.to_ascii_lowercase();
-        l.starts_with("http://") || l.starts_with("https://") || l.starts_with("ftp://") || l.starts_with("magnet:")
+        l.starts_with("http://") || l.starts_with("https://") || l.starts_with("ftp://") || l.starts_with("magnet:") || crate::torrent::is_file(u)
     });
     if urls.is_empty() {
         return None;

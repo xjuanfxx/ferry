@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "ferry"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -1193,6 +1193,16 @@ dependencies = [
  "sys-locale",
  "trash",
  "ureq",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "ferry-setup"
+version = "0.3.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "slint",
+ "slint-build",
  "windows-sys 0.59.0",
 ]
 

@@ -2,7 +2,7 @@
 
 <h1 align="center">Ferry</h1>
 
-<p align="center">An ultra-light download manager for Windows. No WebView, about 10 MB of RAM.</p>
+<p align="center">An ultra-light download manager for Windows. No WebView, about 50 MB of RAM in total and 0% CPU when idle.</p>
 
 <p align="center">
   <a href="https://github.com/xjuanfxx/ferry/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/xjuanfxx/ferry?color=e8b26a&label=release"></a>
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe"><b>Download for Windows</b></a> ·
   <a href="https://xjuanfxx.github.io/ferry/">Website</a> ·
   <a href="ROADMAP.md">Roadmap</a> (Spanish)
 </p>
@@ -28,8 +28,10 @@ Ferry is written in Rust with a [Slint](https://slint.dev) interface drawn by th
 - **Categories:** video, audio, archives, documents, programs, images and disk images, each in its own subfolder if you want; status tabs for active, queued, done and failed.
 - **Details panel:** a 60-second speed graph, free disk space, recent downloads and everything about the selected download.
 - **Duplicate check:** download again with another name, replace, show the existing one or skip.
-- **Debrid services**, like JDownloader's multihosters: add your Real-Debrid, AllDebrid, Premiumize or TorBox API key in Settings → Debrid, and links to file hosters (and magnets the service already has) download at full speed through your premium account. Keys are stored encrypted on your PC and only sent to their own service.
-- Tray icon, single instance, update notice, English and Spanish.
+- **Torrents:** magnet links and `.torrent` files (Open .torrent… in New download, or double-click one once Ferry is set to open them). They download peer to peer and stop when complete.
+- **Debrid services**, like JDownloader's multihosters: add your Real-Debrid, AllDebrid, Premiumize or TorBox API key in Settings → Debrid. Each hoster link goes to the first service that supports its host, and to the next one if that fails. Torrents a service already has cached come straight from it at full speed; the rest go peer to peer. Keys are stored encrypted on your PC and only sent to their own service.
+- **Installer and one-click updates:** `Ferry-Setup.exe` installs for your user only (no admin rights) and Ferry then updates itself from Settings → Updates, after checking the download against the release's checksums.
+- Tray icon (the X asks once whether to keep Ferry in the tray or quit), folding category list, single instance, English and Spanish.
 
 <p align="center">
   <img src="docs/shots/confirm.png" width="400" alt="The Add download window">
@@ -38,15 +40,28 @@ Ferry is written in Rust with a [Slint](https://slint.dev) interface drawn by th
 
 ## Install
 
-1. Download [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) and unzip it anywhere. `ferry.exe` and `aria2-next.exe` must stay in the same folder.
-2. Run `ferry.exe` once. It registers itself so the browser extension can start it later.
-3. Install the extension (from the same zip, until it is in the stores):
-   - **Chrome / Edge / Brave:** open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `extension-chrome` folder.
-   - **Firefox:** open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → pick `extension-firefox/manifest.json` (it stays until Firefox closes, until the add-on is signed).
+1. Download [`Ferry-Setup.exe`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe) and run it. Ferry goes to `%LOCALAPPDATA%\Programs\Ferry`, with a Start menu entry and an entry in Settings → Apps to uninstall it. Optionally: a desktop shortcut, start with Windows, open `.torrent` files and magnet links.
+2. Install the browser extension from Ferry: **Settings → Browser**, pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page (until it is in the stores):
+   - **Chrome / Edge / Brave / Vivaldi:** turn on **Developer mode**, click **Load unpacked** and paste the folder.
+   - **Firefox:** **Load Temporary Add-on…** and pick `manifest.json` in that folder (it stays until Firefox closes, until the add-on is signed).
+
+Prefer no installer? [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) runs from any folder (`ferry.exe` and `aria2-next.exe` must stay together); it only gets a notice when there is a new version.
 
 Windows SmartScreen or Defender may warn about `ferry.exe` because it is new and not code-signed. Every release is built by [GitHub Actions](https://github.com/xjuanfxx/ferry/actions) from the public code, and `SHA256SUMS.txt` lists the checksums.
 
 More on the extension, the local endpoint and native messaging: [extension/README.md](extension/README.md).
+
+## Performance
+
+Measured on an 8-core PC (CPU as a share of the whole machine):
+
+| | Ferry | aria2-next | Total |
+|---|---|---|---|
+| Idle, window open | 0.05% CPU · 37 MB | 0% · 12–26 MB | ~0.07% CPU · 50–65 MB |
+| Two downloads at 65 MB/s, window open | 0.5% · 39 MB | 1.6% · 46–51 MB | ~2% CPU · ~90 MB |
+| Three downloads, window in the tray | 0.02% · 39 MB | 1.6% · 49–74 MB | ~1.7% CPU · 85–110 MB |
+
+Ferry's own private memory is 11–13 MB; the rest of its working set is shared Windows code.
 
 ## Build
 
@@ -58,11 +73,18 @@ cargo build --release
 python tools/pack_extension.py                      # dist/extension-chrome and dist/extension-firefox
 ```
 
+The installer is its own crate (`crates/setup`). It carries every file of the folder in `FERRY_PAYLOAD` (without it: `target/release/ferry.exe` and `builds/aria2-next.exe`):
+
+```powershell
+$env:FERRY_PAYLOAD = "C:\path\to\folder-with-ferry-and-aria2"
+cargo build --release -p ferry-setup                 # target/release/Ferry-Setup.exe
+```
+
 Put `aria2-next.exe` from the [aria2-next releases](https://github.com/AnInsomniacy/aria2-next/releases) next to `ferry.exe` (or point the `FERRY_ARIA2` environment variable to it). Ferry also works with the original `aria2c.exe`.
 
 - `tools/make_icon.py` (needs Pillow) draws the logo and writes everything in `assets/`, including the icon, version information and manifest built into the exe.
 - `tools/third_party.py` writes the licence notices of every crate in the program.
-- Pushing a `v*` tag builds the release zip and publishes it (`.github/workflows/build.yml`).
+- Pushing a `v*` tag builds the installer and the zip and publishes them (`.github/workflows/build.yml`).
 
 ## License
 

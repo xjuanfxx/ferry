@@ -1,6 +1,14 @@
+[workspace]
+members = [".", "crates/setup"]
+# `cargo build` builds Ferry; the installer is `cargo build -p ferry-setup`.
+default-members = ["."]
+
+[workspace.package]
+version = "0.3.0"
+
 [package]
 name = "ferry"
-version = "0.2.0"
+version.workspace = true
 edition = "2021"
 description = "Ultra-light download manager (Slint + aria2)"
 license = "GPL-3.0-only"

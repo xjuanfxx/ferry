@@ -152,3 +152,19 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!catchable(url)) return;
   await sendToFerry([url], "", info.pageUrl || tab?.url || "");
 });
+
+// Say hello when the browser starts or the extension is loaded, so Ferry's
+// Settings → Browser can show that the extension is there.
+call("/ping");
+
+// The popup's "Open Ferry" button: start Ferry if needed, then show it.
+api.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg && msg.cmd === "open") {
+    (async () => {
+      if (!(await call("/ping"))) await viaHost({ cmd: "ping" });
+      reply({ ok: !!(await call("/show")) });
+    })();
+    return true;
+  }
+  return false;
+});

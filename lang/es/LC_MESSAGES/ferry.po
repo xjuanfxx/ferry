@@ -358,8 +358,8 @@ msgstr "Mostrar"
 msgid "General"
 msgstr "General"
 
-msgid "Links to file hosters, and magnets the service already has, download through your premium account. The first service that supports a link is used. Keys are stored encrypted on this PC."
-msgstr "Los enlaces de servidores de archivos, y los magnets que el servicio ya tiene, se bajan con tu cuenta premium. Se usa el primer servicio que admita el enlace. Las claves se guardan cifradas en este PC."
+msgid "Hoster links and torrents download through your premium account. Each link goes to the first service that supports its host; if it fails, the next one is tried. Torrents no service has cached download peer to peer. Keys are stored encrypted on this PC."
+msgstr "Los enlaces de servidores y los torrents se descargan con tu cuenta premium. Cada enlace va al primer servicio que soporta su host; si falla, se prueba el siguiente. Los torrents que ningún servicio tiene en caché se descargan por P2P. Las claves se guardan cifradas en este PC."
 
 msgid "Not set up"
 msgstr "Sin configurar"
@@ -369,3 +369,81 @@ msgstr "Clave de API"
 
 msgid "Get key"
 msgstr "Obtener clave"
+
+msgid "Downloading…"
+msgstr "Descargando…"
+
+msgid "Install now"
+msgstr "Instalar ahora"
+
+msgid "Failed · open the page"
+msgstr "Falló · abrir la página"
+
+msgid "Browser"
+msgstr "Navegador"
+
+msgid "Updates"
+msgstr "Actualizaciones"
+
+msgid "Extension connected"
+msgstr "Extensión conectada"
+
+msgid "Extension not detected yet"
+msgstr "Extensión aún no detectada"
+
+msgid "Downloads you start in the browser go to Ferry, with the site's cookies. Pick your browser:"
+msgstr "Las descargas que empiezas en el navegador van a Ferry, con las cookies del sitio. Elige tu navegador:"
+
+msgid "Firefox opened its debugging page. Click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until Firefox closes):"
+msgstr "Firefox abrió su página de depuración. Pulsa «Cargar complemento temporal…» y elige manifest.json en esta carpeta (se queda hasta que cierres Firefox):"
+
+msgid "The browser opened its extensions page. Turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):"
+msgstr "El navegador abrió su página de extensiones. Activa «Modo de desarrollador», pulsa «Cargar descomprimida» y elige esta carpeta (la ruta está copiada, pégala con Ctrl+V):"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Update"
+msgstr "Actualizar"
+
+msgid "Check now"
+msgstr "Comprobar ahora"
+
+msgid "Check for new versions automatically"
+msgstr "Buscar versiones nuevas automáticamente"
+
+msgid "Installed with Ferry-Setup.exe, Ferry updates itself in one click. A copy run from the zip opens the download page instead."
+msgstr "Instalado con Ferry-Setup.exe, Ferry se actualiza en un clic. Una copia ejecutada desde el zip abre la página de descarga."
+
+msgid "Close button (X)"
+msgstr "Botón de cerrar (X)"
+
+msgid "Ask"
+msgstr "Preguntar"
+
+msgid "Keep in the tray"
+msgstr "Dejar en la bandeja"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Close Ferry?"
+msgstr "¿Cerrar Ferry?"
+
+msgid "In the tray, Ferry keeps downloading and the browser extension can still send it links."
+msgstr "En la bandeja, Ferry sigue descargando y la extensión del navegador puede seguir enviándole enlaces."
+
+msgid "Remember my choice (change it in Settings)"
+msgstr "Recordar mi elección (se cambia en Ajustes)"
+
+msgid "Quit Ferry"
+msgstr "Salir de Ferry"
+
+msgid "Checking…"
+msgstr "Comprobando…"
+
+msgid "LINKS, MAGNETS OR .TORRENT FILES — ONE PER LINE"
+msgstr "ENLACES, MAGNETS O ARCHIVOS .TORRENT — UNO POR LÍNEA"
+
+msgid "Open .torrent…"
+msgstr "Abrir .torrent…"

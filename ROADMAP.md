@@ -162,18 +162,22 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente).
 - [ ] Ajuste: no mostrar la ventana de progreso; ignorar archivos pequeños o ciertos sitios.
 - [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
-- [ ] Manejador del protocolo `magnet:` y asociación con archivos `.torrent`.
+- [x] Manejador del protocolo `magnet:` y asociación con archivos `.torrent` (opción del instalador: aparece en «Abrir con» y solo se queda con lo que ningún otro programa abre).
+- [x] **Ajustes → Navegador:** Ferry lleva la extensión dentro; al elegir el navegador la escribe en una carpeta, copia su ruta y abre la página de extensiones. Muestra si la extensión está conectada (y desde qué navegador).
+- [x] Popup de la extensión rediseñado con el estilo de la app: estado en vivo (descargas activas y velocidad), botón «Abrir Ferry», en inglés y español.
 
 ### Servicios debrid (como JDownloader)
 - [x] Real-Debrid, AllDebrid, Premiumize y TorBox: en Ajustes → Debrid se pone la clave de API de cada uno (con «Obtener clave» y la comprobación de la cuenta: usuario y fecha de fin del premium). Las claves se guardan cifradas con DPAPI para el usuario de Windows y solo se mandan a su servicio, por HTTPS con WinHTTP.
 - [x] Al añadir un enlace de un servidor de archivos (rapidgator, 1fichier, mega…), el primer servicio activo que lo admite (según su lista de dominios, guardada 6 h) da el enlace directo y el nombre real; la descarga cae en la carpeta de su categoría. Mientras tanto aparece como «Obteniendo el enlace…». Los magnets que el servicio ya tiene en caché se convierten en un enlace por archivo.
 - [x] Si falla, queda en «Con error» con el motivo (p. ej. «Real-Debrid: hoster unavailable»); «Reintentar» pide un enlace nuevo al servicio, porque los enlaces directos caducan.
 - [x] Probado con un servidor falso que imita las cuatro API (`FERRY_DEBRID_TEST`). Falta probarlo con cuentas reales.
+- [x] Respaldo entre servicios: un enlace solo va a los servicios que admiten su host, en orden, y si uno falla se prueba el siguiente.
+- [x] Torrents (magnets y `.torrent`) por debrid: si un servicio ya lo tiene en caché, se baja directo de él; si no, se quita de la cuenta del servicio y Ferry lo descarga por P2P.
 - [ ] Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
 - [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
 
 ### Fase 3 — Torrents (paridad con Rayburst)
-- [ ] Pestaña Torrent en el diálogo: abrir un `.torrent` o pegar un magnet.
+- [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).
 - [ ] Selección de archivos dentro del torrent.
 - [ ] Panel de detalles: peers, trackers, ratio, subida.
 - [ ] Ajustes: DHT, PEX, cifrado, límite de ratio, sembrar hasta X.
@@ -188,8 +192,10 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
 
 ### Fase 5 — Pulido y distribución
-- [ ] Instalador (MSI o NSIS) y versión portable.
-- [ ] Actualizaciones automáticas (canales estable y beta). Ya avisa de versiones nuevas.
+- [x] Instalador propio (`crates/setup`, Slint, sin Inno ni NSIS): instala para el usuario en `%LOCALAPPDATA%\Programs\Ferry` sin admin, con acceso en Inicio, entrada en Configuración → Aplicaciones y desinstalador; opciones de escritorio, iniciar con Windows y torrents. Diseño tipo tarjeta. La versión portable (zip) sigue disponible.
+- [x] Actualización en un clic: un Ferry instalado baja el `Ferry-Setup.exe` nuevo, lo comprueba con `SHA256SUMS.txt` y lo ejecuta con `--update` (cierra, instala y vuelve a abrir). Ajustes → Actualizaciones: «Comprobar ahora» y búsqueda automática opcional.
+- [ ] Canal beta de actualizaciones.
+- [x] La X pregunta la primera vez si dejar Ferry en la bandeja o salir (se cambia en Ajustes). Lista de categorías plegable (plegada por defecto).
 - [x] Idiomas: inglés y español (`lang/es/LC_MESSAGES/ferry.po`).
 - [ ] Más idiomas.
 - [ ] Builds para Linux y macOS (Slint y aria2 son multiplataforma).

@@ -1,11 +1,20 @@
-//! Looks for a newer Ferry on GitHub Releases (WinHTTP, so no TLS library is
-//! bundled). Nothing is downloaded: the user gets a card that opens the page.
+//! Looks for a newer Ferry on GitHub Releases (through net.rs, on WinHTTP, so
+//! no TLS library is bundled).
+//!
+//! An installed Ferry (one in %LOCALAPPDATA%\Programs\Ferry, put there by
+//! Ferry-Setup.exe) updates itself in one click: it downloads the new
+//! Ferry-Setup.exe, checks it against the release's SHA256SUMS.txt and runs it
+//! with `--update`, which closes Ferry, installs and opens it again. A copy
+//! run from a zip only gets a card that opens the release page.
 
 pub const REPO: &str = "xjuanfxx/ferry";
+const SETUP: &str = "Ferry-Setup.exe";
 
 pub struct Release {
     pub version: String,
     pub url: String,
+    /// Download links of Ferry-Setup.exe and SHA256SUMS.txt, when the release has them.
+    pub setup: Option<(String, String)>,
 }
 
 /// "v1.2.3" or "1.2" -> [1, 2, 3]
@@ -27,91 +36,88 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
-/// The latest release if it is newer than this build.
-pub fn check() -> Option<Release> {
-    let body = get("api.github.com", &format!("/repos/{REPO}/releases/latest"))?;
-    let v: serde_json::Value = serde_json::from_slice(&body).ok()?;
-    let tag = v.get("tag_name")?.as_str()?.to_string();
-    let url = v.get("html_url").and_then(|u| u.as_str()).map(str::to_string).unwrap_or_else(|| format!("https://github.com/{REPO}/releases/latest"));
-    if is_newer(&tag, env!("CARGO_PKG_VERSION")) {
-        Some(Release { version: tag, url })
-    } else {
-        None
+/// The latest release if it is newer than this build (`Ok(None)`: up to date).
+pub fn check() -> Result<Option<Release>, String> {
+    let r = crate::net::request("GET", &format!("https://api.github.com/repos/{REPO}/releases/latest"), None, None)?;
+    if r.status != 200 {
+        return Err(format!("HTTP {}", r.status));
     }
+    let v = r.json().ok_or("bad answer")?;
+    let tag = v.get("tag_name").and_then(|t| t.as_str()).ok_or("no version")?.to_string();
+    if !is_newer(&tag, env!("CARGO_PKG_VERSION")) {
+        return Ok(None);
+    }
+    let url = v.get("html_url").and_then(|u| u.as_str()).map(str::to_string).unwrap_or_else(|| format!("https://github.com/{REPO}/releases/latest"));
+    let asset = |name: &str| -> Option<String> {
+        v.get("assets")?
+            .as_array()?
+            .iter()
+            .find(|a| a.get("name").and_then(|n| n.as_str()) == Some(name))?
+            .get("browser_download_url")?
+            .as_str()
+            .map(str::to_string)
+    };
+    let setup = asset(SETUP).zip(asset("SHA256SUMS.txt"));
+    Ok(Some(Release { version: tag, url, setup }))
+}
+
+/// Is this ferry.exe the one Ferry-Setup.exe installed?
+pub fn installed() -> bool {
+    let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA")) else { return false };
+    let dir = std::path::Path::new(&local).join("Programs").join("Ferry");
+    let same = |a: &std::path::Path, b: &std::path::Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
+    exe.parent().is_some_and(|p| same(p, &dir)) && dir.join(SETUP).is_file()
+}
+
+/// Downloads and checks the new installer, then starts it. The caller quits
+/// Ferry right after, so the installer can replace it.
+pub fn download_and_run(setup_url: &str, sums_url: &str, version: &str) -> Result<(), String> {
+    let sums = crate::net::fetch(sums_url, 64 << 10)?;
+    let sums = String::from_utf8_lossy(&sums);
+    let want = sums
+        .lines()
+        .find_map(|l| {
+            let (h, name) = l.trim().split_once(char::is_whitespace)?;
+            (name.trim().trim_start_matches('*') == SETUP).then(|| h.to_lowercase())
+        })
+        .ok_or("no checksum for the installer")?;
+    let data = crate::net::fetch(setup_url, 200 << 20)?;
+    if sha256_hex(&data).as_deref() != Some(want.as_str()) {
+        return Err("the download is damaged (checksum mismatch)".into());
+    }
+    let path = std::env::temp_dir().join(format!("Ferry-Setup-{}.exe", version.trim_start_matches('v')));
+    std::fs::write(&path, &data).map_err(|e| e.to_string())?;
+    std::process::Command::new(&path).arg("--update").spawn().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg(windows)]
-fn get(host: &str, path: &str) -> Option<Vec<u8>> {
-    use windows_sys::Win32::Networking::WinHttp::*;
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(Some(0)).collect()
-    }
-    struct H(*mut core::ffi::c_void);
-    impl Drop for H {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe { WinHttpCloseHandle(self.0) };
-            }
-        }
-    }
-    unsafe {
-        let agent = wide(concat!("Ferry/", env!("CARGO_PKG_VERSION")));
-        let session = H(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0));
-        if session.0.is_null() {
-            return None;
-        }
-        WinHttpSetTimeouts(session.0, 5000, 5000, 8000, 8000);
-        let conn = H(WinHttpConnect(session.0, wide(host).as_ptr(), 443, 0));
-        if conn.0.is_null() {
-            return None;
-        }
-        let verb = wide("GET");
-        let req = H(WinHttpOpenRequest(conn.0, verb.as_ptr(), wide(path).as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), WINHTTP_FLAG_SECURE));
-        if req.0.is_null() {
-            return None;
-        }
-        let headers = wide("Accept: application/vnd.github+json\r\n");
-        if WinHttpSendRequest(req.0, headers.as_ptr(), u32::MAX, std::ptr::null(), 0, 0, 0) == 0 {
-            return None;
-        }
-        if WinHttpReceiveResponse(req.0, std::ptr::null_mut()) == 0 {
-            return None;
-        }
-        let mut status: u32 = 0;
-        let mut size = std::mem::size_of::<u32>() as u32;
-        WinHttpQueryHeaders(
-            req.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            std::ptr::null(),
-            &mut status as *mut u32 as *mut _,
-            &mut size,
-            std::ptr::null_mut(),
-        );
-        if status != 200 {
-            return None;
-        }
-        let mut body = Vec::new();
-        loop {
-            let mut avail: u32 = 0;
-            if WinHttpQueryDataAvailable(req.0, &mut avail) == 0 || avail == 0 {
-                break;
-            }
-            let start = body.len();
-            body.resize(start + avail as usize, 0);
-            let mut read: u32 = 0;
-            if WinHttpReadData(req.0, body[start..].as_mut_ptr() as *mut _, avail, &mut read) == 0 {
-                return None;
-            }
-            body.truncate(start + read as usize);
-            if body.len() > 4 << 20 {
-                return None;
-            }
-        }
-        Some(body)
-    }
+fn sha256_hex(data: &[u8]) -> Option<String> {
+    use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+    let mut out = [0u8; 32];
+    let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, out.as_mut_ptr(), 32) };
+    (st == 0).then(|| out.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 #[cfg(not(windows))]
-fn get(_host: &str, _path: &str) -> Option<Vec<u8>> {
+fn sha256_hex(_: &[u8]) -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert!(is_newer("v0.3.0", "0.2.0"));
+        assert!(is_newer("v0.10", "0.9.9"));
+        assert!(!is_newer("v0.2.0", "0.2.0"));
+        assert!(!is_newer("nightly", "0.2.0"));
+    }
+
+    #[test]
+    fn sha256_of_abc() {
+        assert_eq!(sha256_hex(b"abc").as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    }
 }

@@ -1,0 +1,473 @@
+// Ferry's installer and uninstaller: same look as the app (dark, amber accent,
+// Windows' own fonts and icons).
+
+global Theme {
+    out property <color> bg: #0c0c0e;
+    out property <color> el: #17171a;
+    out property <color> el2: #1e1e22;
+    out property <color> hover: #141417;
+    out property <color> border: #2a2a30;
+    out property <color> input: #131316;
+    out property <color> text: #ededef;
+    out property <color> bright: #ffffff;
+    out property <color> dim: #8a8a94;
+    out property <color> accent: #e8b26a;
+    out property <color> on-accent: #17130c;
+    out property <color> ok: #74c08f;
+    out property <color> bad: #e5737b;
+    out property <color> btn: #1b1b1f;
+    out property <string> icons: "Segoe Fluent Icons";
+    out property <string> mono: "Cascadia Mono";
+}
+
+export global L {
+    in-out property <bool> es: false;
+    public pure function t(en: string, es-text: string) -> string {
+        return self.es ? es-text : en;
+    }
+}
+
+component Glyph inherits Text {
+    font-family: Theme.icons;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// The Ferry logo (an arrow whose head is a boat hull, over a wave).
+component Logo inherits Rectangle {
+    in property <length> size: 56px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.26;
+    background: @linear-gradient(180deg, #f2c483 0%, #d99a4e 100%);
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #e8b26a40;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 19 L 50 43";
+        stroke: #17130c;
+        stroke-width: root.size * 0.095;
+        stroke-line-cap: round;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 22 42 L 78 42 L 63 64 L 37 64 Z";
+        fill: #17130c;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 19 80 Q 27 73 35 80 T 51 80 T 67 80 T 81 80";
+        fill: transparent;
+        stroke: #17130c;
+        stroke-width: root.size * 0.07;
+        stroke-line-cap: round;
+    }
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 36px;
+    min-width: max(110px, txt.preferred-width + 32px);
+    border-radius: 7px;
+    background: danger ? (ta.has-hover ? #ee868d : Theme.bad) : primary ? (ta.has-hover ? #f0c07e : Theme.accent) : (ta.has-hover ? Theme.el2 : Theme.btn);
+    animate background { duration: 120ms; }
+    border-width: primary || danger ? 0px : 1px;
+    border-color: ta.has-hover ? #3a3a42 : Theme.border;
+    opacity: !enabled ? 0.4 : ta.pressed ? 0.85 : 1.0;
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    txt := Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: root.primary || root.danger ? 600 : 400;
+        color: root.danger ? #1a0c0d : root.primary ? Theme.on-accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A tick box with a title and an optional grey line under it.
+component Option inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <bool> on;
+    height: root.hint != "" ? 50px : 38px;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.on = !root.on; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 4px;
+                background: root.on ? Theme.accent : Theme.input;
+                border-width: root.on ? 0px : 1px;
+                border-color: ta.has-hover ? #4a4a52 : Theme.border;
+                if root.on: Glyph { text: "\u{E73E}"; font-size: 11.5px; color: Theme.on-accent; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.label; font-size: 14px; color: Theme.text; }
+            if root.hint != "": Text { text: root.hint; font-size: 12px; color: Theme.dim; overflow: elide; }
+        }
+    }
+}
+
+component WinBtn inherits Rectangle {
+    in property <string> icon;
+    in property <bool> close;
+    callback clicked;
+    width: 46px;
+    height: 34px;
+    background: ta.has-hover ? (root.close ? #c42b1c : #ffffff12) : transparent;
+    Glyph { text: root.icon; font-size: 10px; color: ta.has-hover && root.close ? #ffffff : Theme.dim; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Small round tick before each point on the brand panel.
+component Point inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 9px;
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: #e8b26a24;
+        Glyph { text: "\u{E73E}"; font-size: 8.5px; color: Theme.accent; }
+    }
+    Text { text: root.text; font-size: 12.5px; color: #c4c4cc; vertical-alignment: center; }
+}
+
+// Laid out like a card: the brand on the left, the choices on the right,
+// so nothing is left empty.
+export component SetupWindow inherits Window {
+    title: root.uninstall ? "Ferry uninstall" : "Ferry Setup";
+    icon: @image-url("../../../assets/logo-256.png");
+    no-frame: true;
+    width: 760px;
+    height: 380px;
+    background: Theme.bg;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 14px;
+
+    in property <bool> uninstall;
+    in property <bool> updating;
+    in property <bool> payload-ok: true;
+    in property <bool> ferry-open;
+    in property <string> version;
+    in property <string> install-dir;
+    // 0 options · 1 working · 2 done · 3 error
+    in property <int> stage: 0;
+    in property <float> progress: 0;
+    in property <string> status;
+    in-out property <bool> opt-start-menu: true;
+    in-out property <bool> opt-desktop: false;
+    in-out property <bool> opt-autostart: false;
+    in-out property <bool> opt-torrents: false;
+    in-out property <bool> opt-launch: true;
+    in-out property <bool> opt-wipe: false;
+
+    callback run();
+    callback finish();
+    callback close-window();
+    callback minimize();
+    callback drag();
+
+    HorizontalLayout {
+        // ── brand panel
+        Rectangle {
+            width: 288px;
+            background: @linear-gradient(160deg, #1b1610 0%, #110f0c 55%, #0c0c0e 100%);
+            clip: true;
+            Rectangle {
+                x: -200px;
+                y: -230px;
+                width: 560px;
+                height: 560px;
+                background: @radial-gradient(circle, #e8b26a30 0%, #e8b26a00 70%);
+            }
+            // the logo's wave, big and faint, along the bottom
+            Path {
+                x: -10px;
+                y: parent.height - 70px;
+                width: parent.width + 20px;
+                height: 40px;
+                viewbox-width: 100;
+                viewbox-height: 20;
+                commands: "M 0 10 Q 8 3 16 10 T 32 10 T 48 10 T 64 10 T 80 10 T 96 10 T 112 10";
+                fill: transparent;
+                stroke: #e8b26a1c;
+                stroke-width: 3px;
+                stroke-line-cap: round;
+            }
+            TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.drag();
+                    }
+                }
+            }
+            VerticalLayout {
+                padding: 26px;
+                padding-top: 28px;
+                spacing: 0px;
+                HorizontalLayout {
+                    spacing: 13px;
+                    Logo { size: 48px; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        Text { text: "Ferry"; font-size: 24px; font-weight: 700; color: Theme.bright; }
+                        Text { text: "v" + root.version; font-family: Theme.mono; font-size: 11.5px; color: Theme.dim; }
+                    }
+                }
+                Rectangle { height: 22px; }
+                Text {
+                    text: root.uninstall ? L.t("Sorry to see you go.", "Una pena verte marchar.") : L.t("Downloads, without the weight.", "Descargas, sin peso.");
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 16px; }
+                VerticalLayout {
+                    spacing: 9px;
+                    Point { text: L.t("Up to 16 connections per file", "Hasta 16 conexiones por archivo"); }
+                    Point { text: L.t("Browser extension with cookies", "Extensión de navegador con cookies"); }
+                    Point { text: L.t("Torrents and debrid services", "Torrents y servicios debrid"); }
+                    Point { text: L.t("About 40 MB of RAM, 0% CPU idle", "Unos 40 MB de RAM, 0% CPU en reposo"); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Text { text: L.t("Free and open source · GPL-3.0", "Libre y de código abierto · GPL-3.0"); font-size: 11px; color: #6a6a74; }
+            }
+        }
+        Rectangle { width: 1px; background: #1d1d22; }
+
+        // ── right side
+        Rectangle {
+            horizontal-stretch: 1;
+            TouchArea {
+                height: 60px;
+                y: 0;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.drag();
+                    }
+                }
+            }
+            VerticalLayout {
+                padding: 26px;
+                padding-top: 26px;
+                spacing: 14px;
+                Text {
+                    text: root.uninstall ? L.t("Uninstall", "Desinstalar") : root.updating ? L.t("Update", "Actualizar") : L.t("Install", "Instalar");
+                    font-size: 20px;
+                    font-weight: 600;
+                    color: Theme.bright;
+                }
+
+                // ── options
+                if root.stage == 0: VerticalLayout {
+                    spacing: 12px;
+                    vertical-stretch: 1;
+                    if !root.uninstall: VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.updating ? L.t("Already installed here; this replaces it with v", "Ya está instalado aquí; esto lo cambia por la v") + root.version + "." : L.t("For your user only, no admin rights needed:", "Solo para tu usuario, sin permisos de administrador:");
+                            font-size: 12.5px;
+                            color: Theme.dim;
+                        }
+                        Rectangle {
+                            height: 32px;
+                            border-radius: 7px;
+                            background: Theme.input;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                Glyph { width: 14px; text: "\u{E8B7}"; font-size: 12px; color: Theme.accent; }
+                                Text {
+                                    text: root.install-dir;
+                                    font-family: Theme.mono;
+                                    font-size: 11.5px;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+                    if root.uninstall: Text {
+                        text: L.t("Ferry will be removed from this computer. Your downloaded files stay where they are.", "Ferry se quitará de este equipo. Los archivos que descargaste se quedan donde están.");
+                        font-size: 13px;
+                        color: Theme.dim;
+                        wrap: word-wrap;
+                    }
+                    if !root.uninstall: GridLayout {
+                        spacing-horizontal: 4px;
+                        spacing-vertical: 0px;
+                        Row {
+                            Option { label: L.t("Start menu shortcut", "Acceso en el menú Inicio"); on <=> root.opt-start-menu; }
+                            Option { label: L.t("Desktop shortcut", "Acceso en el escritorio"); on <=> root.opt-desktop; }
+                        }
+                        Row {
+                            Option { label: L.t("Start with Windows", "Iniciar con Windows"); hint: L.t("Waits in the tray", "Espera en la bandeja"); on <=> root.opt-autostart; }
+                            Option { label: L.t("Open .torrent and magnets", "Abrir .torrent y magnets"); hint: L.t("Adds Ferry to “Open with”", "Añade Ferry a «Abrir con»"); on <=> root.opt-torrents; }
+                        }
+                        Row {
+                            Option { label: L.t("Open Ferry when done", "Abrir Ferry al terminar"); on <=> root.opt-launch; }
+                        }
+                    }
+                    if root.uninstall: Option {
+                        label: L.t("Delete my settings and download list", "Borrar mi configuración y la lista de descargas");
+                        hint: L.t("Includes saved debrid keys · downloaded files are kept", "Incluye las claves debrid guardadas · los archivos descargados se conservan");
+                        on <=> root.opt-wipe;
+                    }
+                    if root.ferry-open: Text {
+                        text: L.t("Ferry is open and will be closed. Unfinished downloads carry on next time.", "Ferry está abierto y se cerrará. Las descargas sin terminar siguen la próxima vez.");
+                        font-size: 12px;
+                        color: Theme.accent;
+                        wrap: word-wrap;
+                    }
+                    if !root.payload-ok && !root.uninstall: Text {
+                        text: L.t("This installer was built without Ferry's files.", "Este instalador se compiló sin los archivos de Ferry.");
+                        font-size: 12px;
+                        color: Theme.bad;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { horizontal-stretch: 1; }
+                        Btn {
+                            text: L.t("Cancel", "Cancelar");
+                            clicked => { root.close-window(); }
+                        }
+                        Btn {
+                            text: root.uninstall ? L.t("Uninstall", "Desinstalar") : root.updating ? L.t("Update", "Actualizar") : L.t("Install", "Instalar");
+                            primary: !root.uninstall;
+                            danger: root.uninstall;
+                            enabled: root.payload-ok || root.uninstall;
+                            min-width: 120px;
+                            clicked => { root.run(); }
+                        }
+                    }
+                }
+
+                // ── working
+                if root.stage == 1: VerticalLayout {
+                    spacing: 12px;
+                    vertical-stretch: 1;
+                    alignment: center;
+                    Text { text: root.status; font-size: 14px; color: Theme.text; }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: #232328;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * max(0.04, root.progress);
+                            border-radius: 3px;
+                            background: @linear-gradient(90deg, #d99a4e 0%, #f2c483 100%);
+                            animate width { duration: 220ms; easing: ease-out; }
+                        }
+                    }
+                    Text { text: Math.round(root.progress * 100) + " %"; font-family: Theme.mono; font-size: 11.5px; color: Theme.dim; }
+                }
+
+                // ── done / error
+                if root.stage >= 2: VerticalLayout {
+                    spacing: 14px;
+                    vertical-stretch: 1;
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: 22px;
+                                background: root.stage == 2 ? #74c08f24 : #e5737b24;
+                                border-width: 1px;
+                                border-color: root.stage == 2 ? Theme.ok : Theme.bad;
+                                Glyph {
+                                    text: root.stage == 2 ? "\u{E73E}" : "\u{E7BA}";
+                                    font-size: 17px;
+                                    color: root.stage == 2 ? Theme.ok : Theme.bad;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: root.stage == 3 ? L.t("Something went wrong", "Algo salió mal") : root.uninstall ? L.t("Ferry was removed", "Ferry se ha quitado") : root.updating ? L.t("Ferry is up to date", "Ferry está actualizado") : L.t("Ferry is ready", "Ferry está listo");
+                                font-size: 17px;
+                                font-weight: 600;
+                                color: Theme.bright;
+                            }
+                            Text {
+                                text: root.status;
+                                font-size: 12.5px;
+                                color: Theme.dim;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        alignment: end;
+                        Btn {
+                            text: root.stage == 2 && !root.uninstall && root.opt-launch ? L.t("Open Ferry", "Abrir Ferry") : L.t("Close", "Cerrar");
+                            primary: true;
+                            min-width: 130px;
+                            clicked => { root.finish(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: root.width - 92px;
+        y: 0;
+        width: 92px;
+        height: 34px;
+        WinBtn { icon: "\u{E921}"; clicked => { root.minimize(); } }
+        WinBtn { icon: "\u{E8BB}"; close: true; clicked => { root.close-window(); } }
+    }
+}

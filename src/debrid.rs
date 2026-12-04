@@ -140,8 +140,10 @@ fn hosts(a: &Account) -> Vec<String> {
     list
 }
 
-/// Turns a hoster link or magnet into direct links with the first enabled
-/// service that supports it. Blocking: call it off the UI thread.
+/// Turns a hoster link or magnet into direct links. Services are tried in
+/// order, only those that support the link's host, and the next one is asked
+/// when one fails. A magnet that no service has ready (cached) is left to
+/// aria2, peer to peer. Blocking: call it off the UI thread.
 pub fn resolve(url: &str) -> Outcome {
     let accts = enabled();
     if accts.is_empty() {
@@ -161,7 +163,10 @@ pub fn resolve(url: &str) -> Outcome {
             Err(e) => errors.push(format!("{}: {e}", a.svc.name())),
         }
     }
-    if errors.is_empty() {
+    if errors.is_empty() || magnet {
+        if magnet && !errors.is_empty() {
+            eprintln!("Ferry: not cached, going peer to peer: {}", errors.join(" · "));
+        }
         Outcome::NotHandled
     } else {
         Outcome::Failed(errors.join(" · "))
@@ -297,7 +302,11 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<Vec<Link>, String> {
                     st @ ("magnet_error" | "error" | "virus" | "dead") => return Err(format!("torrent {st}")),
                     _ => {}
                 }
-                if start.elapsed() > Duration::from_secs(20) {
+                // Cached torrents are ready at once; anything else would make
+                // the service download it first: take it off the account and
+                // let Ferry fetch it peer to peer instead.
+                if start.elapsed() > Duration::from_secs(10) {
+                    let _ = call(a, "DELETE", &format!("/torrents/delete/{id}"), None);
                     return Err(not_cached());
                 }
                 std::thread::sleep(Duration::from_millis(1500));
@@ -310,6 +319,9 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<Vec<Link>, String> {
                 return Err(e.to_string());
             }
             if !m.get("ready").and_then(Value::as_bool).unwrap_or(false) {
+                if let Some(id) = m.get("id").and_then(Value::as_i64) {
+                    let _ = call(a, "POST", "/magnet/delete", Some(&form(&[("id", &id.to_string())])));
+                }
                 return Err(not_cached());
             }
             let id = m.get("id").and_then(Value::as_i64).ok_or("no magnet id")?.to_string();
@@ -335,7 +347,7 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<Vec<Link>, String> {
 }
 
 fn not_cached() -> String {
-    crate::tr("not cached yet; the service keeps fetching it, try again later", "aún no está en caché; el servicio lo sigue bajando, prueba más tarde")
+    crate::tr("not cached", "no está en caché")
 }
 
 fn alldebrid_unlock(a: &Account, url: &str) -> Result<Vec<Link>, String> {

@@ -31,6 +31,8 @@ pub struct Item {
     pub conns: u32,
     /// Connections open right now.
     pub connections: u32,
+    /// A magnet's metadata download hands over to the real one (aria2's followedBy).
+    pub followed_by: Option<String>,
 }
 
 #[derive(Default)]
@@ -70,6 +72,8 @@ pub struct Job {
     pub overwrite: bool,
     pub paused: bool,
     pub sort_base: Option<String>,
+    /// A .torrent file: downloaded peer to peer if no debrid service has it.
+    pub torrent: Option<PathBuf>,
 }
 
 pub struct Aria2 {
@@ -170,12 +174,13 @@ fn parse_item(v: &Value) -> Item {
         finished: 0,
         conns: 0,
         connections: num(&v["connections"]) as u32,
+        followed_by: v.get("followedBy").and_then(|f| f.get(0)).and_then(|g| g.as_str()).map(str::to_string),
     }
 }
 
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 12] = [
     "gid", "status", "totalLength", "completedLength", "downloadSpeed",
-    "files", "dir", "errorMessage", "bittorrent", "errorCode", "connections",
+    "files", "dir", "errorMessage", "bittorrent", "errorCode", "connections", "followedBy",
 ];
 
 impl Aria2 {
@@ -216,6 +221,10 @@ impl Aria2 {
             "--auto-file-renaming=true".to_string(),
             "--console-log-level=error".to_string(),
             "--summary-interval=0".to_string(),
+            // Torrents: finish when the files are complete (no seeding, so they
+            // don't stay "active" forever), and keep .torrent links in memory.
+            "--seed-time=0".to_string(),
+            "--follow-torrent=mem".to_string(),
         ]);
         // aria2-next keeps resume data in a state folder instead of .aria2
         // files next to each download; keep it with Ferry's own data.
@@ -395,6 +404,46 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
     }
 }
 
+/// Adds a .torrent file (peer to peer).
+fn add_torrent(a: &Aria2, hist: &mut History, path: &Path, dir: &str, conns: u32, paused: bool) -> Result<(), String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut opts = json!({ "dir": dir });
+    if paused {
+        opts["pause"] = json!("true");
+    }
+    let name = crate::torrent::parse(&data).map(|t| t.name).unwrap_or_default();
+    let gid = a.call("aria2.addTorrent", vec![json!(crate::net::b64(&data)), json!([]), opts])?;
+    let gid = gid.as_str().ok_or("no gid")?.to_string();
+    hist.insert(Rec {
+        gid,
+        url: path.to_string_lossy().to_string(),
+        dir: dir.to_string(),
+        conns: conns.clamp(1, 16),
+        added: now(),
+        name,
+        status: "waiting".into(),
+        ..Default::default()
+    });
+    Ok(())
+}
+
+/// A download that could not even start: shown as failed with the reason.
+fn failed(hist: &mut History, gid: String, url: &str, dir: &str, name: String, conns: u32, error: String) {
+    let t = now();
+    hist.insert(Rec {
+        gid,
+        url: url.to_string(),
+        dir: dir.to_string(),
+        conns,
+        added: t,
+        finished: t,
+        name,
+        status: "error".into(),
+        error,
+        ..Default::default()
+    });
+}
+
 /// Is this a link a debrid service might handle?
 fn debrid_candidate(url: &str) -> bool {
     let l = url.to_ascii_lowercase();
@@ -431,8 +480,29 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             let single = urls.len() == 1;
             for u in urls {
                 let out = if single { name.clone().unwrap_or_default() } else { String::new() };
-                if debrid_candidate(&u) {
-                    let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone() };
+                if crate::torrent::is_file(&u) {
+                    // A .torrent: a debrid service that already has it gives
+                    // direct links; otherwise it goes peer to peer.
+                    let path = crate::torrent::path_of(&u);
+                    let parsed = std::fs::read(&path).ok().and_then(|d| crate::torrent::parse(&d));
+                    match parsed {
+                        Some(t) if crate::debrid::active() => {
+                            let job = Job { url: t.magnet, dir: dir.clone(), out: String::new(), conns, overwrite, paused, sort_base: sort_base.clone(), torrent: Some(path) };
+                            start_resolve(hist, me, job);
+                            if let Some(r) = hist.recs.last_mut() {
+                                r.name = t.name;
+                            }
+                        }
+                        _ => {
+                            if let Err(e) = add_torrent(a, hist, &path, &dir, conns, paused) {
+                                static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                                let gid = format!("bad{:013x}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                                failed(hist, gid, &u, &dir, name_from_url(&u), conns, e);
+                            }
+                        }
+                    }
+                } else if debrid_candidate(&u) {
+                    let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone(), torrent: None };
                     start_resolve(hist, me, job);
                 } else {
                     add_one(a, hist, &u, &dir, &out, conns, overwrite, paused, "");
@@ -447,7 +517,15 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             hist.remove(&ph);
             use crate::debrid::Outcome;
             match outcome {
-                Outcome::NotHandled => add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, ""),
+                Outcome::NotHandled => match &job.torrent {
+                    Some(path) => {
+                        if let Err(e) = add_torrent(a, hist, path, &job.dir, job.conns, job.paused) {
+                            let url = path.to_string_lossy().to_string();
+                            failed(hist, ph, &url, &job.dir, name_from_url(&url), job.conns, e);
+                        }
+                    }
+                    None => add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, ""),
+                },
                 Outcome::Links(links) => {
                     // The name typed in the Add window wins over the service's,
                     // unless it was only guessed from the hoster link.
@@ -573,9 +651,13 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     continue;
                 }
                 hist.remove(&g);
+                if crate::torrent::is_file(&r.url) {
+                    handle(a, hist, status, me, Cmd::Add { urls: vec![r.url.clone()], name: None, conns: r.conns, dir: r.dir.clone(), overwrite: false, paused: false, sort_base: None });
+                    continue;
+                }
                 // Debrid links expire: ask the service again for a fresh one.
                 if !r.origin.is_empty() && debrid_candidate(&r.origin) {
-                    let job = Job { url: r.origin.clone(), dir: r.dir.clone(), out: r.out.clone(), conns: r.conns, overwrite: false, paused: false, sort_base: None };
+                    let job = Job { url: r.origin.clone(), dir: r.dir.clone(), out: r.out.clone(), conns: r.conns, overwrite: false, paused: false, sort_base: None, torrent: None };
                     start_resolve(hist, me, job);
                 } else {
                     add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin);
@@ -618,7 +700,25 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let (down, up) = (snap.down, snap.up);
     let mut finished = vec![];
     let mut live = vec![];
-    for mut it in snap.items {
+    // A magnet first downloads its metadata, then aria2 starts the real
+    // download under a new gid: keep the same entry and follow it.
+    let mut items = snap.items;
+    let mut handed: Vec<String> = vec![];
+    for it in &items {
+        if let (Some(next), "complete") = (&it.followed_by, it.status.as_str()) {
+            if let Some(rec) = hist.get_mut(&it.gid) {
+                rec.gid = next.clone();
+                rec.status = "waiting".into();
+            }
+            handed.push(it.gid.clone());
+        }
+    }
+    if !handed.is_empty() {
+        hist.touch();
+        let _ = a.multicall(handed.iter().map(|g| ("aria2.removeDownloadResult", vec![json!(g)])).collect());
+        items.retain(|i| !handed.contains(&i.gid));
+    }
+    for mut it in items {
         if hist.get(&it.gid).is_none() {
             // Not added through Nimbo (e.g. an older session): start tracking it.
             hist.insert(Rec {
@@ -707,6 +807,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         finished: r.finished,
         conns: r.conns,
         connections: 0,
+        followed_by: None,
     }));
     Snapshot { items, down, up, error: None }
 }
