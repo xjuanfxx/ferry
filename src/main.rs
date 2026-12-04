@@ -1,0 +1,1373 @@
+#![windows_subsystem = "windows"]
+
+mod aria2;
+mod history;
+
+use aria2::{Cmd, Item, Snapshot};
+use slint::{Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Sender};
+
+slint::include_modules!();
+
+const APP: &str = "Ferry";
+const GRAPH_SAMPLES: usize = 60;
+
+// ---------- language ----------
+
+static SPANISH: AtomicBool = AtomicBool::new(false);
+
+/// Text built in Rust (the .slint strings use @tr and the bundled .po file).
+fn tr(en: &str, es: &str) -> String {
+    if SPANISH.load(Ordering::Relaxed) { es.to_string() } else { en.to_string() }
+}
+
+/// 0 = follow Windows, 1 = English, 2 = Spanish.
+fn apply_language(choice: i32) {
+    let spanish = match choice {
+        1 => false,
+        2 => true,
+        _ => sys_locale::get_locale().map(|l| l.to_lowercase().starts_with("es")).unwrap_or(false),
+    };
+    SPANISH.store(spanish, Ordering::Relaxed);
+    let _ = slint::select_bundled_translation(if spanish { "es" } else { "en" });
+}
+
+// ---------- state ----------
+
+struct UiState {
+    items: Vec<Item>,
+    selected: HashSet<String>,
+    anchor: Option<String>,
+    visible: Vec<String>,
+    model: Rc<VecModel<TaskData>>,
+    kinds: Rc<VecModel<KindCount>>,
+    /// Last finished downloads, for the overview.
+    recents: Rc<VecModel<Recent>>,
+    /// Last disk reading: (folder, free, total, when).
+    disk: Option<(String, u64, u64, std::time::Instant)>,
+    /// Total download speed, last minute.
+    speeds: VecDeque<u64>,
+    /// Speed of each live download, last minute.
+    item_speeds: HashMap<String, VecDeque<u64>>,
+}
+
+thread_local! {
+    static ST: RefCell<Option<UiState>> = const { RefCell::new(None) };
+}
+
+/// Links waiting for the user to decide what to do with duplicates.
+struct PendingAdd {
+    name: Option<String>,
+    conns: u32,
+    dir: String,
+    conflicts: VecDeque<(String, Option<String>)>, // (url, existing gid)
+}
+
+fn human(b: u64) -> String {
+    const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = b as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < 4 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 { format!("{b} B") } else { format!("{v:.1} {}", U[i]) }
+}
+
+/// "8.4 MB" -> ("8.4", "MB")
+fn split_unit(s: &str) -> (String, String) {
+    match s.split_once(' ') {
+        Some((a, b)) => (a.to_string(), b.to_string()),
+        None => (s.to_string(), String::new()),
+    }
+}
+
+fn eta(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs}s"),
+        60..=3599 => format!("{}m {}s", secs / 60, secs % 60),
+        _ => format!("{}h {}m", secs / 3600, (secs % 3600) / 60),
+    }
+}
+
+/// "14:05" today, "03/12 14:05" this year, "03/12/25" otherwise.
+fn added_text(ts: u64) -> String {
+    use chrono::{Datelike, Local, TimeZone};
+    if ts == 0 {
+        return String::new();
+    }
+    let Some(t) = Local.timestamp_opt(ts as i64, 0).single() else { return String::new() };
+    let now = Local::now();
+    if t.date_naive() == now.date_naive() {
+        t.format("%H:%M").to_string()
+    } else if t.year() == now.year() {
+        t.format("%d/%m %H:%M").to_string()
+    } else {
+        t.format("%d/%m/%y").to_string()
+    }
+}
+
+/// "Today · 14:05" or "03/12/2026 · 14:05".
+fn long_date(ts: u64) -> String {
+    use chrono::{Local, TimeZone};
+    if ts == 0 {
+        return String::new();
+    }
+    let Some(t) = Local.timestamp_opt(ts as i64, 0).single() else { return String::new() };
+    if t.date_naive() == Local::now().date_naive() {
+        format!("{} · {}", tr("Today", "Hoy"), t.format("%H:%M:%S"))
+    } else {
+        t.format("%d/%m/%Y · %H:%M").to_string()
+    }
+}
+
+fn state_of(i: &Item) -> i32 {
+    match i.status.as_str() {
+        "active" => 0,
+        "waiting" => 1,
+        "paused" => 2,
+        "error" => 3,
+        _ => 4,
+    }
+}
+
+/// File type for the coloured tile (see Kinds in app.slint).
+fn kind_of(name: &str) -> i32 {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "wmv" | "flv" | "m4v" | "ts" => 1,
+        "mp3" | "flac" | "wav" | "aac" | "ogg" | "m4a" | "opus" | "wma" => 2,
+        "zip" | "rar" | "7z" | "tar" | "gz" | "xz" | "bz2" | "zst" => 3,
+        "pdf" | "doc" | "docx" | "txt" | "xls" | "xlsx" | "ppt" | "pptx" | "epub" | "md" | "csv" => 4,
+        "exe" | "msi" | "msix" | "appx" | "apk" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" => 5,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "heic" => 6,
+        "iso" | "img" | "vhd" | "vhdx" => 7,
+        _ => 0,
+    }
+}
+
+fn kind_name(k: i32) -> String {
+    match k {
+        1 => tr("Video", "Vídeo"),
+        2 => tr("Audio", "Audio"),
+        3 => tr("Archive", "Comprimido"),
+        4 => tr("Document", "Documento"),
+        5 => tr("Program", "Programa"),
+        6 => tr("Image", "Imagen"),
+        7 => tr("Disk image", "Imagen de disco"),
+        _ => tr("File", "Archivo"),
+    }
+}
+
+/// filter: 0 all, 1 active, 2 queued/paused, 3 completed, 4 failed, 10+kind = file type.
+fn matches(filter: i32, i: &Item) -> bool {
+    let st = state_of(i);
+    match filter {
+        1 => st == 0,
+        2 => st == 1 || st == 2,
+        3 => st == 4,
+        4 => st == 3,
+        f if f >= 10 => kind_of(&i.name) == f - 10,
+        _ => true,
+    }
+}
+
+fn error_text(e: &str) -> String {
+    if e == "interrupted" || e == "Interrumpida" {
+        tr("Interrupted", "Interrumpida")
+    } else {
+        e.to_string()
+    }
+}
+
+fn short_url(u: &str) -> String {
+    u.trim_start_matches("https://").trim_start_matches("http://").to_string()
+}
+
+fn progress_of(i: &Item) -> f32 {
+    if i.total > 0 {
+        (i.done as f64 / i.total as f64) as f32
+    } else if state_of(i) == 4 {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+fn to_row(i: &Item, selected: bool) -> TaskData {
+    let st = state_of(i);
+    let progress = progress_of(i);
+    let status = match st {
+        0 => tr("Downloading", "Descargando"),
+        1 => tr("Queued", "En cola"),
+        2 => tr("Paused", "Pausada"),
+        3 => {
+            let e = error_text(&i.error);
+            if e.is_empty() { tr("Failed", "Error") } else { e }
+        }
+        _ => tr("Completed", "Completada"),
+    };
+    let (speed, left) = if st == 0 {
+        let left = if i.speed > 0 && i.total > i.done { eta((i.total - i.done) / i.speed) } else { "—".into() };
+        (format!("{}/s", human(i.speed)), left)
+    } else {
+        (String::new(), String::new())
+    };
+    TaskData {
+        gid: i.gid.clone().into(),
+        name: i.name.clone().into(),
+        url: short_url(&i.url).into(),
+        status: status.into(),
+        pct: format!("{}%", (progress * 100.0).floor() as u32).into(),
+        size: if i.total > 0 { human(i.total) } else { "—".into() }.into(),
+        progress,
+        speed: speed.into(),
+        eta: left.into(),
+        added: added_text(i.added).into(),
+        state: st,
+        kind: kind_of(&i.name),
+        selected,
+    }
+}
+
+/// Sparkline path commands in a 100×32 box: (line, filled area).
+fn spark(h: Option<&VecDeque<u64>>) -> (String, String) {
+    let n = GRAPH_SAMPLES;
+    let mut v: Vec<u64> = vec![0; n];
+    if let Some(h) = h {
+        let off = n.saturating_sub(h.len());
+        for (k, x) in h.iter().rev().take(n).rev().enumerate() {
+            v[off + k] = *x;
+        }
+    }
+    let max = v.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let mut line = String::new();
+    for (k, x) in v.iter().enumerate() {
+        let px = k as f32 * 100.0 / (n - 1) as f32;
+        let py = 30.5 - (*x as f32 / max) * 26.0;
+        line.push_str(&format!("{}{px:.1} {py:.1} ", if k == 0 { "M " } else { "L " }));
+    }
+    let area = format!("{line}L 100 32 L 0 32 Z");
+    (line, area)
+}
+
+fn peak_avg(h: Option<&VecDeque<u64>>) -> String {
+    let Some(h) = h.filter(|h| !h.is_empty()) else { return String::new() };
+    let peak = h.iter().copied().max().unwrap_or(0);
+    let nz: Vec<u64> = h.iter().copied().filter(|x| *x > 0).collect();
+    let avg = if nz.is_empty() { 0 } else { nz.iter().sum::<u64>() / nz.len() as u64 };
+    format!("{} {}/s  ·  {} {}/s", tr("PEAK", "PICO"), human(peak), tr("AVG", "MEDIA"), human(avg))
+}
+
+fn details_of(s: &UiState) -> (Details, Option<String>) {
+    let sel: Vec<&Item> = s.items.iter().filter(|i| s.selected.contains(&i.gid)).collect();
+    let mut d = Details::default();
+    match sel.len() {
+        0 => {
+            let down: u64 = s.speeds.back().copied().unwrap_or(0);
+            let (a, b) = split_unit(&human(down));
+            d.mode = 0;
+            d.speed = a.into();
+            d.unit = format!("{b}/s").into();
+            d.sub = peak_avg(Some(&s.speeds)).into();
+            d.size = human(s.items.iter().map(|i| i.total).sum()).into();
+            (d, None)
+        }
+        1 => {
+            let i = sel[0];
+            let st = state_of(i);
+            let p = progress_of(i);
+            let hist = s.item_speeds.get(&i.gid);
+            d.mode = 1;
+            d.name = i.name.clone().into();
+            d.url = short_url(&i.url).into();
+            d.kind = kind_of(&i.name);
+            d.state = st;
+            d.progress = p;
+            match st {
+                0 => {
+                    let (a, b) = split_unit(&human(i.speed));
+                    d.speed = a.into();
+                    d.unit = format!("{b}/s").into();
+                    d.sub = peak_avg(hist).into();
+                    if i.speed > 0 && i.total > i.done {
+                        d.eta = format!("ETA {}", eta((i.total - i.done) / i.speed)).into();
+                    }
+                }
+                4 => {
+                    let (a, b) = split_unit(&human(i.total));
+                    d.speed = a.into();
+                    d.unit = b.into();
+                    let took = i.finished.saturating_sub(i.added);
+                    d.sub = if took > 0 { format!("{} {}", tr("DOWNLOADED IN", "DESCARGADO EN"), eta(took).to_uppercase()) } else { String::new() }.into();
+                }
+                3 => {
+                    d.speed = tr("Failed", "Error").into();
+                    d.sub = if i.total > 0 { format!("{}% {}", (p * 100.0).floor(), tr("WHEN IT STOPPED", "AL DETENERSE")) } else { String::new() }.into();
+                    let e = error_text(&i.error);
+                    d.error = if e.is_empty() { tr("The download failed.", "La descarga falló.") } else { e }.into();
+                }
+                _ => {
+                    d.speed = format!("{}", (p * 100.0).floor() as u32).into();
+                    d.unit = "%".into();
+                    d.sub = if st == 2 { tr("PAUSED", "EN PAUSA") } else { tr("WAITING IN QUEUE", "ESPERANDO EN COLA") }.into();
+                }
+            }
+            d.progress_text = if i.total > 0 {
+                format!("{:.1}%  ·  {} {} {}", p * 100.0, human(i.done), tr("of", "de"), human(i.total))
+            } else {
+                tr("Size unknown", "Tamaño desconocido")
+            }
+            .into();
+            d.size = if i.total > 0 { human(i.total) } else { String::new() }.into();
+            let ext = i.name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+            d.r#type = if ext.is_empty() { kind_name(d.kind) } else { format!("{} (.{ext})", kind_name(d.kind)) }.into();
+            d.folder = i.dir.replace('/', "\\").into();
+            d.added = long_date(i.added).into();
+            d.finished = long_date(i.finished).into();
+            d.conns = if st == 0 {
+                format!("{} {} {}", i.connections, tr("of", "de"), i.conns.max(1))
+            } else {
+                format!("{} {}", tr("up to", "hasta"), i.conns.max(1))
+            }
+            .into();
+            (d, Some(i.gid.clone()))
+        }
+        n => {
+            let count = |want: i32| sel.iter().filter(|i| state_of(i) == want).count();
+            let mut parts = vec![];
+            for (st, en, es) in [(0, "active", "activas"), (2, "paused", "pausadas"), (1, "queued", "en cola"), (4, "done", "completas"), (3, "failed", "con error")] {
+                let c = count(st);
+                if c > 0 {
+                    parts.push(format!("{c} {}", tr(en, es)));
+                }
+            }
+            let speed: u64 = sel.iter().map(|i| i.speed).sum();
+            d.mode = 2;
+            d.count = n as i32;
+            d.speed = n.to_string().into();
+            d.unit = tr("downloads", "descargas").into();
+            d.sub = if speed > 0 { format!("↓ {}/s", human(speed)) } else { String::new() }.into();
+            d.size = human(sel.iter().map(|i| i.total).sum()).into();
+            d.status = parts.join(" · ").into();
+            (d, None)
+        }
+    }
+}
+
+/// Free and total bytes on the drive that holds `dir`.
+#[cfg(windows)]
+fn disk_space(dir: &str) -> Option<(u64, u64)> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+    }
+    // Walk up until an existing folder is found (the download folder may not exist yet).
+    let mut path = PathBuf::from(dir);
+    while !path.exists() {
+        if !path.pop() {
+            return None;
+        }
+    }
+    let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
+    if ok != 0 && total > 0 { Some((avail, total)) } else { None }
+}
+#[cfg(not(windows))]
+fn disk_space(_dir: &str) -> Option<(u64, u64)> {
+    None
+}
+
+/// Disk line for the overview; read at most every 5 seconds.
+fn update_disk(ui: &AppWindow, s: &mut UiState) {
+    let dir = ui.get_default_dir().to_string();
+    let fresh = matches!(&s.disk, Some((d, _, _, at)) if *d == dir && at.elapsed().as_secs() < 5);
+    if !fresh {
+        s.disk = disk_space(&dir).map(|(free, total)| (dir.clone(), free, total, std::time::Instant::now()));
+    }
+    let in_list: u64 = s.items.iter().map(|i| i.total).sum();
+    match &s.disk {
+        Some((d, free, total, _)) => {
+            let drive: String = d.chars().take(2).collect::<String>().to_uppercase();
+            ui.set_disk_free(format!("{} {}", human(*free), tr("free", "libres")).into());
+            ui.set_disk_sub(format!("{drive} {}  ·  {} {}", human(*total), human(in_list), tr("in Ferry", "en Ferry")).into());
+            ui.set_disk_used((1.0 - *free as f64 / *total as f64) as f32);
+        }
+        None => {
+            ui.set_disk_free(SharedString::new());
+            ui.set_disk_sub(SharedString::new());
+            ui.set_disk_used(0.0);
+        }
+    }
+}
+
+fn refresh(ui: &AppWindow) {
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        let Some(s) = s.as_mut() else { return };
+        let f = ui.get_filter();
+        let q = ui.get_search().to_lowercase();
+        let present: HashSet<&String> = s.items.iter().map(|i| &i.gid).collect();
+        s.selected.retain(|g| present.contains(g));
+
+        let vis: Vec<&Item> = s
+            .items
+            .iter()
+            .filter(|i| matches(f, i))
+            .filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
+            .collect();
+        let rows: Vec<TaskData> = vis.iter().map(|i| to_row(i, s.selected.contains(&i.gid))).collect();
+        let new_visible: Vec<String> = vis.iter().map(|i| i.gid.clone()).collect();
+
+        // Update in place when the list shape is unchanged so the scroll position is kept.
+        if new_visible == s.visible && s.model.row_count() == rows.len() {
+            for (n, r) in rows.into_iter().enumerate() {
+                if s.model.row_data(n).as_ref() != Some(&r) {
+                    s.model.set_row_data(n, r);
+                }
+            }
+        } else {
+            s.model.set_vec(rows);
+            s.visible = new_visible;
+        }
+
+        // File types present, in a fixed order.
+        let kinds: Vec<KindCount> = [1, 2, 3, 4, 5, 6, 7, 0]
+            .iter()
+            .map(|k| KindCount { kind: *k, count: s.items.iter().filter(|i| kind_of(&i.name) == *k).count() as i32 })
+            .filter(|k| k.count > 0)
+            .collect();
+        if s.kinds.iter().collect::<Vec<_>>() != kinds {
+            s.kinds.set_vec(kinds);
+        }
+
+        // Last four finished downloads, newest first.
+        let mut done_items: Vec<&Item> = s.items.iter().filter(|i| state_of(i) == 4).collect();
+        done_items.sort_by_key(|i| std::cmp::Reverse(if i.finished > 0 { i.finished } else { i.added }));
+        let recents: Vec<Recent> = done_items
+            .iter()
+            .take(4)
+            .map(|i| {
+                let when = added_text(if i.finished > 0 { i.finished } else { i.added });
+                let size = if i.total > 0 { human(i.total) } else { String::new() };
+                let sub = [size, when].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("  ·  ");
+                Recent { gid: i.gid.clone().into(), name: i.name.clone().into(), kind: kind_of(&i.name), sub: sub.into() }
+            })
+            .collect();
+        if s.recents.iter().collect::<Vec<_>>() != recents {
+            s.recents.set_vec(recents);
+        }
+        update_disk(ui, s);
+
+        let count = |p: &dyn Fn(i32) -> bool| s.items.iter().filter(|i| p(state_of(i))).count() as i32;
+        let active = count(&|st| st == 0);
+        let paused = count(&|st| st == 2);
+        let done = count(&|st| st == 4);
+        ui.set_n_all(s.items.len() as i32);
+        ui.set_n_down(active);
+        ui.set_n_queue(count(&|st| st == 1 || st == 2));
+        ui.set_n_done(done);
+        ui.set_n_error(count(&|st| st == 3));
+        ui.set_n_selected(s.selected.len() as i32);
+        ui.set_can_retry(s.items.iter().any(|i| s.selected.contains(&i.gid) && state_of(i) == 3));
+
+        let mut parts = vec![format!("{} {}", s.items.len(), if s.items.len() == 1 { tr("ITEM", "ELEMENTO") } else { tr("ITEMS", "ELEMENTOS") })];
+        if active > 0 {
+            parts.push(format!("{active} {}", if active == 1 { tr("ACTIVE", "ACTIVA") } else { tr("ACTIVE", "ACTIVAS") }));
+        }
+        if paused > 0 {
+            parts.push(format!("{paused} {}", tr("PAUSED", "EN PAUSA")));
+        }
+        if done > 0 {
+            parts.push(format!("{done} {}", if done == 1 { tr("DONE", "COMPLETA") } else { tr("DONE", "COMPLETAS") }));
+        }
+        ui.set_footer_text(parts.join("  ·  ").into());
+
+        let (d, gid) = details_of(s);
+        let (line, area) = match &gid {
+            Some(g) => spark(s.item_speeds.get(g)),
+            None => spark(Some(&s.speeds)),
+        };
+        ui.set_details(d);
+        ui.set_detail_line(line.into());
+        ui.set_detail_area(area.into());
+    });
+}
+
+fn push_speed(ui: &AppWindow, down: u64, up: u64) {
+    ST.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.speeds.push_back(down);
+            while s.speeds.len() > GRAPH_SAMPLES {
+                s.speeds.pop_front();
+            }
+            let live: HashSet<&String> = s.items.iter().filter(|i| state_of(i) <= 2).map(|i| &i.gid).collect();
+            s.item_speeds.retain(|g, _| live.contains(g));
+            for i in s.items.iter().filter(|i| state_of(i) <= 2) {
+                let h = s.item_speeds.entry(i.gid.clone()).or_default();
+                h.push_back(i.speed);
+                while h.len() > GRAPH_SAMPLES {
+                    h.pop_front();
+                }
+            }
+            let (line, area) = spark(Some(&s.speeds));
+            ui.set_global_line(line.into());
+            ui.set_global_area(area.into());
+            let active = s.items.iter().filter(|i| state_of(i) == 0).count();
+            let mut sub = format!("{active} {}", if active == 1 { tr("active", "activa") } else { tr("active", "activas") });
+            if up > 0 {
+                sub.push_str(&format!("  ·  ↑ {}/s", human(up)));
+            }
+            ui.set_speed_sub(sub.into());
+        }
+    });
+}
+
+fn selected_gids() -> Vec<String> {
+    ST.with(|s| s.borrow().as_ref().map(|s| s.selected.iter().cloned().collect()).unwrap_or_default())
+}
+
+fn item_path(gid: &str) -> Option<(String, String)> {
+    ST.with(|s| {
+        s.borrow().as_ref().and_then(|s| {
+            s.items.iter().find(|i| i.gid == gid).map(|i| (i.path.replace('/', "\\"), i.dir.replace('/', "\\")))
+        })
+    })
+}
+
+fn open_item(gid: &str) {
+    if let Some((path, dir)) = item_path(gid) {
+        if !path.is_empty() && Path::new(&path).is_file() {
+            open_in_explorer(format!("\"{path}\""));
+        } else if !dir.is_empty() {
+            open_in_explorer(format!("\"{dir}\""));
+        }
+    }
+}
+
+fn open_folder(gid: &str) {
+    if let Some((path, dir)) = item_path(gid) {
+        if !path.is_empty() && Path::new(&path).exists() {
+            open_in_explorer(format!("/select,\"{path}\""));
+        } else if !dir.is_empty() {
+            open_in_explorer(format!("\"{dir}\""));
+        }
+    }
+}
+
+fn selected_with_state() -> Vec<(String, i32)> {
+    ST.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|s| s.items.iter().filter(|i| s.selected.contains(&i.gid)).map(|i| (i.gid.clone(), state_of(i))).collect())
+            .unwrap_or_default()
+    })
+}
+
+fn selected_urls() -> Vec<String> {
+    ST.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|s| {
+                s.items
+                    .iter()
+                    .filter(|i| s.selected.contains(&i.gid) && !i.url.is_empty())
+                    .map(|i| i.url.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn select_only(gids: &[String]) {
+    ST.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.selected = gids.iter().cloned().collect();
+            s.anchor = gids.first().cloned();
+        }
+    });
+}
+
+/// Remove dialog (like Rayburst): remove from the list, optionally move files to the Recycle Bin.
+fn ask_remove(ui: &AppWindow, pending: &RefCell<Vec<String>>, sel: Vec<String>, trash: bool) {
+    if sel.is_empty() {
+        return;
+    }
+    let n = sel.len();
+    *pending.borrow_mut() = sel;
+    ui.set_confirm_title(if n == 1 { tr("Remove download", "Quitar descarga") } else { tr("Remove downloads", "Quitar descargas") }.into());
+    ui.set_confirm_text(
+        if n == 1 {
+            tr("Remove the selected download from the list?", "¿Quitar la descarga seleccionada de la lista?")
+        } else {
+            tr(&format!("Remove the {n} selected downloads from the list?"), &format!("¿Quitar las {n} descargas seleccionadas de la lista?"))
+        }
+        .into(),
+    );
+    ui.set_confirm_check(
+        if n == 1 {
+            tr("Also move the file to the Recycle Bin", "Mandar también el archivo a la papelera")
+        } else {
+            tr("Also move the files to the Recycle Bin", "Mandar también los archivos a la papelera")
+        }
+        .into(),
+    );
+    ui.set_confirm_checked(trash);
+    ui.set_confirm_ok(tr("Remove", "Quitar").into());
+    ui.set_confirm_ok_checked(tr("Remove and move to Recycle Bin", "Quitar y mandar a la papelera").into());
+    ui.set_show_confirm(true);
+}
+
+/// File name aria2 will most likely use for a link.
+fn guess_name(url: &str) -> String {
+    let last = url.split(['?', '#']).next().unwrap_or(url);
+    let last = last.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    // Minimal percent-decoding for spaces and common characters.
+    let mut out = String::new();
+    let b = last.as_bytes();
+    let mut i = 0;
+    let mut bytes = vec![];
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&last[i + 1..i + 3], 16) {
+                bytes.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        bytes.push(b[i]);
+        i += 1;
+    }
+    out.push_str(&String::from_utf8_lossy(&bytes));
+    out
+}
+
+/// Shows the duplicate dialog for the next conflicting link.
+fn ask_duplicate(ui: &AppWindow, p: &PendingAdd) {
+    let Some((url, existing)) = p.conflicts.front() else { return };
+    let name = if p.conflicts.len() == 1 { p.name.clone().unwrap_or_else(|| guess_name(url)) } else { guess_name(url) };
+    let text = if p.conflicts.len() == 1 {
+        tr(
+            &format!("“{name}” is already in your list or in the download folder. What do you want to do?"),
+            &format!("«{name}» ya está en tu lista o en la carpeta de descarga. ¿Qué quieres hacer?"),
+        )
+    } else {
+        tr(
+            &format!("{} links are already in your list or in the download folder, starting with “{name}”.", p.conflicts.len()),
+            &format!("{} enlaces ya están en tu lista o en la carpeta de descarga, empezando por «{name}».", p.conflicts.len()),
+        )
+    };
+    ui.set_dup_text(text.into());
+    ui.set_dup_existing(existing.is_some());
+    ui.set_dup_many(p.conflicts.len() > 1);
+    ui.set_show_dup(true);
+}
+
+fn settings_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("settings.json")
+}
+
+fn load_settings(data_dir: &Path) -> serde_json::Value {
+    std::fs::read(settings_path(data_dir))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+fn save_settings(data_dir: &Path, v: &serde_json::Value) {
+    let _ = std::fs::create_dir_all(data_dir);
+    let _ = std::fs::write(settings_path(data_dir), serde_json::to_vec_pretty(v).unwrap_or_default());
+}
+
+fn open_in_explorer(arg: String) {
+    let mut cmd = std::process::Command::new("explorer.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(arg);
+    }
+    #[cfg(not(windows))]
+    cmd.arg(arg);
+    let _ = cmd.spawn();
+}
+
+/// Interface size choices in Settings (index 0 = 100%, the default).
+const ZOOMS: [f32; 4] = [1.0, 1.15, 1.25, 1.5];
+
+fn zoom_setting(s: &serde_json::Value) -> i32 {
+    s.get("zoom").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 3) as i32
+}
+
+/// Windows' scale for this machine (1.0 = 100 %).
+#[cfg(windows)]
+fn system_scale() -> f32 {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetProcessDpiAwarenessContext(value: isize) -> i32;
+        fn GetDpiForSystem() -> u32;
+    }
+    // Per-monitor aware (v2), the same mode winit uses; then the DPI is real.
+    unsafe {
+        SetProcessDpiAwarenessContext(-4);
+        GetDpiForSystem() as f32 / 96.0
+    }
+}
+#[cfg(not(windows))]
+fn system_scale() -> f32 {
+    1.0
+}
+
+/// Scales the whole UI (Windows' scale × the interface size from Settings).
+/// Slint reads this when the window is created, so a change needs a restart.
+/// Returns the factor in use.
+fn set_ui_scale(idx: i32) -> f32 {
+    if let Some(f) = std::env::var("SLINT_SCALE_FACTOR").ok().and_then(|v| v.parse::<f32>().ok()) {
+        return f;
+    }
+    let f = system_scale() * ZOOMS[idx.clamp(0, 3) as usize];
+    std::env::set_var("SLINT_SCALE_FACTOR", format!("{f:.3}"));
+    f
+}
+
+/// Usable screen area in pixels (without the taskbar).
+#[cfg(windows)]
+fn work_area() -> (f32, f32) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetSystemMetrics(index: i32) -> i32;
+    }
+    // SM_CXFULLSCREEN / SM_CYFULLSCREEN
+    unsafe { (GetSystemMetrics(16) as f32, GetSystemMetrics(17) as f32) }
+}
+#[cfg(not(windows))]
+fn work_area() -> (f32, f32) {
+    (f32::MAX, f32::MAX)
+}
+
+/// Opening size: 1060×660 at the chosen scale (like Rayburst), at most about two thirds of the screen.
+fn initial_size(ui: &AppWindow, scale: f32) {
+    let (sw, sh) = work_area();
+    let w = (1060.0 * scale).min(sw * 0.66).max((900.0 * scale).min(sw * 0.92));
+    let h = (660.0 * scale).min(sh * 0.75).max((500.0 * scale).min(sh * 0.92));
+    ui.window().set_size(slint::PhysicalSize::new(w as u32, h as u32));
+}
+
+fn with_winit(ui: &AppWindow, f: impl FnOnce(&slint::winit_030::winit::window::Window)) {
+    use slint::winit_030::WinitWindowAccessor;
+    ui.window().with_winit_window(f);
+}
+
+fn main() {
+    let download_dir = std::env::var("USERPROFILE").map(|h| format!("{h}\\Downloads")).unwrap_or_else(|_| ".".into());
+    let appdata = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."));
+    let data_dir = appdata.join(APP);
+    // Carry over the data from the old "Nimbo" name.
+    let old_dir = appdata.join("Nimbo");
+    if !data_dir.exists() && old_dir.is_dir() {
+        let _ = std::fs::rename(&old_dir, &data_dir);
+    }
+
+    let settings = load_settings(&data_dir);
+    let lang = settings.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+    apply_language(lang);
+    let zoom = zoom_setting(&settings);
+    let scale = set_ui_scale(zoom);
+    let ui = AppWindow::new().expect("window");
+    initial_size(&ui, scale);
+    let start_dir = settings
+        .get("last_dir")
+        .and_then(|d| d.as_str())
+        .filter(|d| Path::new(d).is_dir())
+        .map(str::to_string)
+        .unwrap_or_else(|| download_dir.clone());
+    let conns = settings.get("conns").and_then(|v| v.as_i64()).unwrap_or(16).clamp(1, 16) as i32;
+    let parallel = settings.get("parallel").and_then(|v| v.as_i64()).unwrap_or(5).clamp(1, 10) as i32;
+    ui.set_default_dir(start_dir.into());
+    ui.set_default_conns(conns);
+    let settings = Rc::new(RefCell::new(settings));
+    let cfg_dir = data_dir.clone();
+    // Set when the interface size changes: Ferry reopens itself after closing.
+    let restart = Rc::new(std::cell::Cell::new(false));
+
+    ui.set_show_details(settings.borrow().get("details").and_then(|v| v.as_bool()).unwrap_or(true));
+    let model = Rc::new(VecModel::<TaskData>::default());
+    let kinds = Rc::new(VecModel::<KindCount>::default());
+    let recents = Rc::new(VecModel::<Recent>::default());
+    ui.set_rows(ModelRc::from(model.clone()));
+    ui.set_kinds(ModelRc::from(kinds.clone()));
+    ui.set_recents(ModelRc::from(recents.clone()));
+    ST.with(|s| {
+        *s.borrow_mut() = Some(UiState {
+            items: vec![],
+            selected: HashSet::new(),
+            anchor: None,
+            visible: vec![],
+            model,
+            kinds,
+            recents,
+            disk: None,
+            speeds: VecDeque::new(),
+            item_speeds: HashMap::new(),
+        })
+    });
+    push_speed(&ui, 0, 0);
+    refresh(&ui);
+
+    // Engine thread
+    let (tx, rx) = channel::<Cmd>();
+    let worker = match aria2::find_binary() {
+        Some(bin) => {
+            let weak = ui.as_weak();
+            Some(std::thread::spawn(move || {
+                aria2::run_worker(bin, data_dir, download_dir, rx, move |snap: Snapshot| {
+                    let weak = weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = weak.upgrade() else { return };
+                        if let Some(e) = snap.error {
+                            ui.set_footer_text(e.into());
+                            return;
+                        }
+                        ui.set_down_speed(format!("{}/s", human(snap.down)).into());
+                        ST.with(|s| {
+                            if let Some(s) = s.borrow_mut().as_mut() {
+                                s.items = snap.items;
+                            }
+                        });
+                        push_speed(&ui, snap.down, snap.up);
+                        refresh(&ui);
+                    });
+                });
+            }))
+        }
+        None => {
+            ui.set_footer_text(
+                tr(
+                    "aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2.",
+                    "No se encontró aria2. Pon aria2c.exe junto a Ferry o define FERRY_ARIA2.",
+                )
+                .into(),
+            );
+            None
+        }
+    };
+    let _ = tx.send(Cmd::SetParallel(parallel as u32));
+    // Command line: ferry.exe [--dir=FOLDER] URL...
+    {
+        let mut dir = ui.get_default_dir().to_string();
+        let mut urls = vec![];
+        for a in std::env::args().skip(1) {
+            if let Some(d) = a.strip_prefix("--dir=") {
+                dir = d.to_string();
+            } else if a.contains("://") || a.starts_with("magnet:") {
+                urls.push(a);
+            }
+        }
+        if !urls.is_empty() {
+            // Same path as the "New download" dialog (including the duplicate check),
+            // a moment after start so the list from aria2 has loaded.
+            let w = ui.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(1200), move || {
+                if let Some(ui) = w.upgrade() {
+                    ui.invoke_add_download(urls.join("\n").into(), "".into(), conns, dir.into());
+                }
+            });
+        }
+    }
+    let tx: Rc<Sender<Cmd>> = Rc::new(tx);
+
+    // ----- window chrome (frameless window) -----
+    {
+        let w = ui.as_weak();
+        ui.on_start_drag(move || {
+            with_winit(&w.unwrap(), |win| {
+                let _ = win.drag_window();
+            })
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_toggle_max(move || {
+            let ui = w.unwrap();
+            let m = !ui.window().is_maximized();
+            ui.window().set_maximized(m);
+            ui.set_win_max(m);
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_minimize(move || w.unwrap().window().set_minimized(true));
+    }
+    ui.on_close_window(|| {
+        let _ = slint::quit_event_loop();
+    });
+    {
+        let w = ui.as_weak();
+        ui.on_start_resize(move |dir| {
+            use slint::winit_030::winit::window::ResizeDirection as R;
+            let d = match dir {
+                0 => R::North,
+                1 => R::East,
+                2 => R::South,
+                3 => R::West,
+                5 => R::SouthEast,
+                _ => R::SouthWest,
+            };
+            with_winit(&w.unwrap(), |win| {
+                let _ = win.drag_resize_window(d);
+            })
+        });
+    }
+
+    // ----- list -----
+    {
+        let w = ui.as_weak();
+        ui.on_set_filter(move |_| refresh(&w.unwrap()));
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_search_changed(move || refresh(&w.unwrap()));
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_row_pressed(move |gid: SharedString, ctrl: bool, shift: bool| {
+            let gid = gid.to_string();
+            ST.with(|s| {
+                let mut s = s.borrow_mut();
+                let Some(s) = s.as_mut() else { return };
+                if shift {
+                    let a = s.anchor.clone().unwrap_or(gid.clone());
+                    let ia = s.visible.iter().position(|g| *g == a);
+                    let ib = s.visible.iter().position(|g| *g == gid);
+                    if let (Some(ia), Some(ib)) = (ia, ib) {
+                        let (lo, hi) = if ia <= ib { (ia, ib) } else { (ib, ia) };
+                        if !ctrl {
+                            s.selected.clear();
+                        }
+                        let range: Vec<String> = s.visible[lo..=hi].to_vec();
+                        s.selected.extend(range);
+                    }
+                } else if ctrl {
+                    if !s.selected.remove(&gid) {
+                        s.selected.insert(gid.clone());
+                    }
+                    s.anchor = Some(gid);
+                } else {
+                    s.selected.clear();
+                    s.selected.insert(gid.clone());
+                    s.anchor = Some(gid);
+                }
+            });
+            refresh(&w.unwrap());
+        });
+    }
+    ui.on_row_activated(|gid| open_item(&gid));
+    ui.on_act_open(|| {
+        if let Some((gid, _)) = selected_with_state().first() {
+            open_item(gid);
+        }
+    });
+    {
+        let w = ui.as_weak();
+        ui.on_select_all(move || {
+            ST.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut() {
+                    s.selected = s.visible.iter().cloned().collect();
+                }
+            });
+            refresh(&w.unwrap());
+        });
+    }
+    {
+        // Space: pause what is running, otherwise resume what is paused.
+        let tx = tx.clone();
+        ui.on_act_toggle(move || {
+            let sel = selected_with_state();
+            let running: Vec<String> = sel.iter().filter(|(_, st)| *st == 0 || *st == 1).map(|(g, _)| g.clone()).collect();
+            if !running.is_empty() {
+                let _ = tx.send(Cmd::Pause(running));
+            } else {
+                let paused: Vec<String> = sel.iter().filter(|(_, st)| *st == 2).map(|(g, _)| g.clone()).collect();
+                if !paused.is_empty() {
+                    let _ = tx.send(Cmd::Resume(paused));
+                }
+            }
+        });
+    }
+
+    // ----- remove / delete -----
+    let pending: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(vec![]));
+    {
+        let tx = tx.clone();
+        let pending = pending.clone();
+        ui.on_confirm_yes(move |trash: bool| {
+            let gids = std::mem::take(&mut *pending.borrow_mut());
+            if !gids.is_empty() {
+                let _ = tx.send(Cmd::Remove(gids, trash));
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_row_context(move |gid: SharedString| {
+            let gid = gid.to_string();
+            ST.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut() {
+                    if !s.selected.contains(&gid) {
+                        s.selected.clear();
+                        s.selected.insert(gid.clone());
+                        s.anchor = Some(gid);
+                    }
+                }
+            });
+            refresh(&w.unwrap());
+        });
+    }
+    {
+        let tx = tx.clone();
+        let w = ui.as_weak();
+        let pending = pending.clone();
+        ui.on_row_menu(move |gid: SharedString, action: SharedString| {
+            let gid = gid.to_string();
+            let sel = selected_gids();
+            match action.as_str() {
+                "open" => open_item(&gid),
+                "folder" => open_folder(&gid),
+                "copy" => {
+                    let urls = selected_urls();
+                    if !urls.is_empty() {
+                        if let Ok(mut c) = arboard::Clipboard::new() {
+                            let _ = c.set_text(urls.join("\r\n"));
+                        }
+                    }
+                }
+                "resume" => {
+                    let _ = tx.send(Cmd::Resume(sel));
+                }
+                "pause" => {
+                    let _ = tx.send(Cmd::Pause(sel));
+                }
+                "retry" => {
+                    let _ = tx.send(Cmd::Retry(sel));
+                }
+                "remove" => {
+                    let _ = tx.send(Cmd::Remove(sel, false));
+                }
+                "delete" => ask_remove(&w.unwrap(), &pending, sel, true),
+                _ => {}
+            }
+        });
+    }
+    {
+        let tx = tx.clone();
+        ui.on_act_pause(move || {
+            let _ = tx.send(Cmd::Pause(selected_gids()));
+        });
+    }
+    {
+        let tx = tx.clone();
+        ui.on_act_resume(move || {
+            let _ = tx.send(Cmd::Resume(selected_gids()));
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let pending = pending.clone();
+        ui.on_act_remove(move || ask_remove(&w.unwrap(), &pending, selected_gids(), false));
+    }
+    {
+        let tx = tx.clone();
+        ui.on_act_retry(move || {
+            let _ = tx.send(Cmd::Retry(selected_gids()));
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_clear_selection(move || {
+            select_only(&[]);
+            refresh(&w.unwrap());
+        });
+    }
+    {
+        // Buttons on a row act on that row only.
+        let tx = tx.clone();
+        ui.on_row_quick(move |gid: SharedString, action: SharedString| {
+            let g = vec![gid.to_string()];
+            match action.as_str() {
+                "pause" => { let _ = tx.send(Cmd::Pause(g)); }
+                "resume" => { let _ = tx.send(Cmd::Resume(g)); }
+                "retry" => { let _ = tx.send(Cmd::Retry(g)); }
+                "open" => open_item(&gid),
+                "folder" => open_folder(&gid),
+                _ => {}
+            }
+        });
+    }
+    ui.on_act_copy(|| {
+        let urls = selected_urls();
+        if !urls.is_empty() {
+            if let Ok(mut c) = arboard::Clipboard::new() {
+                let _ = c.set_text(urls.join("\r\n"));
+            }
+        }
+    });
+    {
+        let tx = tx.clone();
+        ui.on_clear_completed(move || {
+            let gids: Vec<String> = ST.with(|s| {
+                s.borrow().as_ref().map(|s| s.items.iter().filter(|i| state_of(i) == 4).map(|i| i.gid.clone()).collect()).unwrap_or_default()
+            });
+            if !gids.is_empty() {
+                let _ = tx.send(Cmd::Remove(gids, false));
+            }
+        });
+    }
+    {
+        let settings = settings.clone();
+        let cfg_dir = cfg_dir.clone();
+        ui.on_details_toggled(move |on| {
+            let mut s = settings.borrow_mut();
+            s["details"] = serde_json::json!(on);
+            save_settings(&cfg_dir, &s);
+        });
+    }
+    {
+        // Link bar: Enter adds right away with the default folder and connections.
+        let w = ui.as_weak();
+        ui.on_quick_add(move |text: SharedString| {
+            let ui = w.unwrap();
+            let links: Vec<&str> = text
+                .split(|c: char| c.is_whitespace())
+                .filter(|t| t.contains("://") || t.starts_with("magnet:"))
+                .collect();
+            if links.is_empty() {
+                ui.set_new_urls(text.trim().into());
+                ui.set_show_new(true);
+                return;
+            }
+            let (conns, dir) = (ui.get_default_conns(), ui.get_default_dir());
+            ui.invoke_add_download(links.join("\n").into(), "".into(), conns, dir);
+        });
+    }
+    ui.on_act_open_folder(|| {
+        if let Some((gid, _)) = selected_with_state().first() {
+            open_folder(gid);
+        }
+    });
+
+    // ----- adding downloads (with duplicate check) -----
+    let dup: Rc<RefCell<Option<PendingAdd>>> = Rc::new(RefCell::new(None));
+    {
+        let tx = tx.clone();
+        let w = ui.as_weak();
+        let settings = settings.clone();
+        let cfg_dir = cfg_dir.clone();
+        let dup = dup.clone();
+        ui.on_add_download(move |urls: SharedString, name: SharedString, conns: i32, dir: SharedString| {
+            let urls: Vec<String> = urls.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+            if urls.is_empty() {
+                return;
+            }
+            let name = name.trim();
+            let name = if name.is_empty() || urls.len() > 1 { None } else { Some(name.to_string()) };
+            let dir = dir.trim().to_string();
+            let conns = conns.clamp(1, 16) as u32;
+            let ui = w.unwrap();
+            if ui.get_default_dir().as_str() != dir {
+                ui.set_default_dir(dir.clone().into());
+                let mut s = settings.borrow_mut();
+                s["last_dir"] = serde_json::json!(dir);
+                save_settings(&cfg_dir, &s);
+            }
+
+            // Split into new links and links that were already downloaded.
+            let mut fresh = vec![];
+            let mut conflicts = VecDeque::new();
+            ST.with(|s| {
+                let s = s.borrow();
+                let items = s.as_ref().map(|s| &s.items[..]).unwrap_or(&[]);
+                for u in urls {
+                    let existing = items.iter().find(|i| i.url == u).map(|i| i.gid.clone());
+                    let file = name.clone().unwrap_or_else(|| guess_name(&u));
+                    let on_disk = !file.is_empty() && Path::new(&dir).join(&file).is_file();
+                    if existing.is_some() || on_disk {
+                        conflicts.push_back((u, existing));
+                    } else {
+                        fresh.push(u);
+                    }
+                }
+            });
+            if !fresh.is_empty() {
+                let _ = tx.send(Cmd::Add { urls: fresh, name: name.clone(), conns, dir: dir.clone(), overwrite: false });
+            }
+            if !conflicts.is_empty() {
+                let p = PendingAdd { name, conns, dir, conflicts };
+                ask_duplicate(&ui, &p);
+                *dup.borrow_mut() = Some(p);
+            }
+        });
+    }
+    {
+        let tx = tx.clone();
+        let w = ui.as_weak();
+        let dup = dup.clone();
+        ui.on_dup_resolve(move |choice: i32, all: bool| {
+            let ui = w.unwrap();
+            let mut slot = dup.borrow_mut();
+            let Some(p) = slot.as_mut() else { return };
+            let take = if all { p.conflicts.len() } else { 1 };
+            let batch: Vec<(String, Option<String>)> = p.conflicts.drain(..take).collect();
+            match choice {
+                0 | 1 => {
+                    let urls: Vec<String> = batch.iter().map(|(u, _)| u.clone()).collect();
+                    let _ = tx.send(Cmd::Add { urls, name: p.name.clone(), conns: p.conns, dir: p.dir.clone(), overwrite: choice == 1 });
+                }
+                2 => {
+                    let gids: Vec<String> = batch.iter().filter_map(|(_, g)| g.clone()).collect();
+                    if !gids.is_empty() {
+                        ui.set_filter(0);
+                        ui.set_search("".into());
+                        select_only(&gids);
+                        refresh(&ui);
+                    }
+                }
+                _ => {}
+            }
+            if p.conflicts.is_empty() {
+                *slot = None;
+            } else {
+                ask_duplicate(&ui, p);
+            }
+        });
+    }
+    {
+        let dup = dup.clone();
+        ui.on_dup_cancel(move || {
+            *dup.borrow_mut() = None;
+        });
+    }
+    ui.on_paste_links(|| {
+        let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+        let links: Vec<&str> = text
+            .split(|c: char| c.is_whitespace())
+            .filter(|t| t.contains("://") || t.starts_with("magnet:"))
+            .collect();
+        links.join(" ").into()
+    });
+    ui.on_browse_folder(|current: SharedString| {
+        let mut d = rfd::FileDialog::new().set_title("Ferry");
+        if !current.is_empty() {
+            d = d.set_directory(current.as_str());
+        }
+        match d.pick_folder() {
+            Some(p) => p.to_string_lossy().to_string().into(),
+            None => current,
+        }
+    });
+
+    // ----- settings -----
+    {
+        let w = ui.as_weak();
+        let settings = settings.clone();
+        ui.on_open_settings(move || {
+            let ui = w.unwrap();
+            let s = settings.borrow();
+            ui.set_set_lang(s.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
+            ui.set_set_folder(ui.get_default_dir());
+            ui.set_set_conns(ui.get_default_conns());
+            ui.set_set_parallel(s.get("parallel").and_then(|v| v.as_i64()).unwrap_or(5) as i32);
+            ui.set_set_zoom(zoom_setting(&s));
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let tx = tx.clone();
+        let settings = settings.clone();
+        let cfg_dir = cfg_dir.clone();
+        let restart = restart.clone();
+        let zoom_now = zoom;
+        ui.on_save_settings(move || {
+            let ui = w.unwrap();
+            let lang = ui.get_set_lang();
+            let folder = ui.get_set_folder().trim().to_string();
+            let conns = ui.get_set_conns().clamp(1, 16);
+            let parallel = ui.get_set_parallel().clamp(1, 10);
+            let zoom = ui.get_set_zoom().clamp(0, 3);
+            {
+                let mut s = settings.borrow_mut();
+                s["lang"] = serde_json::json!(lang);
+                s["conns"] = serde_json::json!(conns);
+                s["parallel"] = serde_json::json!(parallel);
+                s["zoom"] = serde_json::json!(zoom);
+                if !folder.is_empty() {
+                    s["last_dir"] = serde_json::json!(folder);
+                }
+                save_settings(&cfg_dir, &s);
+            }
+            if !folder.is_empty() {
+                ui.set_default_dir(folder.into());
+            }
+            ui.set_default_conns(conns);
+            apply_language(lang);
+            let _ = tx.send(Cmd::SetParallel(parallel as u32));
+            refresh(&ui);
+            if zoom != zoom_now {
+                // The new size only takes effect in a new window: reopen Ferry.
+                restart.set(true);
+                let _ = slint::quit_event_loop();
+            }
+        });
+    }
+
+    ui.show().expect("show");
+    // Native rounded corners and shadow for the frameless window (Windows 11),
+    // plus the taskbar icon. The native window only exists once the event loop
+    // runs, so this retries every 50 ms until it is there.
+    #[cfg(windows)]
+    let native_setup = Rc::new(slint::Timer::default());
+    #[cfg(windows)]
+    {
+        let ui_weak = ui.as_weak();
+        let timer = Rc::downgrade(&native_setup);
+        native_setup.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            use slint::winit_030::WinitWindowAccessor;
+            let done = ui
+                .window()
+                .with_winit_window(|win| {
+                    use slint::winit_030::winit::platform::windows::{CornerPreference, IconExtWindows, WindowExtWindows};
+                    use slint::winit_030::winit::window::Icon;
+                    win.set_undecorated_shadow(true);
+                    win.set_corner_preference(CornerPreference::Round);
+                    // Taskbar and Alt+Tab icon, from the icon built into the exe (resource 1).
+                    if let Ok(icon) = Icon::from_resource(1, None) {
+                        win.set_taskbar_icon(Some(icon));
+                    }
+                })
+                .is_some();
+            if done {
+                if let Some(t) = timer.upgrade() {
+                    t.stop();
+                }
+            }
+        });
+    }
+    slint::run_event_loop().expect("event loop");
+    let _ = ui.hide();
+
+    let _ = tx.send(Cmd::Quit);
+    if let Some(w) = worker {
+        let _ = w.join();
+    }
+    // Only after aria2 has saved the session, so the new instance resumes everything.
+    if restart.get() {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).env_remove("SLINT_SCALE_FACTOR").spawn();
+        }
+    }
+}

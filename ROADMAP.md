@@ -1,0 +1,189 @@
+# Ferry — Gestor de descargas ultraligero
+
+> Antes se llamaba «Nimbo». Al abrirse, Ferry mueve solo los datos de `%APPDATA%\Nimbo` a `%APPDATA%\Ferry`.
+
+## Objetivo
+
+Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compacta como AB Download Manager** y un consumo de RAM **mínimo**.
+
+| | RAM (Administrador de tareas) | Notas |
+|---|---|---|
+| Rayburst | ~367 MB privados (480 MB en uso) | 7 procesos `msedgewebview2` + aria2 |
+| AB Download Manager | ~251 MB privados (con ajustes de JVM) | JVM + Skia |
+| **Ferry (objetivo)** | **< 40 MB en total** | Interfaz ~6–10 MB + aria2 ~12–30 MB |
+| **Nimbo v0.1 (medido)** | **13 MB privados** (59 MB en uso) | Con 2 descargas activas: interfaz 8 MB + aria2 5 MB |
+| **Nimbo v0.2 (medido)** | **11 MB privados** | En reposo con historial: interfaz 7,6 MB + aria2 3,3 MB |
+| **Ferry v0.3** | ~8 MB la interfaz | Mismo motor; nueva interfaz sin marco de Windows |
+
+## Decisiones de arquitectura
+
+- **Interfaz:** Rust + [Slint](https://slint.dev) con **renderizado por software**. Medido en el prototipo: ~6 MB privados y 25 MB en uso. Sin WebView, sin Java, sin GPU.
+- **Motor de descargas:** **aria2** (o su fork `aria2-next`, el mismo que usa Rayburst) como proceso aparte, controlado por JSON-RPC en `127.0.0.1` con un token secreto aleatorio en cada arranque.
+  - Nos da gratis: multiconexión, reanudación, HTTP/HTTPS/FTP/SFTP, BitTorrent, magnet, metalink, límites de velocidad y proxy.
+  - Licencia: aria2 es GPL-2.0. Si lo **incluimos como ejecutable aparte**, hay que distribuir su licencia y ofrecer su código fuente. La app en sí puede tener la licencia que quieras.
+- **Persistencia:**
+  - Las descargas se guardan con la sesión de aria2 (`--save-session` / `--input-file`), así sobreviven a reinicios.
+  - Los ajustes van en `%APPDATA%\Ferry\settings.json`.
+  - El historial de completadas, en un JSON ligero (más adelante SQLite si hace falta).
+- **Sin transparencias en ventanas:** ventanas sólidas con las esquinas y la sombra nativas de Windows 11. Así evitamos el tipo de bug que tiene Rayburst con WebView2.
+- **Comunicación entre la interfaz y el motor:** un hilo en segundo plano consulta a aria2 cada 1 s (`tellActive`, `tellWaiting`, `tellStopped`, `getGlobalStat`) y manda los resultados al hilo de la interfaz con `slint::invoke_from_event_loop`. Cuando la ventana está minimizada en la bandeja, la consulta baja a cada 5 s o se pausa.
+
+## Interfaz (Ferry v2, inspirada en los mockups FlowDown y Undertow)
+
+- **Colores:** grises casi negros y neutros, con un solo acento ámbar (#e8b26a). Los estados usan ámbar (descargando), gris (en pausa), verde (completada) y rojo (error). Texto en Segoe UI Variable; los números, enlaces y rutas en Cascadia Mono. Las dos fuentes vienen con Windows 11.
+- **Barra lateral (224 px):**
+  - Logotipo y nombre. El logo es una flecha de descarga cuya punta es el casco de un barco, sobre una ola, en un cuadrado ámbar. Lo dibuja tools/make_icon.py, que genera assets/logo-*.png, ferry.ico y ferry.res. build.rs enlaza ferry.res en el exe para que tenga icono en el Explorador; la ventana y la barra de tareas usan el mismo icono.
+  - Biblioteca: Todas · Activas · En cola · Completadas · Con error, con contador.
+  - Tipos de archivo: vídeo, audio, comprimidos, documentos, programas, imágenes, imágenes de disco, otros. Solo aparecen los que tienes.
+  - Abajo, una tarjeta con la velocidad total y su gráfica de los últimos 60 s.
+- **Barra superior:**
+  - Campo «Pega un enlace y pulsa Enter»: añade al momento con la carpeta y las conexiones por defecto.
+  - «Añadir».
+  - Botón de opciones: abre «Nueva descarga» con el enlace ya puesto.
+  - Buscador (Ctrl+F).
+  - Mostrar u ocultar el panel de detalles.
+  - Ajustes y los botones de la ventana.
+- **Filas de 56 px en dos líneas:**
+  - Icono por tipo y nombre; debajo, tamaño y enlace.
+  - Estado con porcentaje y barra de progreso.
+  - Velocidad, tiempo restante y hora en que se añadió.
+  - Al pasar el ratón aparecen botones: pausar, reanudar, reintentar o abrir según el estado, carpeta, y «⋯» para el menú.
+- **Panel de detalles (348 px):**
+  - Una descarga: velocidad grande con su gráfica de 60 s, pico y media; progreso con «X de Y» y tiempo restante; tamaño, tipo, carpeta, fecha en que se añadió, conexiones activas (o fecha de fin); un recuadro rojo con el error si falló; botones según el estado.
+  - Varias seleccionadas: cuántas son, tamaño total, estados, y botones para reanudar, pausar y quitar.
+  - Ninguna (resumen): una tarjeta con la velocidad total y su gráfica de 60 s a todo el ancho, con pico y media. Debajo, 4 contadores de colores (activas, en cola, completadas, con error). Luego el espacio libre en el disco de la carpeta de descargas, con barra y lo que ocupa Ferry. Por último, las descargas completadas recientes (hasta 4, según el alto); al hacer clic en una se selecciona.
+  - Se oculta solo si la ventana mide menos de 1040 px de ancho. Si se oculta, vuelve la barra flotante de selección.
+- **Ancho estrecho:** con la lista entre 700 y 730 px, el tiempo restante pasa junto al porcentaje. Por debajo de 700 px, las filas se apilan: el estado, el porcentaje, la velocidad y el tiempo restante pasan bajo el nombre, con la barra de progreso debajo, y solo queda la columna de hora. Si la ventana mide menos de 1040 px, «Añadir» se queda en solo icono, el buscador se estrecha y el campo de enlace dice «Pega un enlace». Si la ventana mide menos de 700 px de alto, la tarjeta de velocidad oculta su gráfica.
+- **Pie:** elementos, activas y completas, y «Quitar completadas».
+- **Todo lo dibuja la app:** menú, diálogos y campos. Única excepción: el explorador de carpetas de Windows.
+- **Idioma:** inglés por defecto. En Ajustes: Sistema, English o Español.
+- **Tamaño de la interfaz:** el diseño base ya es grande: letras e iconos un 15 % más grandes que en v2, y también controles más altos. La ventana se abre a 1060×660, como Rayburst, y nunca ocupa más de dos tercios de la pantalla. El tamaño mínimo es 900×500. En Ajustes hay zoom opcional: 100 % (por defecto), 115 %, 125 % o 150 %. El zoom agranda la ventana entera, se multiplica por la escala de Windows y reinicia Ferry después de que aria2 guarde la sesión. La ventana nunca se abre más grande que la pantalla.
+- **Memoria:** la interfaz ocupa 10,6 MB privados con 3 descargas activas (antes 7,7 MB).
+
+## Funciones y fases
+
+### Fase 0 — Base ✅ (hecha esta noche)
+- [x] Prototipos de Slint y GPUI con medición de RAM. Ganó Slint por software.
+- [x] Proyecto `nimbo/` con Slint y renderizado solo por software.
+- [x] Lanzar aria2 como proceso hijo (puerto libre y token aleatorio), y cerrarlo al salir.
+- [x] Cliente JSON-RPC (addUri, pause, unpause, remove, tellActive/Waiting/Stopped, getGlobalStat).
+- [x] Tabla compacta con estado en vivo, filtros de la barra lateral y barra de estado.
+- [x] Diálogo de nueva descarga (URLs, nombre, conexiones, carpeta).
+- [x] Acciones sobre la selección: pausar, reanudar, eliminar, abrir carpeta, y doble clic para abrir el archivo.
+- [x] Sesión de aria2 persistente (las descargas sin terminar sobreviven a reinicios).
+- [x] Selector de carpeta nativo (botón "…" en el diálogo).
+- [x] Enlaces por línea de comandos: `ferry.exe [--dir=CARPETA] URL...` (base para la extensión del navegador).
+- [x] Selección múltiple con Ctrl y Shift (programada, **falta probarla con ratón real**).
+
+**Probado el 03/12/2026** con un servidor local lento: varias descargas simultáneas con progreso, velocidad y tiempo restante en vivo; error HTTP 404 mostrado; pausar, reanudar y eliminar; filtros de la barra lateral; diálogo "Nueva descarga" (se abre y cierra); cierre limpio (aria2 se cierra con la app); restauración de la sesión al reabrir.
+**No se pudo probar automáticamente:** escribir en el diálogo y Ctrl/Shift+clic, porque los eventos simulados no llevan teclado real. Hay que probarlos a mano.
+
+**Correcciones tras tu prueba (03/12/2026):**
+- Los botones − / + del selector de conexiones no respondían al clic (solo a la rueda). Arreglado y probado.
+- El botón del cesto y Supr ahora preguntan antes de quitar, como Rayburst, con la casilla «Mandar también el archivo a la papelera». Desde el menú, «Quitar y borrar archivo…» abre el mismo aviso con la casilla ya marcada.
+- Espacio pausa o reanuda las descargas en curso. Sobre una completada no hace nada, por diseño.
+- Si el archivo ya existía en la carpeta, aria2 daba la descarga por completada sin bajar nada (`--continue=true`). Ahora se descarga con otro nombre (`archivo.1.ext`). Las descargas a medias siguen reanudándose al reabrir (probado).
+
+**Tema GPUI en toda la interfaz, probado el 03/12/2026:** menú contextual, confirmación de borrado y diálogo «Nueva descarga» dibujados por la app; «Copiar enlace» copia la URL; la confirmación quita la descarga; el selector de conexiones baja con «−». Memoria: interfaz 7,7 MB.
+
+**Menú y atajos, probado el 03/12/2026:** el menú contextual se abre (nativo, tema oscuro) con las opciones correctas activadas o desactivadas; Supr quita la descarga seleccionada del historial. Memoria: interfaz 7,6 MB + aria2 1,7 MB. **Falta probar a mano** (los clics simulados no llegan a los menús nativos ni llevan Ctrl): elegir opciones del menú (sobre todo «Copiar enlace» y «Quitar y borrar archivo»), Ctrl+N, Ctrl+A, Espacio, Enter y Esc.
+
+**Fase 1, probado el 03/12/2026** (con una carpeta de datos aparte): una descarga completada, un 404 y un vídeo de 600 MB en curso; al cerrar y reabrir siguen las tres y el vídeo continúa donde iba; «Reintentar» sobre el 404 (con el archivo ya disponible) la completa; «Eliminar» sobre una completada la quita del historial; aria2 se cierra con la app.
+
+**Ferry, probado el 03/12/2026:**
+- Diálogo «Ya descargado»: aparece al añadir un enlace que ya está en la lista o cuyo archivo ya existe. Con «Descargar de nuevo con otro nombre» se bajó `small-doc.1.pdf` y el original se conservó.
+- Barra flotante de selección.
+- Maximizar, restaurar y cerrar (aria2 se cierra con la app).
+- Idioma «Sistema» → inglés, y cambio a español al momento desde Ajustes.
+
+**Ferry v2, probado el 03/12/2026:**
+- Panel de detalles con descargas activas, fallidas y completadas.
+- Filtro por tipo (Vídeo).
+- Ocultar el panel (vuelve la barra flotante).
+- Pausar desde el botón de la fila, y el menú «⋯» (con él se reanudó).
+- Ajustes, y cambio a español.
+- Una descarga a medias continuó al reabrir la app.
+
+**Falta probar a mano:**
+- Las opciones Reemplazar, Mostrar la existente y Omitir del diálogo de duplicados.
+- Escribir en el buscador.
+- Ctrl+V para pegar enlaces, Ctrl+N y Ctrl+A.
+- Redimensionar desde los bordes.
+
+### Fase 1 — Uso diario (MVP)
+- [x] **Historial de completadas** en `%APPDATA%/Ferry/history.json`. Las terminadas y las fallidas pasan de aria2 a nuestro historial y siguen en la lista tras reiniciar (las más recientes arriba). Si una descarga en curso se pierde (por ejemplo, si la app se cierra de golpe), queda como «Error: Interrumpida» para poder reintentarla.
+- [x] Botón **Reintentar** para las descargas con error: las vuelve a añadir con la misma URL, carpeta, nombre y conexiones.
+- [x] Columna **«Añadida»**: hora si es de hoy, día y hora si es de este año, fecha si es más antigua.
+- [x] Recordar la última carpeta usada (`settings.json`).
+- [ ] Carpetas recientes en el diálogo.
+- [x] **Menú contextual** propio con el tema de la app (clic derecho en una fila): Abrir · Abrir carpeta · Copiar enlace · Reanudar · Pausar · Reintentar · Quitar de la lista · Quitar y borrar archivo… Las opciones se desactivan según el estado. Si haces clic derecho fuera de la selección, actúa solo sobre esa fila; si no, sobre todas las seleccionadas.
+- [x] «Quitar y borrar archivo» pide confirmación y manda el archivo (y su `.aria2`) a la **papelera**, no lo borra para siempre.
+- [x] **Atajos:** Supr = quitar (con aviso) · Ctrl+N = nueva · Ctrl+A = seleccionar todo · Espacio = pausar/reanudar · Enter = abrir · Esc = cerrar el diálogo. El diálogo pone el cursor en el campo de enlaces al abrirse.
+- [x] Icono propio de la app: flecha-barco sobre una ola, en la barra lateral, la ventana, la barra de tareas y el exe.
+- [ ] Ordenar por columnas.
+- [x] Ajustes: idioma, carpeta por defecto, conexiones por defecto y descargas simultáneas.
+- [ ] Ajustes: iniciar con Windows.
+- [x] **Enlace ya descargado:** pregunta qué hacer, como ABDM:
+  - Descargar de nuevo con otro nombre.
+  - Reemplazar el archivo existente.
+  - Mostrar la descarga existente.
+  - Omitir.
+
+  Con varios enlaces repetidos, la casilla «Hacer lo mismo con todos» aplica la misma respuesta a todos.
+- [x] **Buscador** en la barra de título y **Ctrl+V** para pegar enlaces del portapapeles en «Nueva descarga».
+- [ ] Icono en la bandeja del sistema con velocidad, y minimizar a la bandeja.
+- [ ] Notificaciones nativas al terminar o fallar.
+- [ ] Una sola instancia: abrir la app otra vez enfoca la ventana existente y le pasa las URLs.
+- [ ] Tema claro / oscuro / según el sistema.
+
+### Fase 2 — Integración con el navegador
+- [ ] Extensión para Chrome/Edge (Manifest V3) que intercepta descargas y las manda a Ferry.
+  - Reenvía el referer, las cookies y el user-agent (necesario para descargas con sesión iniciada).
+  - Captura por tipo de archivo y tamaño mínimo, y una lista de sitios excluidos.
+- [ ] Native messaging host (un ejecutable mínimo) o un endpoint HTTP local con token.
+- [ ] Extensión para Firefox.
+- [ ] Manejador del protocolo `magnet:` y asociación con archivos `.torrent`.
+
+### Fase 3 — Torrents (paridad con Rayburst)
+- [ ] Pestaña Torrent en el diálogo: abrir un `.torrent` o pegar un magnet.
+- [ ] Selección de archivos dentro del torrent.
+- [ ] Panel de detalles: peers, trackers, ratio, subida.
+- [ ] Ajustes: DHT, PEX, cifrado, límite de ratio, sembrar hasta X.
+
+### Fase 4 — Control avanzado
+- [ ] Límite de velocidad global y por descarga.
+- [ ] Programador: descargar solo en ciertas horas o días, y apagar o suspender el equipo al terminar.
+- [ ] Categorías automáticas por extensión, con una carpeta por categoría.
+- [ ] Colas múltiples con prioridad.
+- [ ] Proxy (HTTP/SOCKS) y detección del proxy del sistema.
+- [ ] Reintentos automáticos configurables y verificación de checksum (MD5/SHA).
+- [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
+
+### Fase 5 — Pulido y distribución
+- [ ] Instalador (MSI o NSIS) y versión portable.
+- [ ] Actualizaciones automáticas (canales estable y beta).
+- [x] Idiomas: inglés y español (`lang/es/LC_MESSAGES/ferry.po`).
+- [ ] Más idiomas.
+- [ ] Builds para Linux y macOS (Slint y aria2 son multiplataforma).
+- [ ] Exportar e importar la lista de descargas.
+- [ ] HLS/DASH (vídeos en streaming), si usamos `aria2-next`, que ya lo soporta.
+
+## Presupuesto de rendimiento (no negociable)
+
+- RAM total (interfaz + aria2) en reposo: **< 40 MB**.
+- CPU en reposo con la ventana abierta: **~0 %** (sin redibujos si nada cambia).
+- Ejecutable: **< 12 MB** (sin contar aria2).
+- Arranque: **< 300 ms** hasta ver la ventana.
+
+## Cómo compilar
+
+```powershell
+$env:CARGO_TARGET_DIR = "$env:TEMP\ferry-target"   # evita el límite de 260 caracteres de Windows
+cargo build --release
+```
+
+Mientras no incluyamos aria2 con la app, Ferry lo busca así:
+1. `aria2c.exe` o `aria2-next.exe` junto a `ferry.exe`.
+2. La variable de entorno `FERRY_ARIA2` (o `NIMBO_ARIA2`).
+3. `C:\Program Files\Rayburst\aria2-next.exe` (solo para desarrollo).
+4. `aria2c` en el `PATH`.

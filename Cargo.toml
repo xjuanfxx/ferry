@@ -1,0 +1,25 @@
+[package]
+name = "ferry"
+version = "0.1.0"
+edition = "2021"
+description = "Ultra-light download manager (Slint + aria2)"
+
+[dependencies]
+slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"] }
+ureq = { version = "2", default-features = false, features = ["json"] }
+serde_json = "1"
+rfd = "0.15"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+arboard = { version = "3", default-features = false }
+trash = "5"
+sys-locale = "0.3"
+
+[build-dependencies]
+slint-build = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

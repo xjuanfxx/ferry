@@ -1,0 +1,6 @@
+/target/
+/builds/
+/proto-gpui/
+/proto-slint/
+*.exe
+*.pdb

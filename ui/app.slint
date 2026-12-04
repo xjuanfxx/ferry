@@ -1,0 +1,1760 @@
+import { ListView } from "std-widgets.slint";
+
+// Ferry UI. Everything is drawn by the app (custom title bar, menus, dialogs).
+// Strings are English and translated with @tr (see lang/es/LC_MESSAGES/ferry.po).
+// Layout: sidebar (filters + live speed) · link bar · two-line list · details panel.
+
+// state: 0 downloading, 1 queued, 2 paused, 3 failed, 4 completed
+// kind: 0 other, 1 video, 2 audio, 3 archive, 4 document, 5 program, 6 image, 7 disk image
+export struct TaskData {
+    gid: string,
+    name: string,
+    url: string,
+    status: string,
+    pct: string,
+    size: string,
+    progress: float,
+    speed: string,
+    eta: string,
+    added: string,
+    state: int,
+    kind: int,
+    selected: bool,
+}
+
+export struct KindCount {
+    kind: int,
+    count: int,
+}
+
+// A finished download in the overview's "Recent" list.
+export struct Recent {
+    gid: string,
+    name: string,
+    kind: int,
+    sub: string,
+}
+
+// What the details panel shows. mode: 0 overview, 1 one download, 2 several selected.
+export struct Details {
+    mode: int,
+    name: string,
+    url: string,
+    kind: int,
+    state: int,
+    status: string,
+    speed: string,
+    unit: string,
+    sub: string,
+    progress: float,
+    progress-text: string,
+    eta: string,
+    size: string,
+    type: string,
+    folder: string,
+    added: string,
+    finished: string,
+    conns: string,
+    error: string,
+    count: int,
+}
+
+global Theme {
+    out property <color> bg: #0f0f11;
+    out property <color> side: #0b0b0d;
+    out property <color> panel: #0c0c0e;
+    out property <color> el: #17171a;
+    out property <color> el2: #1e1e22;
+    out property <color> hover: #141417;
+    out property <color> line: #1d1d22;
+    out property <color> border: #2a2a30;
+    out property <color> input: #131316;
+    out property <color> text: #ededef;
+    out property <color> bright: #ffffff;
+    out property <color> dim: #8a8a94;
+    out property <color> faint: #5f5f69;
+    out property <color> accent: #e8b26a;
+    out property <color> on-accent: #17130c;
+    out property <color> ok: #74c08f;
+    out property <color> bad: #e5737b;
+    out property <color> paused: #7a7a85;
+    out property <color> track: #232328;
+    out property <color> sel: #1a1813;
+    out property <color> btn: #1b1b1f;
+    out property <string> icons: "Segoe Fluent Icons";
+    out property <string> mono: "Cascadia Mono";
+
+    public pure function state-color(s: int) -> color {
+        if (s == 0) { return accent; }
+        if (s == 2) { return paused; }
+        if (s == 3) { return bad; }
+        if (s == 4) { return ok; }
+        return faint;
+    }
+}
+
+global Kinds {
+    public pure function glyph(k: int) -> string {
+        if (k == 1) { return "\u{E714}"; }
+        if (k == 2) { return "\u{E8D6}"; }
+        if (k == 3) { return "\u{F012}"; }
+        if (k == 4) { return "\u{E8A5}"; }
+        if (k == 5) { return "\u{ECAA}"; }
+        if (k == 6) { return "\u{EB9F}"; }
+        if (k == 7) { return "\u{E958}"; }
+        return "\u{E7C3}";
+    }
+    public pure function tint(k: int) -> color {
+        if (k == 1) { return #a99be0; }
+        if (k == 2) { return #d79bba; }
+        if (k == 3) { return #d8b678; }
+        if (k == 4) { return #82aedb; }
+        if (k == 5) { return #86c6a2; }
+        if (k == 6) { return #df9d7e; }
+        if (k == 7) { return #9aabb8; }
+        return #8f8f98;
+    }
+    public pure function label(k: int) -> string {
+        if (k == 1) { return @tr("Video"); }
+        if (k == 2) { return @tr("Audio"); }
+        if (k == 3) { return @tr("Archives"); }
+        if (k == 4) { return @tr("Documents"); }
+        if (k == 5) { return @tr("Programs"); }
+        if (k == 6) { return @tr("Images"); }
+        if (k == 7) { return @tr("Disk images"); }
+        return @tr("Other");
+    }
+}
+
+component Glyph inherits Text {
+    font-family: Theme.icons;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+}
+
+// Small caps label ("DETAILS", "SIZE"…).
+component Cap inherits Text {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+    color: Theme.faint;
+    vertical-alignment: center;
+}
+
+component FileTile inherits Rectangle {
+    in property <int> kind;
+    in property <length> size: 34px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.27;
+    background: Kinds.tint(root.kind).transparentize(88%);
+    border-width: 1px;
+    border-color: Kinds.tint(root.kind).transparentize(82%);
+    Glyph { text: Kinds.glyph(root.kind); font-size: root.size * 0.46; color: Kinds.tint(root.kind); }
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> ghost;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    min-width: lay.preferred-width;
+    border-radius: 7px;
+    background: danger ? Theme.bad : primary ? (ta.has-hover ? #f0c07e : Theme.accent) : ghost ? (ta.has-hover ? Theme.el : transparent) : (ta.has-hover ? Theme.el2 : Theme.btn);
+    border-width: ghost || (!primary && !danger) ? 1px : 0px;
+    border-color: ta.has-hover ? #3a3a42 : Theme.border;
+    opacity: !enabled ? 0.4 : ta.pressed ? 0.85 : 1.0;
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    lay := HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        spacing: 7px;
+        alignment: center;
+        if root.icon != "" : Glyph { text: root.icon; font-size: 12.5px; color: root.primary ? Theme.on-accent : root.danger ? #ffffff : Theme.text; }
+        if root.text != "" : Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: root.primary ? 600 : 400;
+            color: root.primary ? Theme.on-accent : root.danger ? #ffffff : Theme.text;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Plain text button (e.g. "Remove", "Clear completed").
+component TextBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> danger;
+    callback clicked;
+    height: 30px;
+    width: lay.preferred-width;
+    border-radius: 6px;
+    background: ta.has-hover ? (danger ? #2a1719 : Theme.el) : transparent;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    lay := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        if root.icon != "" : Glyph { text: root.icon; font-size: 12px; color: ta.has-hover && root.danger ? Theme.bad : Theme.dim; }
+        Text { text: root.text; font-size: 13px; color: ta.has-hover ? (root.danger ? Theme.bad : Theme.text) : Theme.dim; vertical-alignment: center; }
+    }
+}
+
+component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    in property <length> size: 15px;
+    out property <bool> hovered: ta.has-hover;
+    callback clicked;
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    background: root.active ? Theme.el : ta.has-hover && enabled ? Theme.el : transparent;
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Glyph { text: root.icon; font-size: root.size; color: !root.enabled ? Theme.faint : root.active ? Theme.accent : ta.has-hover ? Theme.text : Theme.dim; }
+}
+
+// Minimize / maximize / close.
+component CaptionBtn inherits Rectangle {
+    in property <string> icon;
+    in property <bool> close;
+    callback clicked;
+    width: 46px;
+    background: ta.has-hover ? (close ? #c42b1c : Theme.el) : transparent;
+    ta := TouchArea { clicked => { root.clicked(); } }
+    Glyph { text: root.icon; font-size: 11.5px; color: ta.has-hover ? (root.close ? #ffffff : Theme.text) : Theme.dim; }
+}
+
+component Kbd inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+    width: t.preferred-width + 12px;
+    border-radius: 5px;
+    background: #1c1c20;
+    border-width: 1px;
+    border-color: Theme.border;
+    t := Text { text: root.text; font-family: Theme.mono; font-size: 11px; color: #a9a9b2; vertical-alignment: center; horizontal-alignment: center; }
+}
+
+component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <string> icon;
+    in property <string> kbd;
+    in property <length> font-size: 14px;
+    in property <length> radius: 6px;
+    out property <bool> has-focus: input.has-focus;
+    property <length> pad: root.icon != "" ? 36px : 11px;
+    property <length> rpad: root.kbd != "" ? 64px : 11px;
+    property <length> sx: 0px;
+    callback edited();
+    callback accepted();
+    height: 34px;
+    min-width: 40px;
+    border-radius: root.radius;
+    background: input.has-focus ? #15151a : Theme.input;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.transparentize(35%) : ta.has-hover ? #36363d : Theme.border;
+    clip: true;
+    forward-focus: input;
+    public function clear() { input.text = ""; root.sx = 0px; }
+    ta := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    if root.icon != "" : Glyph { x: 11px; width: 16px; height: parent.height; text: root.icon; font-size: 14px; color: input.has-focus ? Theme.accent : Theme.faint; }
+    if input.text == "" : Text {
+        x: root.pad;
+        height: parent.height;
+        width: parent.width - root.pad - root.rpad;
+        text: root.placeholder;
+        overflow: elide;
+        color: Theme.faint;
+        font-size: root.font-size;
+        vertical-alignment: center;
+    }
+    if root.kbd != "" : Kbd { x: parent.width - self.width - 8px; y: (parent.height - self.height) / 2; text: root.kbd; }
+    input := TextInput {
+        x: root.pad + root.sx;
+        y: (parent.height - self.height) / 2;
+        width: max(parent.width - root.pad - root.rpad, self.preferred-width);
+        height: self.preferred-height;
+        single-line: true;
+        color: Theme.text;
+        font-size: root.font-size;
+        selection-background-color: #e8b26a55;
+        selection-foreground-color: #ffffff;
+        cursor-position-changed(c) => {
+            if (c.x + root.sx < 0px) {
+                root.sx = -c.x;
+            } else if (c.x + root.sx > root.width - root.pad - root.rpad - 2px) {
+                root.sx = root.width - root.pad - root.rpad - 2px - c.x;
+            }
+        }
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
+}
+
+component Area inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    border-radius: 7px;
+    background: Theme.input;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.transparentize(35%) : ta.has-hover ? #36363d : Theme.border;
+    clip: true;
+    forward-focus: input;
+    ta := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    if input.text == "" : Text { x: 10px; y: 8px; text: root.placeholder; color: Theme.faint; font-size: 14px; font-family: Theme.mono; }
+    fl := Flickable {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        height: parent.height - 16px;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: parent.width;
+            single-line: false;
+            wrap: word-wrap;
+            color: Theme.text;
+            font-size: 13px;
+            font-family: Theme.mono;
+            selection-background-color: #e8b26a55;
+            selection-foreground-color: #ffffff;
+            cursor-position-changed(c) => {
+                if (c.y + fl.content-y < 0px) {
+                    fl.content-y = -c.y;
+                } else if (c.y + fl.content-y > fl.height - 18px) {
+                    fl.content-y = min(0px, fl.height - 18px - c.y);
+                }
+            }
+        }
+    }
+}
+
+component Stepper inherits Rectangle {
+    in property <int> minimum: 1;
+    in property <int> maximum: 16;
+    in-out property <int> value: 16;
+    height: 34px;
+    width: 120px;
+    border-radius: 6px;
+    background: Theme.input;
+    border-width: 1px;
+    border-color: Theme.border;
+    TouchArea {
+        scroll-event(e) => {
+            if (e.delta-y > 0) { root.value = min(root.maximum, root.value + 1); return accept; }
+            if (e.delta-y < 0) { root.value = max(root.minimum, root.value - 1); return accept; }
+            reject
+        }
+        HorizontalLayout {
+            Rectangle {
+                width: 36px;
+                border-radius: 6px;
+                background: m.has-hover && root.value > root.minimum ? Theme.el2 : transparent;
+                m := TouchArea { mouse-cursor: pointer; clicked => { root.value = max(root.minimum, root.value - 1); } }
+                Glyph { text: "\u{E738}"; font-size: 11.5px; color: root.value > root.minimum ? Theme.text : Theme.faint; }
+            }
+            Text { text: root.value; font-size: 14px; font-family: Theme.mono; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; horizontal-stretch: 1; }
+            Rectangle {
+                width: 36px;
+                border-radius: 6px;
+                background: p.has-hover && root.value < root.maximum ? Theme.el2 : transparent;
+                p := TouchArea { mouse-cursor: pointer; clicked => { root.value = min(root.maximum, root.value + 1); } }
+                Glyph { text: "\u{E710}"; font-size: 11.5px; color: root.value < root.maximum ? Theme.text : Theme.faint; }
+            }
+        }
+    }
+}
+
+component Check inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    height: 26px;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; } }
+    HorizontalLayout {
+        spacing: 9px;
+        alignment: start;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.checked ? Theme.accent : Theme.input;
+            border-width: root.checked ? 0px : 1px;
+            border-color: ta.has-hover ? #4a4a52 : Theme.border;
+            if root.checked : Glyph { text: "\u{E73E}"; font-size: 11.5px; color: Theme.on-accent; }
+        }
+        Text { text: root.text; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+    }
+}
+
+component Radio inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: root.hint != "" ? 48px : 34px;
+    border-radius: 8px;
+    background: root.checked ? #1d1a14 : ta.has-hover && root.enabled ? Theme.hover : transparent;
+    border-width: 1px;
+    border-color: root.checked ? #5a4526 : transparent;
+    opacity: root.enabled ? 1.0 : 0.4;
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 11px;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            border-width: root.checked ? 5px : 1px;
+            border-color: root.checked ? Theme.accent : #4a4a52;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            Text { text: root.text; font-size: 14px; color: Theme.text; }
+            if root.hint != "" : Text { text: root.hint; font-size: 12.5px; color: Theme.dim; overflow: elide; }
+        }
+    }
+}
+
+// Segmented choice (used for the language).
+component Segment inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    height: 34px;
+    border-radius: 7px;
+    background: Theme.input;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for o[i] in root.options : Rectangle {
+            border-radius: 5px;
+            background: root.current == i ? Theme.el2 : t.has-hover ? Theme.hover : transparent;
+            min-width: lbl.preferred-width + 22px;
+            t := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; } }
+            lbl := Text { text: o; font-size: 14px; color: root.current == i ? Theme.bright : Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+}
+
+// Line + soft fill sparkline. The commands come from Rust in a 100×32 box.
+component Spark inherits Rectangle {
+    in property <string> line;
+    in property <string> area;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 32;
+        commands: root.area;
+        fill: @linear-gradient(180deg, #e8b26a33 0%, #e8b26a00 100%);
+        stroke-width: 0px;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 32;
+        commands: root.line;
+        fill: transparent;
+        stroke: Theme.accent;
+        stroke-width: 1.4px;
+    }
+}
+
+component Bar inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: Theme.accent;
+    height: 3px;
+    border-radius: self.height / 2;
+    background: Theme.track;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        height: parent.height;
+        border-radius: parent.height / 2;
+        background: root.tint;
+    }
+}
+
+component SideItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <int> count;
+    in property <bool> active;
+    in property <color> tint: Theme.dim;
+    callback clicked;
+    height: 34px;
+    border-radius: 7px;
+    background: root.active ? Theme.el : ta.has-hover ? Theme.hover : transparent;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if root.active : Rectangle { x: 0; y: 10px; width: 2px; height: 14px; border-radius: 1px; background: Theme.accent; }
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 10px;
+        spacing: 10px;
+        Glyph { width: 17px; text: root.icon; font-size: 14px; color: root.active ? Theme.accent : root.tint; }
+        Text { text: root.text; font-size: 14.5px; color: root.active ? Theme.bright : #c4c4cc; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if root.count > 0 : Text { text: root.count; font-family: Theme.mono; font-size: 12px; color: root.active ? Theme.accent : Theme.faint; vertical-alignment: center; }
+    }
+}
+
+global Cols {
+    // Narrow window: tighter status and time columns so names keep room.
+    in-out property <bool> compact;
+    out property <length> status: compact ? 176px : 214px;
+    out property <length> speed: compact ? 86px : 94px;
+    out property <length> eta: 70px;
+    out property <length> added: compact ? 64px : 98px;
+}
+
+component RowAct inherits Rectangle {
+    in property <string> icon;
+    out property <bool> hovered: ta.has-hover;
+    callback clicked(length, length);
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: ta.has-hover ? Theme.el2 : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.absolute-position.x, root.absolute-position.y + root.height); }
+    }
+    Glyph { text: root.icon; font-size: 14px; color: ta.has-hover ? Theme.bright : Theme.dim; }
+}
+
+component TaskRow inherits Rectangle {
+    in property <TaskData> task;
+    in property <bool> compact;
+    // Very narrow list: status, percentage, speed and time left go under the name.
+    in property <bool> stacked;
+    property <string> meta: task.state < 3
+        ? task.pct + (task.speed != "" && task.speed != "—" ? "  ·  " + task.speed : "") + (task.eta != "" && task.eta != "—" ? "  ·  " + task.eta : "")
+        : task.state == 4 ? task.size : "";
+    callback pressed(bool, bool);
+    callback activated();
+    callback context(length, length);
+    callback quick(string);
+    callback more(length, length);
+    property <bool> show-actions: ta.has-hover || a1.hovered || a2.hovered || a3.hovered;
+    height: 56px;
+    background: task.selected ? Theme.sel : ta.has-hover ? Theme.hover : transparent;
+    ta := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.pressed(e.modifiers.control, e.modifiers.shift);
+            }
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                root.context(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+        double-clicked => { root.activated(); }
+    }
+    if task.selected : Rectangle { x: 0; width: 2px; background: Theme.accent; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        spacing: 12px;
+        FileTile { kind: task.kind; y: (parent.height - self.height) / 2; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text { text: task.name; font-size: 15px; color: Theme.text; overflow: elide; }
+            if !root.stacked : Text { text: task.size == "—" ? task.url : task.size + "  ·  " + task.url; font-size: 12px; font-family: Theme.mono; color: Theme.faint; overflow: elide; }
+            if root.stacked : HorizontalLayout {
+                height: 17px;
+                spacing: 7px;
+                if task.state == 4 : Glyph { width: 13px; text: "\u{E73E}"; font-size: 11.5px; color: Theme.ok; }
+                if task.state == 3 : Glyph { width: 13px; text: "\u{E783}"; font-size: 12.5px; color: Theme.bad; }
+                if task.state < 3 : Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 3px;
+                    background: Theme.state-color(task.state);
+                }
+                Text {
+                    text: task.status;
+                    font-size: 13px;
+                    color: task.state == 3 ? Theme.bad : task.state == 0 ? Theme.text : Theme.dim;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: task.state == 3 ? 1 : 0;
+                }
+                if root.meta != "" : Text {
+                    text: root.meta;
+                    font-family: Theme.mono;
+                    font-size: 12px;
+                    color: Theme.dim;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.stacked && task.state < 3 : Bar { value: task.progress; tint: Theme.state-color(task.state); }
+        }
+        if !root.stacked : VerticalLayout {
+            width: Cols.status;
+            alignment: center;
+            spacing: 6px;
+            HorizontalLayout {
+                height: 17px;
+                spacing: 7px;
+                if task.state == 4 : Glyph { width: 13px; text: "\u{E73E}"; font-size: 11.5px; color: Theme.ok; }
+                if task.state == 3 : Glyph { width: 13px; text: "\u{E783}"; font-size: 12.5px; color: Theme.bad; }
+                if task.state < 3 : Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 3px;
+                    background: Theme.state-color(task.state);
+                }
+                Text {
+                    text: task.status;
+                    font-size: 13px;
+                    color: task.state == 3 ? Theme.bad : task.state == 0 ? Theme.text : Theme.dim;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if task.state < 3 : Text {
+                    text: root.compact && task.eta != "" ? task.pct + " · " + task.eta : task.pct;
+                    font-family: Theme.mono;
+                    font-size: 12px;
+                    color: Theme.dim;
+                    vertical-alignment: center;
+                }
+            }
+            if task.state < 3 : Bar { value: task.progress; tint: Theme.state-color(task.state); }
+        }
+        if !root.stacked : Text { width: Cols.speed; text: task.speed; font-family: Theme.mono; font-size: 12.5px; color: Theme.text; vertical-alignment: center; horizontal-alignment: right; }
+        if !root.compact && !root.stacked : Text { width: Cols.eta; text: task.eta; font-family: Theme.mono; font-size: 12.5px; color: Theme.dim; vertical-alignment: center; horizontal-alignment: right; }
+        Rectangle {
+            width: root.stacked ? 96px : Cols.added;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                opacity: root.show-actions ? 0 : 1;
+                animate opacity { duration: 90ms; }
+                text: task.added;
+                font-family: Theme.mono;
+                font-size: 12px;
+                color: Theme.faint;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+            // Faded instead of hidden: the list clears hover while a press is
+            // in flight, and a hidden button would lose the click.
+            HorizontalLayout {
+                opacity: root.show-actions ? 1 : 0;
+                animate opacity { duration: 90ms; }
+                alignment: end;
+                spacing: 2px;
+                a1 := RowAct {
+                    y: (parent.height - self.height) / 2;
+                    icon: task.state == 0 || task.state == 1 ? "\u{E769}" : task.state == 2 ? "\u{E768}" : task.state == 3 ? "\u{E72C}" : "\u{E8E5}";
+                    clicked => { root.quick(task.state == 0 || task.state == 1 ? "pause" : task.state == 2 ? "resume" : task.state == 3 ? "retry" : "open"); }
+                }
+                a2 := RowAct { y: (parent.height - self.height) / 2; icon: "\u{E838}"; clicked => { root.quick("folder"); } }
+                a3 := RowAct { y: (parent.height - self.height) / 2; icon: "\u{E712}"; clicked(x, y) => { root.more(x - 200px, y + 2px); } }
+            }
+        }
+    }
+    Rectangle { x: 16px; y: parent.height - 1px; width: parent.width - 16px; height: 1px; background: Theme.line; }
+}
+
+component HeaderText inherits Cap {
+    color: #55555e;
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> keys;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+    callback clicked;
+    height: 34px;
+    border-radius: 6px;
+    background: ta.has-hover && enabled ? (danger ? #2a1719 : Theme.el2) : transparent;
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 11px;
+        Glyph { width: 14px; text: root.icon; font-size: 13px; color: !root.enabled ? Theme.faint : root.danger ? Theme.bad : Theme.dim; }
+        Text { text: root.text; font-size: 14px; color: !root.enabled ? Theme.faint : root.danger ? Theme.bad : Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.keys != "" : Kbd { y: (parent.height - self.height) / 2; text: root.keys; }
+    }
+}
+
+component MenuSep inherits Rectangle {
+    height: 9px;
+    Rectangle { y: 4px; height: 1px; background: Theme.line; }
+}
+
+component RowMenu inherits Rectangle {
+    in property <int> state;
+    in property <length> px;
+    in property <length> py;
+    callback pick(string);
+    callback close();
+    TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.close(); }
+        }
+    }
+    Rectangle {
+        width: 268px;
+        height: col.preferred-height;
+        x: max(6px, min(root.px, root.width - self.width - 6px));
+        y: min(root.py, root.height - self.height - 6px);
+        background: #161619;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 22px;
+        drop-shadow-color: #000000b0;
+        drop-shadow-offset-y: 8px;
+        col := VerticalLayout {
+            padding: 5px;
+            MenuRow { icon: "\u{E8E5}"; text: @tr("Open"); keys: "Enter"; enabled: root.state == 4; clicked => { root.pick("open"); } }
+            MenuRow { icon: "\u{E838}"; text: @tr("Show in folder"); clicked => { root.pick("folder"); } }
+            MenuRow { icon: "\u{E8C8}"; text: @tr("Copy link"); clicked => { root.pick("copy"); } }
+            MenuSep { }
+            MenuRow { icon: "\u{E768}"; text: @tr("Resume"); keys: "Space"; enabled: root.state == 2; clicked => { root.pick("resume"); } }
+            MenuRow { icon: "\u{E769}"; text: @tr("Pause"); keys: "Space"; enabled: root.state == 0 || root.state == 1; clicked => { root.pick("pause"); } }
+            MenuRow { icon: "\u{E72C}"; text: @tr("Retry"); enabled: root.state == 3; clicked => { root.pick("retry"); } }
+            MenuSep { }
+            MenuRow { icon: "\u{E711}"; text: @tr("Remove from list"); clicked => { root.pick("remove"); } }
+            MenuRow { icon: "\u{E74D}"; text: @tr("Delete file…"); keys: "Del"; danger: true; clicked => { root.pick("delete"); } }
+        }
+    }
+}
+
+component Modal inherits Rectangle {
+    in property <length> card-width: 440px;
+    in property <length> card-height: 200px;
+    callback dismiss();
+    background: #000000b0;
+    TouchArea { }
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            reject
+        }
+        Rectangle {
+            width: root.card-width;
+            height: root.card-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: #121214;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #000000c0;
+            drop-shadow-offset-y: 10px;
+            @children
+        }
+    }
+}
+
+component DialogTitle inherits HorizontalLayout {
+    in property <string> icon;
+    in property <color> tint: Theme.accent;
+    in property <string> text;
+    spacing: 10px;
+    alignment: start;
+    height: 30px;
+    Rectangle {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        background: root.tint.transparentize(86%);
+        Glyph { text: root.icon; font-size: 14px; color: root.tint; }
+    }
+    Text { text: root.text; font-size: 16px; font-weight: 600; color: Theme.bright; vertical-alignment: center; }
+}
+
+component ConfirmDialog inherits Modal {
+    in property <string> title;
+    in property <string> message;
+    in property <string> ok-text;
+    in property <string> check-text;
+    in-out property <bool> checked;
+    in property <string> ok-text-checked;
+    callback yes(bool);
+    callback no();
+    card-width: 500px;
+    card-height: root.check-text != "" ? 200px : 166px;
+    dismiss => { root.no(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        DialogTitle { icon: "\u{E74D}"; tint: Theme.bad; text: root.title; }
+        Text { text: root.message; font-size: 14px; color: Theme.dim; wrap: word-wrap; vertical-stretch: 1; }
+        if root.check-text != "" : Check { text: root.check-text; checked <=> root.checked; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.no(); } }
+            Btn {
+                text: root.checked && root.ok-text-checked != "" ? root.ok-text-checked : root.ok-text;
+                danger: true;
+                clicked => { root.yes(root.checked); }
+            }
+        }
+    }
+}
+
+component NewDialog inherits Modal {
+    in property <string> default-dir;
+    in property <int> default-conns: 16;
+    in property <string> initial-urls;
+    callback cancel();
+    callback submit(string, string, int, string);
+    callback browse(string) -> string;
+    card-width: 640px;
+    card-height: 440px;
+    dismiss => { root.cancel(); }
+    init => { urls.focus(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        DialogTitle { icon: "\u{E896}"; text: @tr("New download"); }
+        VerticalLayout {
+            spacing: 7px;
+            vertical-stretch: 1;
+            Cap { text: @tr("LINKS — ONE PER LINE"); }
+            urls := Area { vertical-stretch: 1; min-height: 90px; placeholder: "https://…"; text: root.initial-urls; }
+        }
+        GridLayout {
+            spacing-horizontal: 10px;
+            spacing-vertical: 9px;
+            Row {
+                Text { text: @tr("File name"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 116px; }
+                name := Field { placeholder: @tr("automatic"); colspan: 2; }
+            }
+            Row {
+                Text { text: @tr("Connections"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                HorizontalLayout {
+                    colspan: 2;
+                    conns := Stepper { value: root.default-conns; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            Row {
+                Text { text: @tr("Save to"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                dir := Field { text: root.default-dir; }
+                Btn { icon: "\u{E838}"; text: @tr("Browse…"); clicked => { dir.text = root.browse(dir.text); } }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
+            Btn {
+                icon: "\u{E896}";
+                text: @tr("Download");
+                primary: true;
+                clicked => { root.submit(urls.text, name.text, conns.value, dir.text); }
+            }
+        }
+    }
+}
+
+// Shown when a link was already downloaded or its file already exists.
+component DupDialog inherits Modal {
+    in property <string> message;
+    in property <bool> has-existing;
+    in property <bool> many;
+    property <int> choice: 0;
+    property <bool> all: true;
+    callback resolve(int, bool);
+    callback cancel();
+    card-width: 540px;
+    card-height: root.many ? 402px : 366px;
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        DialogTitle { icon: "\u{E8C8}"; text: @tr("Already downloaded"); }
+        Text { text: root.message; font-size: 14px; color: Theme.dim; wrap: word-wrap; }
+        Rectangle { height: 4px; }
+        Radio { text: @tr("Download again with a new name"); hint: @tr("Keeps both files (name.1.ext)"); checked: root.choice == 0; clicked => { root.choice = 0; } }
+        Radio { text: @tr("Replace the existing file"); hint: @tr("Downloads it again over the old one"); checked: root.choice == 1; clicked => { root.choice = 1; } }
+        Radio { text: @tr("Show the existing download"); checked: root.choice == 2; enabled: root.has-existing; clicked => { root.choice = 2; } }
+        Radio { text: @tr("Skip"); checked: root.choice == 3; clicked => { root.choice = 3; } }
+        if root.many : Check { text: @tr("Do the same for all of them"); checked <=> root.all; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
+            Btn { text: @tr("Continue"); primary: true; clicked => { root.resolve(root.choice, root.all); } }
+        }
+    }
+}
+
+component SettingsDialog inherits Modal {
+    in-out property <int> lang;
+    in-out property <string> folder;
+    in-out property <int> conns;
+    in-out property <int> parallel;
+    in-out property <int> zoom;
+    callback save();
+    callback cancel();
+    callback browse(string) -> string;
+    card-width: 590px;
+    card-height: 388px;
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        DialogTitle { icon: "\u{E713}"; text: @tr("Settings"); }
+        GridLayout {
+            spacing-horizontal: 12px;
+            spacing-vertical: 12px;
+            Row {
+                Text { text: @tr("Language"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 196px; }
+                HorizontalLayout {
+                    colspan: 2;
+                    Segment { options: [@tr("System"), "English", "Español"]; current <=> root.lang; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            Row {
+                Text { text: @tr("Download folder"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                f := Field { text <=> root.folder; }
+                Btn { icon: "\u{E838}"; text: @tr("Browse…"); clicked => { root.folder = root.browse(root.folder); } }
+            }
+            Row {
+                Text { text: @tr("Connections per download"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                HorizontalLayout { colspan: 2; Stepper { value <=> root.conns; } Rectangle { horizontal-stretch: 1; } }
+            }
+            Row {
+                Text { text: @tr("Downloads at the same time"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                HorizontalLayout { colspan: 2; Stepper { minimum: 1; maximum: 10; value <=> root.parallel; } Rectangle { horizontal-stretch: 1; } }
+            }
+            Row {
+                Text { text: @tr("Interface size"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                HorizontalLayout {
+                    colspan: 2;
+                    Segment { options: ["100%", "115%", "125%", "150%"]; current <=> root.zoom; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
+            Btn { text: @tr("Save"); primary: true; clicked => { root.save(); } }
+        }
+    }
+}
+
+// One label/value pair in the details grid.
+component Meta inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> mono;
+    spacing: 5px;
+    Cap { text: root.label; }
+    Text {
+        text: root.value == "" ? "—" : root.value;
+        font-size: root.mono ? 11.5px : 12.5px;
+        font-family: root.mono ? Theme.mono : "";
+        color: #d6d6dc;
+        overflow: elide;
+    }
+}
+
+// Overview counter: coloured dot, label, big number.
+component Stat inherits Rectangle {
+    in property <string> label;
+    in property <int> value;
+    in property <color> tint;
+    height: 60px;
+    border-radius: 9px;
+    background: root.value > 0 ? root.tint.transparentize(93%) : #121215;
+    border-width: 1px;
+    border-color: root.value > 0 ? root.tint.transparentize(80%) : Theme.line;
+    VerticalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        padding-top: 9px;
+        padding-bottom: 8px;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle { width: 6px; height: 6px; y: (parent.height - 6px) / 2; border-radius: 3px; background: root.value > 0 ? root.tint : #3a3a42; }
+            Cap { text: root.label; font-size: 10px; overflow: elide; horizontal-stretch: 1; }
+        }
+        Text {
+            text: root.value;
+            font-family: Theme.mono;
+            font-size: 21px;
+            font-weight: 600;
+            color: root.value > 0 ? Theme.bright : #4a4a53;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+// Right-hand panel: one download, the selection, or an overview.
+component Inspector inherits Rectangle {
+    in property <Details> d;
+    in property <string> spark-line;
+    in property <string> spark-area;
+    in property <int> n-down;
+    in property <int> n-queue;
+    in property <int> n-done;
+    in property <int> n-error;
+    in property <[Recent]> recents;
+    in property <string> disk-free;
+    in property <string> disk-sub;
+    in property <float> disk-used;
+    callback act(string);
+    callback recent(string);
+    // How many recent downloads fit under the rest of the overview.
+    in property <length> avail-height;
+    property <int> max-recent: max(0, min(4, floor((root.avail-height - 540px) / 42px)));
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 16px;
+        spacing: 0px;
+      // Content stays packed at the top; the actions sit at the bottom.
+      VerticalLayout {
+        alignment: start;
+        vertical-stretch: 1;
+        // Header
+        HorizontalLayout {
+            height: 22px;
+            Cap {
+                text: root.d.mode == 1 ? @tr("DETAILS") : root.d.mode == 2 ? @tr("{} SELECTED", root.d.count) : @tr("OVERVIEW");
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if (root.d.mode == 1 && root.d.state == 0) || (root.d.mode == 0 && root.n-down > 0) : Rectangle {
+                width: live.preferred-width;
+                border-radius: 5px;
+                border-width: 1px;
+                border-color: Theme.border;
+                live := HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    Rectangle { width: 6px; height: 6px; y: (parent.height - 6px) / 2; border-radius: 3px; background: Theme.accent; }
+                    Text { text: "LIVE"; font-family: Theme.mono; font-size: 10.5px; letter-spacing: 1px; color: Theme.dim; vertical-alignment: center; }
+                }
+            }
+        }
+        Rectangle { height: 16px; }
+
+        // Identity (one download only)
+        if root.d.mode == 1 : VerticalLayout {
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 12px;
+                FileTile { kind: root.d.kind; size: 42px; y: 0; }
+                VerticalLayout {
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    Text { text: root.d.name; font-size: 16.5px; font-weight: 600; color: Theme.bright; wrap: word-wrap; }
+                    Text { text: root.d.url; font-family: Theme.mono; font-size: 12px; color: Theme.dim; overflow: elide; }
+                }
+            }
+            Divider { }
+        }
+
+        // Overview: one card with the total speed and a wide graph.
+        if root.d.mode == 0 : Rectangle {
+            height: 152px;
+            border-radius: 12px;
+            background: @linear-gradient(165deg, #e8b26a1c 0%, #e8b26a06 45%, #121215 100%);
+            border-width: 1px;
+            border-color: root.n-down > 0 ? #e8b26a40 : Theme.line;
+            clip: true;
+            VerticalLayout {
+                padding: 14px;
+                padding-bottom: 10px;
+                spacing: 0px;
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 7px;
+                    alignment: start;
+                    Text { text: root.d.speed; font-size: 36px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; overflow: elide; }
+                    VerticalLayout {
+                        padding-bottom: 7px;
+                        alignment: end;
+                        Text { text: root.d.unit; font-family: Theme.mono; font-size: 13px; color: root.n-down > 0 ? Theme.accent : Theme.dim; }
+                    }
+                }
+                Spark { height: 58px; line: root.spark-line; area: root.spark-area; }
+                HorizontalLayout {
+                    height: 26px;
+                    Text { text: root.d.sub; font-family: Theme.mono; font-size: 10.5px; letter-spacing: 0.4px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; horizontal-stretch: 1; }
+                    Text { text: @tr("LAST 60 S"); font-family: Theme.mono; font-size: 10px; letter-spacing: 1px; color: #45454e; vertical-alignment: bottom; }
+                }
+            }
+        }
+
+        // Big readout + sparkline
+        if root.d.mode != 0 : HorizontalLayout {
+            height: 52px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: start;
+                horizontal-stretch: 1;
+                Text { text: root.d.speed; font-size: 34.5px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; overflow: elide; }
+                Text { text: root.d.unit; font-family: Theme.mono; font-size: 13px; color: Theme.dim; vertical-alignment: bottom; }
+            }
+            if root.d.mode == 1 && root.d.state <= 2 : Spark { width: 130px; line: root.spark-line; area: root.spark-area; }
+        }
+        if root.d.mode != 0 : HorizontalLayout {
+            height: 24px;
+            Text { text: root.d.sub; font-family: Theme.mono; font-size: 11px; letter-spacing: 0.4px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; horizontal-stretch: 1; }
+            if root.d.mode == 1 && root.d.state <= 2 : Text { text: @tr("LAST 60 S"); font-family: Theme.mono; font-size: 10px; letter-spacing: 1px; color: #45454e; vertical-alignment: bottom; }
+        }
+        Rectangle { height: root.d.mode == 0 ? 12px : 18px; }
+
+        if root.d.mode == 1 && root.d.state != 3 : VerticalLayout {
+            spacing: 9px;
+            Bar { height: 4px; value: root.d.progress; tint: Theme.state-color(root.d.state); }
+            HorizontalLayout {
+                Text { text: root.d.progress-text; font-family: Theme.mono; font-size: 12px; color: Theme.dim; horizontal-stretch: 1; overflow: elide; }
+                Text { text: root.d.eta; font-family: Theme.mono; font-size: 12px; color: Theme.dim; }
+            }
+            Rectangle { height: 10px; }
+        }
+        if root.d.mode == 1 && root.d.state == 3 : Rectangle {
+            height: err.preferred-height + 20px;
+            border-radius: 8px;
+            background: #e5737b14;
+            border-width: 1px;
+            border-color: #e5737b33;
+            err := HorizontalLayout {
+                padding: 10px;
+                spacing: 9px;
+                Glyph { width: 14px; text: "\u{E783}"; font-size: 14px; color: Theme.bad; vertical-alignment: top; }
+                Text { text: root.d.error; font-size: 13px; color: #f0a8ae; wrap: word-wrap; horizontal-stretch: 1; }
+            }
+        }
+        if root.d.mode == 1 && root.d.state == 3 : Rectangle { height: 18px; }
+
+        // Facts
+        if root.d.mode == 1 : GridLayout {
+            spacing-horizontal: 18px;
+            spacing-vertical: 16px;
+            Row { Meta { label: @tr("SIZE"); value: root.d.size; mono: true; } Meta { label: @tr("TYPE"); value: root.d.type; } }
+            Row { Meta { label: @tr("FOLDER"); value: root.d.folder; mono: true; colspan: 2; } }
+            Row { Meta { label: @tr("ADDED"); value: root.d.added; } Meta { label: root.d.state == 4 ? @tr("FINISHED") : @tr("CONNECTIONS"); value: root.d.state == 4 ? root.d.finished : root.d.conns; } }
+        }
+        if root.d.mode == 2 : GridLayout {
+            spacing-horizontal: 18px;
+            spacing-vertical: 16px;
+            Row { Meta { label: @tr("TOTAL SIZE"); value: root.d.size; mono: true; } Meta { label: @tr("STATUS"); value: root.d.status; } }
+        }
+        if root.d.mode == 0 : VerticalLayout {
+            spacing: 0px;
+            GridLayout {
+                spacing: 8px;
+                Row { Stat { label: @tr("ACTIVE"); value: root.n-down; tint: Theme.accent; } Stat { label: @tr("QUEUED"); value: root.n-queue; tint: #9a9aa6; } }
+                Row { Stat { label: @tr("COMPLETED"); value: root.n-done; tint: Theme.ok; } Stat { label: @tr("FAILED"); value: root.n-error; tint: Theme.bad; } }
+            }
+            Rectangle { height: 18px; }
+            // Free space where downloads are saved.
+            if root.disk-free != "" : VerticalLayout {
+                spacing: 7px;
+                HorizontalLayout {
+                    Cap { text: @tr("DISK"); horizontal-stretch: 1; }
+                    Text { text: root.disk-free; font-family: Theme.mono; font-size: 11.5px; color: #d6d6dc; vertical-alignment: center; }
+                }
+                Bar { height: 4px; value: root.disk-used; tint: root.disk-used > 0.9 ? Theme.bad : #8a8a94; }
+                Text { text: root.disk-sub; font-family: Theme.mono; font-size: 10.5px; color: Theme.faint; overflow: elide; }
+            }
+            if root.recents.length > 0 && root.max-recent > 0 : VerticalLayout {
+                spacing: 2px;
+                Rectangle { height: 16px; }
+                HorizontalLayout { height: 22px; Cap { text: @tr("RECENT"); } }
+                for r[i] in root.recents : Rectangle {
+                    height: i < root.max-recent ? 40px : 0px;
+                    visible: i < root.max-recent;
+                    border-radius: 7px;
+                    background: rt.has-hover ? Theme.hover : transparent;
+                    rt := TouchArea { mouse-cursor: pointer; clicked => { root.recent(r.gid); } }
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 6px;
+                        spacing: 10px;
+                        FileTile { kind: r.kind; size: 28px; y: (parent.height - self.height) / 2; }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            Text { text: r.name; font-size: 13px; color: Theme.text; overflow: elide; }
+                            Text { text: r.sub; font-family: Theme.mono; font-size: 10.5px; color: Theme.faint; overflow: elide; }
+                        }
+                    }
+                }
+            }
+        }
+      }
+
+        if root.d.mode == 0 : HorizontalLayout {
+            spacing: 8px;
+            padding-bottom: 6px;
+            Glyph { width: 14px; text: "\u{E946}"; font-size: 14px; color: Theme.faint; }
+            Text { text: @tr("Select a download to see its details."); font-size: 13px; color: Theme.faint; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+
+        // Actions
+        if root.d.mode != 0 : VerticalLayout {
+            spacing: 14px;
+            Divider { }
+            HorizontalLayout {
+                spacing: 8px;
+                if root.d.mode == 1 && root.d.state == 4 : Btn { icon: "\u{E8E5}"; text: @tr("Open"); primary: true; clicked => { root.act("open"); } }
+                if root.d.mode == 1 && root.d.state == 2 : Btn { icon: "\u{E768}"; text: @tr("Resume"); primary: true; clicked => { root.act("resume"); } }
+                if root.d.mode == 1 && root.d.state == 3 : Btn { icon: "\u{E72C}"; text: @tr("Retry"); primary: true; clicked => { root.act("retry"); } }
+                if root.d.mode == 1 && root.d.state <= 1 : Btn { icon: "\u{E769}"; text: @tr("Pause"); ghost: true; clicked => { root.act("pause"); } }
+                if root.d.mode == 1 : Btn { icon: "\u{E838}"; text: @tr("Folder"); ghost: true; clicked => { root.act("folder"); } }
+                if root.d.mode == 2 : Btn { icon: "\u{E768}"; text: @tr("Resume"); ghost: true; clicked => { root.act("resume"); } }
+                if root.d.mode == 2 : Btn { icon: "\u{E769}"; text: @tr("Pause"); ghost: true; clicked => { root.act("pause"); } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; IconBtn { icon: "\u{E8C8}"; size: 14px; clicked => { root.act("copy"); } } }
+                VerticalLayout { alignment: center; IconBtn { icon: "\u{E74D}"; size: 14px; clicked => { root.act("remove"); } } }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Ferry";
+    icon: @image-url("../assets/logo-256.png");
+    no-frame: true;
+    preferred-width: 1060px;
+    preferred-height: 660px;
+    min-width: 900px;
+    min-height: 500px;
+    background: Theme.bg;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 14px;
+
+    in property <[TaskData]> rows;
+    in property <[KindCount]> kinds;
+    in property <[Recent]> recents;
+    in property <string> disk-free;
+    in property <string> disk-sub;
+    in property <float> disk-used;
+    in property <Details> details;
+    in property <string> detail-line;
+    in property <string> detail-area;
+    in property <string> global-line;
+    in property <string> global-area;
+    in-out property <int> filter: 0;
+    in-out property <string> search;
+    in property <int> n-all;
+    in property <int> n-down;
+    in property <int> n-queue;
+    in property <int> n-done;
+    in property <int> n-error;
+    in property <int> n-selected;
+    in property <bool> can-retry;
+    in property <string> down-speed: "0 B/s";
+    in property <string> speed-sub;
+    in property <string> footer-text;
+    in property <string> default-dir;
+    in property <int> default-conns: 16;
+    in property <bool> win-max;
+    in-out property <bool> show-details: true;
+    in-out property <bool> show-new: false;
+    in-out property <string> new-urls;
+    property <bool> details-visible: root.show-details && root.width >= 1040px;
+    property <length> list-width: root.width - 224px - (root.details-visible ? 349px : 0px);
+    // Narrow list: the time left moves next to the percentage.
+    property <bool> compact: root.list-width < 730px;
+    // Narrower still: one column, details under each name.
+    property <bool> stacked: root.list-width < 700px;
+    changed compact => { Cols.compact = root.compact; }
+    init => { Cols.compact = root.compact; }
+
+    in-out property <bool> show-menu: false;
+    property <string> menu-gid;
+    property <int> menu-state;
+    property <length> menu-x;
+    property <length> menu-y;
+
+    in-out property <bool> show-confirm: false;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    in property <string> confirm-check;
+    in-out property <bool> confirm-checked;
+    in property <string> confirm-ok-checked;
+
+    in-out property <bool> show-dup: false;
+    in property <string> dup-text;
+    in property <bool> dup-existing;
+    in property <bool> dup-many;
+
+    in-out property <bool> show-settings: false;
+    in-out property <int> set-lang;
+    in-out property <string> set-folder;
+    in-out property <int> set-conns: 16;
+    in-out property <int> set-parallel: 5;
+    in-out property <int> set-zoom: 0;
+
+    forward-focus: keys;
+
+    callback set-filter(int);
+    callback search-changed();
+    callback row-pressed(string, bool, bool);
+    callback row-context(string);
+    callback row-activated(string);
+    callback row-menu(string, string);
+    callback row-quick(string, string);
+    callback act-resume();
+    callback act-pause();
+    callback act-remove();
+    callback act-retry();
+    callback act-toggle();
+    callback act-open();
+    callback act-open-folder();
+    callback act-copy();
+    callback select-all();
+    callback confirm-yes(bool);
+    callback add-download(string, string, int, string);
+    callback quick-add(string);
+    callback clear-completed();
+    callback dup-resolve(int, bool);
+    callback dup-cancel();
+    callback browse-folder(string) -> string;
+    callback paste-links() -> string;
+    callback open-settings();
+    callback save-settings();
+    callback details-toggled(bool);
+    callback start-drag();
+    callback toggle-max();
+    callback minimize();
+    callback close-window();
+    callback start-resize(int);
+    callback clear-selection();
+
+    function pick-filter(f: int) {
+        root.filter = f;
+        root.set-filter(f);
+    }
+    function open-menu(gid: string, state: int, x: length, y: length) {
+        root.row-context(gid);
+        root.menu-gid = gid;
+        root.menu-state = state;
+        root.menu-x = x;
+        root.menu-y = y;
+        root.show-menu = true;
+    }
+    function submit-link() {
+        if (link.text == "") {
+            root.new-urls = "";
+            root.show-new = true;
+        } else {
+            root.quick-add(link.text);
+            link.clear();
+            keys.focus();
+        }
+    }
+    function inspector-act(a: string) {
+        if (a == "open") { root.act-open(); }
+        if (a == "folder") { root.act-open-folder(); }
+        if (a == "resume") { root.act-resume(); }
+        if (a == "pause") { root.act-pause(); }
+        if (a == "retry") { root.act-retry(); }
+        if (a == "copy") { root.act-copy(); }
+        if (a == "remove") { root.act-remove(); }
+    }
+
+    keys := FocusScope {
+      width: parent.width;
+      height: parent.height;
+      key-pressed(e) => {
+        if (e.modifiers.control && (e.text == "n" || e.text == "N" || e.text == "\u{e}")) { root.new-urls = ""; root.show-new = true; return accept; }
+        if (e.modifiers.control && (e.text == "v" || e.text == "V" || e.text == "\u{16}")) { link.text = root.paste-links(); link.focus(); return accept; }
+        if (e.modifiers.control && (e.text == "f" || e.text == "F" || e.text == "\u{6}")) { search-field.focus(); return accept; }
+        if (e.modifiers.control && (e.text == "a" || e.text == "A" || e.text == "\u{1}")) { root.select-all(); return accept; }
+        if (e.text == Key.Delete) { root.act-remove(); return accept; }
+        if (e.text == " ") { root.act-toggle(); return accept; }
+        if (e.text == Key.Return) { root.act-open(); return accept; }
+        if (e.text == Key.Escape && root.n-selected > 0) { root.clear-selection(); return accept; }
+        reject
+      }
+      HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        // ───── Sidebar ─────
+        Rectangle {
+            width: 224px;
+            background: Theme.side;
+            TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.start-drag(); }
+                }
+                double-clicked => { root.toggle-max(); }
+            }
+            VerticalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-bottom: 10px;
+                spacing: 1px;
+                // Brand
+                HorizontalLayout {
+                    height: 60px;
+                    padding-left: 6px;
+                    spacing: 10px;
+                    Image {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("../assets/logo-64.png");
+                    }
+                    Text { text: "Ferry"; font-size: 17px; font-weight: 600; color: Theme.bright; vertical-alignment: center; letter-spacing: -0.2px; }
+                }
+                HorizontalLayout { padding-left: 11px; Cap { height: 30px; text: @tr("LIBRARY"); } }
+                SideItem { icon: "\u{E8FD}"; text: @tr("All downloads"); count: root.n-all; active: root.filter == 0; clicked => { root.pick-filter(0); } }
+                SideItem { icon: "\u{E896}"; text: @tr("Active"); count: root.n-down; active: root.filter == 1; clicked => { root.pick-filter(1); } }
+                SideItem { icon: "\u{E823}"; text: @tr("Queued"); count: root.n-queue; active: root.filter == 2; clicked => { root.pick-filter(2); } }
+                SideItem { icon: "\u{E73E}"; text: @tr("Completed"); count: root.n-done; active: root.filter == 3; clicked => { root.pick-filter(3); } }
+                SideItem { icon: "\u{E783}"; text: @tr("Failed"); count: root.n-error; active: root.filter == 4; clicked => { root.pick-filter(4); } }
+                if root.kinds.length > 0 : Rectangle { height: 12px; }
+                if root.kinds.length > 0 : HorizontalLayout { padding-left: 11px; Cap { height: 30px; text: @tr("FILE TYPES"); } }
+                for k in root.kinds : SideItem {
+                    icon: Kinds.glyph(k.kind);
+                    tint: Kinds.tint(k.kind);
+                    text: Kinds.label(k.kind);
+                    count: k.count;
+                    active: root.filter == 10 + k.kind;
+                    clicked => { root.pick-filter(10 + k.kind); }
+                }
+                Rectangle { vertical-stretch: 1; min-height: 10px; }
+                // Live speed card (no graph on short windows; the panel still has one).
+                Rectangle {
+                    height: root.height < 700px ? 60px : 108px;
+                    border-radius: 10px;
+                    background: #131316;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    VerticalLayout {
+                        padding: 12px;
+                        padding-bottom: 10px;
+                        spacing: 3px;
+                        HorizontalLayout {
+                            spacing: 7px;
+                            Glyph { width: 12px; text: "\u{E945}"; font-size: 14px; color: Theme.accent; }
+                            Text { text: root.down-speed; font-family: Theme.mono; font-size: 16px; font-weight: 600; color: Theme.bright; vertical-alignment: center; overflow: elide; }
+                        }
+                        Text { text: root.speed-sub; font-family: Theme.mono; font-size: 11px; color: Theme.faint; overflow: elide; }
+                        if root.height >= 700px : Spark { vertical-stretch: 1; line: root.global-line; area: root.global-area; }
+                    }
+                }
+            }
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+        }
+
+        // ───── Main ─────
+        VerticalLayout {
+            horizontal-stretch: 1;
+            // Top bar: link bar, search, panel toggle, settings, window buttons.
+            Rectangle {
+                height: 60px;
+                TouchArea {
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.start-drag(); }
+                    }
+                    double-clicked => { root.toggle-max(); }
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        max-width: 680px;
+                        link := Field {
+                            height: 38px;
+                            radius: 9px;
+                            font-size: 14.5px;
+                            icon: "\u{E71B}";
+                            kbd: root.width < 1040px ? "" : self.text != "" ? "Enter" : "Ctrl V";
+                            placeholder: root.width < 1160px ? @tr("Paste a link") : @tr("Paste a link and press Enter");
+                            accepted => { root.submit-link(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn { height: 38px; icon: "\u{E710}"; text: root.width < 1040px ? "" : @tr("Add"); primary: true; clicked => { root.submit-link(); } }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 38px;
+                            height: 38px;
+                            border-radius: 9px;
+                            background: opt.has-hover ? Theme.el2 : Theme.btn;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            opt := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.new-urls = link.text; link.clear(); root.show-new = true; }
+                            }
+                            Glyph { text: "\u{E9E9}"; font-size: 14px; color: opt.has-hover ? Theme.text : Theme.dim; }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 0.3; min-width: 12px; }
+                    VerticalLayout {
+                        alignment: center;
+                        search-field := Field {
+                            width: root.width < 1040px ? 150px : root.width < 1160px ? 180px : 230px;
+                            height: 36px;
+                            radius: 8px;
+                            icon: "\u{E721}";
+                            kbd: self.text == "" && !self.has-focus ? "Ctrl F" : "";
+                            placeholder: @tr("Search");
+                            text <=> root.search;
+                            edited => { root.search-changed(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconBtn {
+                            icon: "\u{E8A0}";
+                            active: root.details-visible;
+                            enabled: root.width >= 1040px;
+                            clicked => { root.show-details = !root.show-details; root.details-toggled(root.show-details); }
+                        }
+                    }
+                    VerticalLayout { alignment: center; IconBtn { icon: "\u{E713}"; clicked => { root.open-settings(); root.show-settings = true; } } }
+                    Rectangle { width: 4px; }
+                    HorizontalLayout {
+                        alignment: start;
+                        CaptionBtn { height: 40px; icon: "\u{E921}"; clicked => { root.minimize(); } }
+                        CaptionBtn { height: 40px; icon: root.win-max ? "\u{E923}" : "\u{E922}"; clicked => { root.toggle-max(); } }
+                        CaptionBtn { height: 40px; icon: "\u{E8BB}"; close: true; clicked => { root.close-window(); } }
+                    }
+                }
+            }
+            Divider { }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    // Column header
+                    Rectangle {
+                        height: 34px;
+                        HorizontalLayout {
+                            padding-left: 62px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            HeaderText { text: @tr("NAME"); horizontal-stretch: 1; }
+                            if !root.stacked : HeaderText { text: @tr("STATUS"); width: Cols.status; }
+                            if !root.stacked : HeaderText { text: @tr("SPEED"); width: Cols.speed; horizontal-alignment: right; }
+                            if !root.compact && !root.stacked : HeaderText { text: @tr("LEFT"); width: Cols.eta; horizontal-alignment: right; }
+                            HeaderText { text: @tr("ADDED"); width: Cols.added; horizontal-alignment: right; }
+                        }
+                    }
+                    Divider { }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        ListView {
+                            width: parent.width;
+                            height: parent.height;
+                            for r in root.rows : TaskRow {
+                                task: r;
+                                compact: root.compact;
+                                stacked: root.stacked;
+                                pressed(ctrl, shift) => { root.row-pressed(r.gid, ctrl, shift); }
+                                activated => { root.row-activated(r.gid); }
+                                context(x, y) => { root.open-menu(r.gid, r.state, x, y); }
+                                quick(a) => { root.row-quick(r.gid, a); }
+                                more(x, y) => { root.open-menu(r.gid, r.state, x, y); }
+                            }
+                        }
+                        if root.rows.length == 0 : VerticalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 60px;
+                                    height: 60px;
+                                    border-radius: 14px;
+                                    background: Theme.el;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    Glyph { text: root.search != "" ? "\u{E721}" : "\u{E896}"; font-size: 23px; color: Theme.faint; }
+                                }
+                            }
+                            Rectangle { height: 4px; }
+                            Text { text: root.search != "" ? @tr("Nothing matches your search") : @tr("No downloads here"); color: Theme.text; font-size: 15.5px; font-weight: 600; horizontal-alignment: center; }
+                            Text { text: @tr("Paste a link in the bar above, or press Ctrl+V anywhere."); color: Theme.faint; font-size: 13px; horizontal-alignment: center; }
+                        }
+                    }
+                    // Footer
+                    Divider { }
+                    Rectangle {
+                        height: 38px;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 10px;
+                            spacing: 10px;
+                            Text { text: root.footer-text; font-family: Theme.mono; font-size: 11.5px; letter-spacing: 0.4px; color: Theme.faint; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            if root.n-done > 0 : VerticalLayout {
+                                alignment: center;
+                                TextBtn { icon: "\u{E894}"; text: @tr("Clear completed"); clicked => { root.clear-completed(); } }
+                            }
+                        }
+                    }
+                }
+                if root.details-visible : Rectangle { width: 1px; background: Theme.line; }
+                if root.details-visible : Inspector {
+                    width: 348px;
+                    d: root.details;
+                    spark-line: root.detail-line;
+                    spark-area: root.detail-area;
+                    n-down: root.n-down;
+                    n-queue: root.n-queue;
+                    n-done: root.n-done;
+                    n-error: root.n-error;
+                    recents: root.recents;
+                    avail-height: root.height - 60px;
+                    disk-free: root.disk-free;
+                    disk-sub: root.disk-sub;
+                    disk-used: root.disk-used;
+                    act(a) => { root.inspector-act(a); }
+                    recent(g) => { root.row-pressed(g, false, false); }
+                }
+            }
+        }
+      }
+    }
+
+    // Floating action bar for the selection (when the details panel is hidden).
+    if root.n-selected > 0 && !root.details-visible : Rectangle {
+        height: 46px;
+        width: sel-lay.preferred-width;
+        x: 224px + (root.width - 224px - self.width) / 2;
+        y: root.height - 33px - 14px - self.height;
+        border-radius: 10px;
+        background: #18181b;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: #000000b0;
+        drop-shadow-offset-y: 6px;
+        TouchArea { }
+        sel-lay := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 5px;
+            spacing: 2px;
+            Text { text: @tr("{} selected", root.n-selected); font-size: 14px; color: Theme.text; vertical-alignment: center; }
+            Rectangle { width: 10px; }
+            Rectangle { width: 1px; height: 18px; y: (parent.height - 18px) / 2; background: Theme.border; }
+            Rectangle { width: 6px; }
+            VerticalLayout { alignment: center; IconBtn { icon: "\u{E768}"; clicked => { root.act-resume(); } } }
+            VerticalLayout { alignment: center; IconBtn { icon: "\u{E769}"; clicked => { root.act-pause(); } } }
+            VerticalLayout { alignment: center; IconBtn { icon: "\u{E72C}"; enabled: root.can-retry; clicked => { root.act-retry(); } } }
+            VerticalLayout { alignment: center; IconBtn { icon: "\u{E838}"; clicked => { root.act-open-folder(); } } }
+            VerticalLayout { alignment: center; IconBtn { icon: "\u{E74D}"; clicked => { root.act-remove(); } } }
+            Rectangle { width: 1px; height: 18px; y: (parent.height - 18px) / 2; background: Theme.border; }
+            VerticalLayout { alignment: center; IconBtn { icon: "\u{E711}"; size: 12px; clicked => { root.clear-selection(); } } }
+        }
+    }
+
+    // Resize handles around the frameless window.
+    if !root.win-max : TouchArea { x: 0; y: 0; width: 5px; height: root.height; mouse-cursor: MouseCursor.ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(3); } } }
+    if !root.win-max : TouchArea { x: root.width - 5px; y: 40px; width: 5px; height: root.height - 40px; mouse-cursor: MouseCursor.ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(1); } } }
+    if !root.win-max : TouchArea { x: 0; y: root.height - 5px; width: root.width; height: 5px; mouse-cursor: MouseCursor.ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(2); } } }
+    if !root.win-max : TouchArea { x: 0; y: 0; width: root.width - 140px; height: 4px; mouse-cursor: MouseCursor.ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(0); } } }
+    if !root.win-max : TouchArea { x: root.width - 10px; y: root.height - 10px; width: 10px; height: 10px; mouse-cursor: MouseCursor.nwse-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(5); } } }
+    if !root.win-max : TouchArea { x: 0; y: root.height - 10px; width: 10px; height: 10px; mouse-cursor: MouseCursor.nesw-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(6); } } }
+
+    if root.show-menu : RowMenu {
+        x: 0; y: 0; width: root.width; height: root.height;
+        state: root.menu-state;
+        px: root.menu-x;
+        py: root.menu-y;
+        close => { root.show-menu = false; }
+        pick(a) => { root.show-menu = false; root.row-menu(root.menu-gid, a); }
+    }
+
+    if root.show-new : NewDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        default-dir: root.default-dir;
+        default-conns: root.default-conns;
+        initial-urls: root.new-urls;
+        cancel => { root.show-new = false; keys.focus(); }
+        submit(u, n, c, d) => { root.show-new = false; root.add-download(u, n, c, d); keys.focus(); }
+        browse(cur) => { return root.browse-folder(cur); }
+    }
+
+    if root.show-dup : DupDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        message: root.dup-text;
+        has-existing: root.dup-existing;
+        many: root.dup-many;
+        cancel => { root.show-dup = false; root.dup-cancel(); keys.focus(); }
+        resolve(c, a) => { root.show-dup = false; root.dup-resolve(c, a); keys.focus(); }
+    }
+
+    if root.show-confirm : ConfirmDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        title: root.confirm-title;
+        message: root.confirm-text;
+        ok-text: root.confirm-ok;
+        check-text: root.confirm-check;
+        checked <=> root.confirm-checked;
+        ok-text-checked: root.confirm-ok-checked;
+        no => { root.show-confirm = false; keys.focus(); }
+        yes(c) => { root.show-confirm = false; root.confirm-yes(c); keys.focus(); }
+    }
+
+    if root.show-settings : SettingsDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        lang <=> root.set-lang;
+        folder <=> root.set-folder;
+        conns <=> root.set-conns;
+        parallel <=> root.set-parallel;
+        zoom <=> root.set-zoom;
+        cancel => { root.show-settings = false; keys.focus(); }
+        save => { root.show-settings = false; root.save-settings(); keys.focus(); }
+        browse(cur) => { return root.browse-folder(cur); }
+    }
+}

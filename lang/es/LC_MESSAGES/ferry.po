@@ -1,0 +1,281 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Ferry\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Active"
+msgstr "Activas"
+
+msgid "Added"
+msgstr "Añadida"
+
+msgid "All"
+msgstr "Todas"
+
+msgid "Already downloaded"
+msgstr "Ya descargado"
+
+msgid "Browse…"
+msgstr "Elegir…"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Completed"
+msgstr "Completadas"
+
+msgid "Connections per download"
+msgstr "Conexiones por descarga"
+
+msgid "Connections"
+msgstr "Conexiones"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Copy link"
+msgstr "Copiar enlace"
+
+msgid "Delete file…"
+msgstr "Borrar archivo…"
+
+msgid "Do the same for all of them"
+msgstr "Hacer lo mismo con todos"
+
+msgid "Download again with a new name"
+msgstr "Descargar de nuevo con otro nombre"
+
+msgid "Download folder"
+msgstr "Carpeta de descarga"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Downloads at the same time"
+msgstr "Descargas a la vez"
+
+msgid "Downloads it again over the old one"
+msgstr "Lo descarga de nuevo encima del anterior"
+
+msgid "Failed"
+msgstr "Con error"
+
+msgid "File name"
+msgstr "Nombre"
+
+msgid "Keeps both files (name.1.ext)"
+msgstr "Conserva los dos archivos (nombre.1.ext)"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Left"
+msgstr "Restante"
+
+msgid "Links (one per line)"
+msgstr "Enlaces (uno por línea)"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "New download"
+msgstr "Nueva descarga"
+
+msgid "New"
+msgstr "Nueva"
+
+msgid "No downloads here"
+msgstr "No hay descargas aquí"
+
+msgid "Nothing matches your search"
+msgstr "Nada coincide con tu búsqueda"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Press Ctrl+N, or Ctrl+V to paste a link"
+msgstr "Pulsa Ctrl+N, o Ctrl+V para pegar un enlace"
+
+msgid "Queued"
+msgstr "En cola"
+
+msgid "Remove from list"
+msgstr "Quitar de la lista"
+
+msgid "Replace the existing file"
+msgstr "Reemplazar el archivo existente"
+
+msgid "Resume"
+msgstr "Reanudar"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Save to"
+msgstr "Guardar en"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+msgid "Show the existing download"
+msgstr "Mostrar la descarga existente"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Skip"
+msgstr "Omitir"
+
+msgid "Speed"
+msgstr "Velocidad"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "automatic"
+msgstr "automático"
+
+msgid "{} selected"
+msgstr "{} seleccionadas"
+
+msgid "Video"
+msgstr "Vídeo"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Archives"
+msgstr "Comprimidos"
+
+msgid "Documents"
+msgstr "Documentos"
+
+msgid "Programs"
+msgstr "Programas"
+
+msgid "Images"
+msgstr "Imágenes"
+
+msgid "Disk images"
+msgstr "Imágenes de disco"
+
+msgid "Other"
+msgstr "Otros"
+
+msgid "LINKS — ONE PER LINE"
+msgstr "ENLACES — UNO POR LÍNEA"
+
+msgid "DETAILS"
+msgstr "DETALLES"
+
+msgid "{} SELECTED"
+msgstr "{} SELECCIONADAS"
+
+msgid "OVERVIEW"
+msgstr "RESUMEN"
+
+msgid "LAST 60 S"
+msgstr "ÚLTIMOS 60 S"
+
+msgid "SIZE"
+msgstr "TAMAÑO"
+
+msgid "TYPE"
+msgstr "TIPO"
+
+msgid "FOLDER"
+msgstr "CARPETA"
+
+msgid "ADDED"
+msgstr "AÑADIDA"
+
+msgid "FINISHED"
+msgstr "TERMINADA"
+
+msgid "CONNECTIONS"
+msgstr "CONEXIONES"
+
+msgid "TOTAL SIZE"
+msgstr "TAMAÑO TOTAL"
+
+msgid "STATUS"
+msgstr "ESTADO"
+
+msgid "ACTIVE"
+msgstr "ACTIVAS"
+
+msgid "QUEUED"
+msgstr "EN COLA"
+
+msgid "COMPLETED"
+msgstr "COMPLETADAS"
+
+msgid "FAILED"
+msgstr "CON ERROR"
+
+msgid "Select a download to see its details."
+msgstr "Selecciona una descarga para ver sus detalles."
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "LIBRARY"
+msgstr "BIBLIOTECA"
+
+msgid "All downloads"
+msgstr "Todas las descargas"
+
+msgid "FILE TYPES"
+msgstr "TIPOS DE ARCHIVO"
+
+msgid "Paste a link and press Enter"
+msgstr "Pega un enlace y pulsa Enter"
+
+msgid "Paste a link"
+msgstr "Pega un enlace"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "NAME"
+msgstr "NOMBRE"
+
+msgid "SPEED"
+msgstr "VELOCIDAD"
+
+msgid "LEFT"
+msgstr "RESTANTE"
+
+msgid "Paste a link in the bar above, or press Ctrl+V anywhere."
+msgstr "Pega un enlace en la barra de arriba o pulsa Ctrl+V en cualquier sitio."
+
+msgid "Clear completed"
+msgstr "Quitar completadas"
+
+msgid "Interface size"
+msgstr "Tamaño de la interfaz"
+
+msgid "DISK"
+msgstr "DISCO"
+
+msgid "RECENT"
+msgstr "RECIENTES"

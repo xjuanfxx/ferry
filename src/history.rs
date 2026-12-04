@@ -1,0 +1,125 @@
+//! Our own record of every download: URL, folder, date added, and the final
+//! result of finished ones. aria2 forgets finished downloads on restart, so
+//! completed and failed ones live only here (`history.json`).
+
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, Default)]
+pub struct Rec {
+    pub gid: String,
+    pub url: String,
+    pub dir: String,
+    /// File name the user chose (empty = automatic).
+    pub out: String,
+    pub conns: u32,
+    pub added: u64,
+    pub finished: u64,
+    pub name: String,
+    pub path: String,
+    pub total: u64,
+    /// "waiting"/"active"/"paused" while aria2 has it, then "complete" or "error".
+    pub status: String,
+    pub error: String,
+}
+
+impl Rec {
+    pub fn is_final(&self) -> bool {
+        self.status == "complete" || self.status == "error"
+    }
+}
+
+pub struct History {
+    path: PathBuf,
+    pub recs: Vec<Rec>,
+    dirty: bool,
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn rec_from(v: &Value) -> Option<Rec> {
+    let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
+    let gid = s("gid");
+    if gid.is_empty() {
+        return None;
+    }
+    Some(Rec {
+        gid,
+        url: s("url"),
+        dir: s("dir"),
+        out: s("out"),
+        conns: n("conns").clamp(1, 16) as u32,
+        added: n("added"),
+        finished: n("finished"),
+        name: s("name"),
+        path: s("path"),
+        total: n("total"),
+        status: s("status"),
+        error: s("error"),
+    })
+}
+
+fn rec_to(r: &Rec) -> Value {
+    json!({
+        "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
+        "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
+        "total": r.total, "status": r.status, "error": r.error,
+    })
+}
+
+impl History {
+    pub fn load(path: PathBuf) -> Self {
+        let recs = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|v| v.get("downloads").and_then(|d| d.as_array()).cloned())
+            .map(|a| a.iter().filter_map(rec_from).collect())
+            .unwrap_or_default();
+        History { path, recs, dirty: false }
+    }
+
+    pub fn get(&self, gid: &str) -> Option<&Rec> {
+        self.recs.iter().find(|r| r.gid == gid)
+    }
+
+    pub fn get_mut(&mut self, gid: &str) -> Option<&mut Rec> {
+        self.recs.iter_mut().find(|r| r.gid == gid)
+    }
+
+    pub fn insert(&mut self, r: Rec) {
+        self.recs.retain(|x| x.gid != r.gid);
+        self.recs.push(r);
+        self.dirty = true;
+    }
+
+    pub fn remove(&mut self, gid: &str) {
+        let before = self.recs.len();
+        self.recs.retain(|r| r.gid != gid);
+        if self.recs.len() != before {
+            self.dirty = true;
+        }
+    }
+
+    pub fn touch(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Writes the file only when something worth keeping changed.
+    pub fn save(&mut self) {
+        if !self.dirty {
+            return;
+        }
+        let list: Vec<Value> = self.recs.iter().map(rec_to).collect();
+        let body = serde_json::to_vec_pretty(&json!({ "version": 1, "downloads": list })).unwrap_or_default();
+        let tmp = self.path.with_extension("json.tmp");
+        if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &self.path).is_ok() {
+            self.dirty = false;
+        }
+    }
+}
