@@ -112,9 +112,41 @@ fn spawn_detached(exe: &std::path::Path) {
         if cmd.spawn().is_ok() {
             return;
         }
+        // Some browsers (Helium, for one) don't let children leave their job,
+        // so a Ferry started from here would be killed with the host, in the
+        // middle of its downloads. Explorer starts it instead, outside the
+        // job; it takes no arguments, so a marker file says "start hidden".
+        if let Some(flag) = hidden_flag() {
+            if std::fs::write(&flag, b"").is_ok() {
+                if std::process::Command::new("explorer.exe").arg(exe).spawn().is_ok() {
+                    return;
+                }
+                let _ = std::fs::remove_file(&flag);
+            }
+        }
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
     let _ = cmd.spawn();
+}
+
+/// `%APPDATA%\Ferry\start-hidden`: the next Ferry starts in the tray.
+fn hidden_flag() -> Option<std::path::PathBuf> {
+    let dir = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join("Ferry");
+    let _ = std::fs::create_dir_all(&dir);
+    Some(dir.join("start-hidden"))
+}
+
+/// Was this Ferry started by the host through Explorer (see `spawn_detached`)?
+/// Only a fresh marker counts, and it is used once.
+pub fn take_hidden_flag() -> bool {
+    let Some(flag) = hidden_flag() else { return false };
+    let fresh = std::fs::metadata(&flag)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < Duration::from_secs(30));
+    let _ = std::fs::remove_file(&flag);
+    fresh
 }
 
 /// Writes the host manifests next to the settings and points every browser at them.

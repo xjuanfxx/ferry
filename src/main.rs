@@ -2153,7 +2153,7 @@ fn main() {
 
     // Started by the extension (Ferry was closed): stay in the tray, the
     // download gets its popup.
-    let background = std::env::args().any(|a| a == "--background");
+    let background = std::env::args().any(|a| a == "--background") || host::take_hidden_flag();
     if !background {
         ui.show().expect("show");
         native_setup(ui.as_weak(), false);
