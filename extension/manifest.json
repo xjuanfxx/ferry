@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ferry",
-  "version": "0.3.0",
+  "version": "0.1.0",
   "description": "Sends your browser downloads to the Ferry download manager.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuQpjDYdkjdHkjQuFDF3CXHVWcK44Sn7LKOXKGlqFfr0/OxTJhmkgAi8eapJQNfsikcQqMVRiAxrxGtpxNCwKPB2aWZpf1rmNXgUJmReMcFFvlEjSS8VuSCBxfvFlWyz0mXUnKwQDaXjx9Ad1LG8b9ErLzRq5AjrPesOtSLUfTvGQfKPqrftL/o/4eW9YMMzfO8VUmEnGs9C0oSsNAQ3sB7a3kEB5u4fucq+N7srAaGquCj28paD3lMss/j80wGaWnxJtZz0WPWBTz5t0yNjPu9jTYsgRg0EwHtA0ZOJ4xr1IKzYWN6df4qTU4IrXFfUBGYgEecLCQ8aBMFA7JWOedwIDAQAB",
   "permissions": ["downloads", "cookies", "contextMenus", "storage", "nativeMessaging"],

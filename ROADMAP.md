@@ -13,7 +13,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 | **Ferry (objetivo)** | **< 40 MB en total** | Interfaz ~6–10 MB + aria2 ~12–30 MB |
 | **Nimbo v0.1 (medido)** | **13 MB privados** (59 MB en uso) | Con 2 descargas activas: interfaz 8 MB + aria2 5 MB |
 | **Nimbo v0.2 (medido)** | **11 MB privados** | En reposo con historial: interfaz 7,6 MB + aria2 3,3 MB |
-| **Ferry v0.3** | ~8 MB la interfaz | Mismo motor; nueva interfaz sin marco de Windows |
+| **Ferry v0.1** | ~8 MB la interfaz | Mismo motor; nueva interfaz sin marco de Windows |
 
 ## Decisiones de arquitectura
 
