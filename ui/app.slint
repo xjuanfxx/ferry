@@ -59,10 +59,16 @@ export struct Details {
     count: int,
 }
 
+global Hit {
+    public pure function on(p: Point, w: length, h: length, x: length, y: length) -> bool {
+        return x >= p.x && x < p.x + w && y >= p.y && y < p.y + h;
+    }
+}
+
 global Theme {
-    out property <color> bg: #0f0f11;
-    out property <color> side: #0b0b0d;
-    out property <color> panel: #0c0c0e;
+    out property <color> bg: #0c0c0e;
+    out property <color> side: #09090b;
+    out property <color> panel: #0a0a0c;
     out property <color> el: #17171a;
     out property <color> el2: #1e1e22;
     out property <color> hover: #141417;
@@ -1520,6 +1526,25 @@ export component AppWindow inherits Window {
         if (a == "remove") { root.act-remove(); }
     }
 
+    // Where the window can be dragged (asked by Windows on every mouse move,
+    // see chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
+    public pure function drag-zone(x: length, y: length) -> int {
+        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu) { return 0; }
+        if (x < 224px) {
+            if (y < 60px) { return 2; }
+            if (Hit.on(side-gap.absolute-position, side-gap.width, side-gap.height, x, y)) { return 2; }
+            return 0;
+        }
+        if (y >= 60px) { return 0; }
+        if (Hit.on(link.absolute-position, link.width, link.height, x, y)) { return 0; }
+        if (Hit.on(add-btn.absolute-position, add-btn.width, add-btn.height, x, y)) { return 0; }
+        if (Hit.on(search-field.absolute-position, search-field.width, search-field.height, x, y)) { return 0; }
+        if (Hit.on(details-btn.absolute-position, details-btn.width, details-btn.height, x, y)) { return 0; }
+        if (Hit.on(settings-btn.absolute-position, settings-btn.width, settings-btn.height, x, y)) { return 0; }
+        if (Hit.on(caption-btns.absolute-position, caption-btns.width, caption-btns.height, x, y)) { return 0; }
+        return 1;
+    }
+
     keys := FocusScope {
       width: parent.width;
       height: parent.height;
@@ -1543,11 +1568,6 @@ export component AppWindow inherits Window {
         Rectangle {
             width: 224px;
             background: Theme.side;
-            TouchArea {
-                pointer-event(e) => {
-                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.start-drag(); }
-                }
-            }
             VerticalLayout {
                 padding-left: 10px;
                 padding-right: 10px;
@@ -1571,7 +1591,7 @@ export component AppWindow inherits Window {
                     active: root.category == k.kind;
                     clicked => { root.pick-category(k.kind); }
                 }
-                Rectangle { vertical-stretch: 1; min-height: 10px; }
+                side-gap := Rectangle { vertical-stretch: 1; min-height: 10px; }
                 // New version on GitHub.
                 if root.update-version != "" : Rectangle {
                     height: 52px;
@@ -1625,12 +1645,6 @@ export component AppWindow inherits Window {
             // Top bar: link bar, search, panel toggle, settings, window buttons.
             Rectangle {
                 height: 60px;
-                TouchArea {
-                    pointer-event(e) => {
-                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.start-drag(); }
-                    }
-                    double-clicked => { root.toggle-max(); }
-                }
                 HorizontalLayout {
                     padding-left: 16px;
                     spacing: 8px;
@@ -1650,7 +1664,7 @@ export component AppWindow inherits Window {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Btn { height: 38px; icon: "\u{E710}"; text: root.width < 1040px ? "" : @tr("Add"); primary: true; clicked => { root.submit-link(); } }
+                        add-btn := Btn { height: 38px; icon: "\u{E710}"; text: root.width < 1040px ? "" : @tr("Add"); primary: true; clicked => { root.submit-link(); } }
                     }
                     Rectangle { horizontal-stretch: 0.3; min-width: 12px; }
                     VerticalLayout {
@@ -1668,17 +1682,17 @@ export component AppWindow inherits Window {
                     }
                     VerticalLayout {
                         alignment: center;
-                        IconBtn {
+                        details-btn := IconBtn {
                             icon: "\u{E8A0}";
                             active: root.details-visible;
                             enabled: root.width >= 940px;
                             clicked => { root.show-details = !root.show-details; root.details-toggled(root.show-details); }
                         }
                     }
-                    VerticalLayout { alignment: center; IconBtn { icon: "\u{E713}"; clicked => { root.open-settings(); root.show-settings = true; } } }
+                    VerticalLayout { alignment: center; settings-btn := IconBtn { icon: "\u{E713}"; clicked => { root.open-settings(); root.show-settings = true; } } }
                     Rectangle { width: 4px; }
                     Rectangle { width: 1px; height: 20px; y: (parent.height - 20px) / 2; background: Theme.line; }
-                    HorizontalLayout {
+                    caption-btns := HorizontalLayout {
                         padding-right: 12px;
                         spacing: 2px;
                         VerticalLayout { alignment: center; CaptionBtn { icon: "\u{E921}"; clicked => { root.minimize(); } } }

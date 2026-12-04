@@ -13,6 +13,8 @@ Ferry is written in Rust with a [Slint](https://slint.dev) interface drawn by th
 - Details panel with a 60-second speed graph, free disk space and recent downloads.
 - Downloads survive restarts; failed ones can be retried with one click.
 - Duplicate check: download again with another name, replace, show the existing one or skip.
+- Browser extension for Chrome and Edge: downloads you start in the browser go to Ferry, with the site's cookies (see [extension/](extension/README.md)).
+- Tray icon, single instance, update notice.
 - English and Spanish.
 
 The plan and progress are in [ROADMAP.md](ROADMAP.md) (in Spanish).

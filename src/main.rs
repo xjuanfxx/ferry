@@ -2,6 +2,9 @@
 
 mod aria2;
 mod history;
+mod browser;
+#[cfg(windows)]
+mod chrome;
 #[cfg(windows)]
 mod tray;
 mod update;
@@ -831,6 +834,36 @@ fn tray_labels() {
     );
 }
 
+/// (scale factor, maximized) of the main window, for the native hit test.
+#[cfg(windows)]
+pub(crate) fn window_scale() -> Option<(f32, bool)> {
+    APP_CTX.with(|a| {
+        let a = a.borrow();
+        let ui = a.as_ref()?.0.upgrade()?;
+        Some((ui.window().scale_factor(), ui.window().is_maximized()))
+    })
+}
+
+/// 0 = a control (or a dialog is open), 1 = top bar, 2 = sidebar. Logical pixels.
+#[cfg(windows)]
+pub(crate) fn drag_zone(x: f32, y: f32) -> i32 {
+    APP_CTX.with(|a| {
+        let a = a.borrow();
+        let Some(ui) = a.as_ref().and_then(|a| a.0.upgrade()) else { return 0 };
+        ui.invoke_drag_zone(x, y)
+    })
+}
+
+/// The window was maximized or restored by Windows (double-click, Aero Snap).
+#[cfg(windows)]
+pub(crate) fn set_max_flag(m: bool) {
+    APP_CTX.with(|a| {
+        if let Some(ui) = a.borrow().as_ref().and_then(|a| a.0.upgrade()) {
+            ui.set_win_max(m);
+        }
+    });
+}
+
 fn show_window(ui: &AppWindow) {
     // The pointer left through the close button while the window was hidden.
     release_pointer(ui);
@@ -893,7 +926,45 @@ fn with_winit(ui: &AppWindow, f: impl FnOnce(&slint::winit_030::winit::window::W
     ui.window().with_winit_window(f);
 }
 
+/// Links and `--dir=` from the command line: `ferry.exe [--dir=FOLDER] URL...`
+fn cli_links() -> (Vec<String>, Option<String>) {
+    let (mut urls, mut dir) = (vec![], None);
+    for a in std::env::args().skip(1) {
+        if let Some(d) = a.strip_prefix("--dir=") {
+            dir = Some(d.to_string());
+        } else if a.contains("://") || a.starts_with("magnet:") {
+            urls.push(a);
+        }
+    }
+    (urls, dir)
+}
+
+/// A download from the browser extension (or a second ferry.exe).
+fn on_browser_add(add: browser::BrowserAdd) {
+    APP_CTX.with(|a| {
+        let Some(ui) = a.borrow().as_ref().and_then(|a| a.0.upgrade()) else { return };
+        show_window(&ui);
+        let name = if add.urls.len() == 1 { add.filename.clone() } else { String::new() };
+        let dir = if add.dir.is_empty() { ui.get_default_dir().to_string() } else { add.dir.clone() };
+        ui.invoke_add_download(add.urls.join("\n").into(), name.into(), ui.get_default_conns(), dir.into());
+    });
+}
+
+fn on_browser_show() {
+    APP_CTX.with(|a| {
+        if let Some(ui) = a.borrow().as_ref().and_then(|a| a.0.upgrade()) {
+            show_window(&ui);
+        }
+    });
+}
+
 fn main() {
+    // Only one Ferry: a second one hands its links to the first and leaves.
+    if browser::another_instance() {
+        let (urls, dir) = cli_links();
+        browser::forward(urls, dir);
+        return;
+    }
     let download_dir = std::env::var("USERPROFILE").map(|h| format!("{h}\\Downloads")).unwrap_or_else(|_| ".".into());
     let appdata = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."));
     let data_dir = appdata.join(APP);
@@ -989,15 +1060,8 @@ fn main() {
     let _ = tx.send(Cmd::SetParallel(parallel as u32));
     // Command line: ferry.exe [--dir=FOLDER] URL...
     {
-        let mut dir = ui.get_default_dir().to_string();
-        let mut urls = vec![];
-        for a in std::env::args().skip(1) {
-            if let Some(d) = a.strip_prefix("--dir=") {
-                dir = d.to_string();
-            } else if a.contains("://") || a.starts_with("magnet:") {
-                urls.push(a);
-            }
-        }
+        let (urls, dir) = cli_links();
+        let dir = dir.unwrap_or_else(|| ui.get_default_dir().to_string());
         if !urls.is_empty() {
             // Same path as the "New download" dialog (including the duplicate check),
             // a moment after start so the list from aria2 has loaded.
@@ -1512,6 +1576,12 @@ fn main() {
                     if let Ok(icon) = Icon::from_resource(1, None) {
                         win.set_taskbar_icon(Some(icon));
                     }
+                    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                    if let Ok(h) = win.window_handle() {
+                        if let RawWindowHandle::Win32(h) = h.as_raw() {
+                            chrome::install(h.hwnd.get() as _);
+                        }
+                    }
                 })
                 .is_some();
             if done {
@@ -1522,6 +1592,7 @@ fn main() {
         });
     }
     APP_CTX.with(|a| *a.borrow_mut() = Some((ui.as_weak(), tx.clone())));
+    browser::serve(on_browser_add, on_browser_show);
     #[cfg(windows)]
     {
         tray_labels();

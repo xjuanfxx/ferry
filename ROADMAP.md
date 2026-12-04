@@ -66,6 +66,8 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   - Panel derecho estrecho (224 px, como la barra lateral): resumen o «Detalles de la tarea» al seleccionar.
   - Icono en la bandeja: clic = mostrar; menú con Mostrar · Pausar todo · Reanudar todo · Salir. Cerrar la ventana la deja en la bandeja (desactivable).
   - Aviso de actualización arriba de la tarjeta de velocidad (consulta GitHub Releases al arrancar y cada 12 h, sin descargar nada).
+  - Arrastre de la ventana nativo (WM_NCHITTEST): las zonas vacías de la barra superior y de la barra lateral cuentan como barra de título y los bordes como bordes de redimensionar. Windows hace el arrastre, Aero Snap y el doble clic (solo en la barra superior). Ya no se traba.
+  - Fondos más oscuros (el centro se veía grisáceo).
   - Logo vectorial más grande; los diálogos se cierran al hacer clic fuera; botones de la ventana centrados; animaciones ligeras; doble clic en la barra lateral ya no maximiza; arreglo de la ventana que dejaba de moverse.
 
 ## Funciones y fases
@@ -141,14 +143,15 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] **Buscador** en la barra de título y **Ctrl+V** para pegar enlaces del portapapeles en «Nueva descarga».
 - [x] Icono en la bandeja del sistema con velocidad, y minimizar a la bandeja.
 - [ ] Notificaciones nativas al terminar o fallar.
-- [ ] Una sola instancia: abrir la app otra vez enfoca la ventana existente y le pasa las URLs.
+- [x] Una sola instancia: abrir la app otra vez enfoca la ventana existente y le pasa las URLs (mutex `Local\Ferry.SingleInstance` + `POST /add` o `/show` al endpoint local).
 - [ ] Tema claro / oscuro / según el sistema.
 
 ### Fase 2 — Integración con el navegador
-- [ ] Extensión para Chrome/Edge (Manifest V3) que intercepta descargas y las manda a Ferry.
+- [x] Extensión para Chrome/Edge (Manifest V3) que intercepta descargas y las manda a Ferry (`extension/`, se carga sin empaquetar). Cancela la descarga del navegador y manda el enlace con cookies, página de origen y user agent; si Ferry está cerrado, el navegador descarga normal. Menú contextual «Download with Ferry» e interruptor en el botón de la barra.
   - Reenvía el referer, las cookies y el user-agent (necesario para descargas con sesión iniciada).
   - Captura por tipo de archivo y tamaño mínimo, y una lista de sitios excluidos.
-- [ ] Native messaging host (un ejecutable mínimo) o un endpoint HTTP local con token.
+- [x] Endpoint HTTP local en `127.0.0.1:17860` (`/ping`, `/add`, `/show`). Exige la cabecera `X-Ferry` (obliga a un preflight CORS que siempre se rechaza) y rechaza orígenes de páginas web.
+- [ ] Fase 2: native messaging host para que la extensión pueda abrir Ferry si está cerrado, y publicar la extensión en las tiendas.
 - [ ] Extensión para Firefox.
 - [ ] Manejador del protocolo `magnet:` y asociación con archivos `.torrent`.
 

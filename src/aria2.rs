@@ -347,6 +347,18 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
         // Replace the existing file instead of saving as name.1.ext
         opts["allow-overwrite"] = json!("true");
     }
+    // Sent by the browser extension: the browser's cookies, page and user agent.
+    if let Some(x) = crate::browser::take_extra(url) {
+        if !x.cookie.is_empty() {
+            opts["header"] = json!([format!("Cookie: {}", x.cookie)]);
+        }
+        if !x.referer.is_empty() {
+            opts["referer"] = json!(x.referer);
+        }
+        if !x.user_agent.is_empty() {
+            opts["user-agent"] = json!(x.user_agent);
+        }
+    }
     if let Ok(Value::String(gid)) = a.call("aria2.addUri", vec![json!([url]), opts]) {
         hist.insert(Rec {
             gid,
