@@ -14,6 +14,7 @@ mod tray;
 mod update;
 mod extension;
 mod torrent;
+mod engine;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -836,6 +837,8 @@ thread_local! {
     static SORT_FOLDERS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     /// The newer release found on GitHub, if any.
     static UPDATE: RefCell<Option<update::Release>> = const { RefCell::new(None) };
+    /// A newer aria2-next, until it is installed.
+    static ENGINE: RefCell<Option<engine::Release>> = const { RefCell::new(None) };
     /// Where Settings → Browser last wrote the extension.
     static EXT_DIR: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -850,6 +853,74 @@ fn found_update(ui: &AppWindow, r: update::Release) {
     ui.set_upd_state(2);
     ui.set_upd_text(format!("{} {}", r.version, tr("is available", "está disponible")).into());
     UPDATE.with(|u| *u.borrow_mut() = Some(r));
+}
+
+/// Settings → Updates, the engine row. `eng-state`: 0 unknown · 1 up to date ·
+/// 2 new version · 3 failed · 4 updating · 5 updated.
+fn show_engine(ui: &AppWindow, state: i32, text: String) {
+    ui.set_eng_state(state);
+    ui.set_eng_text(text.into());
+}
+
+/// Looks for a newer aria2-next (off the UI thread); with `install`, puts it
+/// in place right away.
+fn check_engine(w: slint::Weak<AppWindow>, tx: Sender<Cmd>, install: bool) {
+    std::thread::spawn(move || {
+        let Some(bin) = engine::binary() else { return };
+        let Some(current) = engine::version_of(&bin) else { return };
+        let cur = current.clone();
+        let w2 = w.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = w2.upgrade() {
+                ui.set_eng_version(cur.into());
+            }
+        });
+        let found = engine::check(&current);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            match found {
+                Ok(Some(rel)) => {
+                    show_engine(&ui, 2, format!("{} {}", rel.version, tr("is available", "está disponible")));
+                    ENGINE.with(|e| *e.borrow_mut() = Some(rel));
+                    if install {
+                        install_engine(&ui, tx);
+                    }
+                }
+                Ok(None) => show_engine(&ui, 1, tr("Up to date", "Al día")),
+                Err(e) => show_engine(&ui, 3, format!("{}: {e}", tr("Could not check", "No se pudo comprobar"))),
+            }
+        });
+    });
+}
+
+/// Downloads the new aria2-next found by `check_engine` and swaps it in; the
+/// worker restarts it once nothing is downloading.
+fn install_engine(ui: &AppWindow, tx: Sender<Cmd>) {
+    if ui.get_eng_state() == 4 {
+        return;
+    }
+    let Some(rel) = ENGINE.with(|e| e.borrow().clone()) else { return };
+    let Some(bin) = engine::binary() else { return };
+    show_engine(ui, 4, format!("{} {}…", tr("Updating to", "Actualizando a"), rel.version));
+    let w = ui.as_weak();
+    std::thread::spawn(move || {
+        let r = engine::install(&rel, &bin);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            match r {
+                Ok(()) => {
+                    ENGINE.with(|e| *e.borrow_mut() = None);
+                    ui.set_eng_version(rel.version.clone().into());
+                    show_engine(&ui, 5, format!("{} {}", tr("Updated to", "Actualizado a"), rel.version));
+                    let _ = tx.send(Cmd::RestartEngine);
+                }
+                Err(e) => {
+                    eprintln!("Ferry: engine update failed: {e}");
+                    show_engine(&ui, 3, format!("{}: {e}", tr("Could not update", "No se pudo actualizar")));
+                }
+            }
+        });
+    });
 }
 
 /// Settings → Browser: is the extension talking to Ferry?
@@ -1274,6 +1345,17 @@ fn main() {
     };
     AUTO_UPDATE.store(settings.borrow().get("auto_update").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    {
+        let w = ui.as_weak();
+        std::thread::spawn(move || {
+            let v = engine::binary().and_then(|b| engine::version_of(&b));
+            let _ = slint::invoke_from_event_loop(move || {
+                if let (Some(ui), Some(v)) = (w.upgrade(), v) {
+                    ui.set_eng_version(v.into());
+                }
+            });
+        });
+    }
     let sort_folders = Rc::new(std::cell::Cell::new(settings.borrow().get("sort").and_then(|v| v.as_bool()).unwrap_or(true)));
     SORT_FOLDERS.with(|c| c.set(sort_folders.get()));
 
@@ -1304,6 +1386,9 @@ fn main() {
 
     // Engine thread
     let (tx, rx) = channel::<Cmd>();
+    if let Some(b) = engine::binary() {
+        engine::clean_up(&b);
+    }
     let worker = match aria2::find_binary() {
         Some(bin) => {
             let weak = ui.as_weak();
@@ -1470,9 +1555,14 @@ fn main() {
     // Settings → Updates: "Check now".
     {
         let w = ui.as_weak();
+        let tx: Sender<Cmd> = (*tx).clone();
         ui.on_check_updates(move || {
             let ui = w.unwrap();
             ui.set_upd_busy(true);
+            if ui.get_eng_state() != 4 && ui.get_eng_state() != 5 {
+                show_engine(&ui, 0, tr("Checking…", "Comprobando…"));
+                check_engine(ui.as_weak(), tx.clone(), false);
+            }
             let w = ui.as_weak();
             std::thread::spawn(move || {
                 let r = update::check();
@@ -1492,6 +1582,14 @@ fn main() {
                     }
                 });
             });
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let tx: Sender<Cmd> = (*tx).clone();
+        ui.on_engine_update(move || {
+            let ui = w.unwrap();
+            install_engine(&ui, tx.clone());
         });
     }
     // Keeps the extension status fresh while Settings is open.
@@ -2071,22 +2169,28 @@ fn main() {
         TRAY.with(|slot| *slot.borrow_mut() = t);
     }
 
-    // Look for a new version shortly after start, then twice a day.
+    // Look for a new version shortly after start, then twice a day. The
+    // engine (aria2-next) updates itself when automatic checks are on.
     {
         let w = ui.as_weak();
+        let tx: Sender<Cmd> = (*tx).clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(4));
+            let mut found = false;
             loop {
                 if AUTO_UPDATE.load(Ordering::Relaxed) {
-                    if let Ok(Some(r)) = update::check() {
-                        let w = w.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = w.upgrade() {
-                                found_update(&ui, r);
-                            }
-                        });
-                        break;
+                    if !found {
+                        if let Ok(Some(r)) = update::check() {
+                            found = true;
+                            let w = w.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = w.upgrade() {
+                                    found_update(&ui, r);
+                                }
+                            });
+                        }
                     }
+                    check_engine(w.clone(), tx.clone(), true);
                 }
                 std::thread::sleep(std::time::Duration::from_secs(12 * 3600));
             }

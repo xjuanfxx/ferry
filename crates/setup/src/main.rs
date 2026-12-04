@@ -68,6 +68,24 @@ fn cmd(program: impl AsRef<std::ffi::OsStr>) -> Command {
     c
 }
 
+/// "aria2-next version 3.1.3" -> [3, 1, 3]
+fn engine_version(bin: &Path) -> Vec<u64> {
+    let out = cmd(bin).arg("--version").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    let v = out.lines().next().and_then(|l| l.split("version").nth(1)).unwrap_or("").trim().to_string();
+    v.split(['.', '-', '+']).map_while(|p| p.parse().ok()).collect()
+}
+
+/// Is the installed aria2-next newer than the one in this installer?
+fn engine_is_newer(installed: &Path, bundled: &[u8], dir: &Path) -> bool {
+    let probe = dir.join("aria2-next.exe.setup");
+    if std::fs::write(&probe, bundled).is_err() {
+        return false;
+    }
+    let (have, ours) = (engine_version(installed), engine_version(&probe));
+    let _ = std::fs::remove_file(&probe);
+    !have.is_empty() && !ours.is_empty() && have > ours
+}
+
 /// A .lnk through WScript.Shell.
 fn shortcut(lnk: &Path, target: &Path) -> bool {
     let q = |p: &Path| p.display().to_string().replace('\'', "''");
@@ -249,6 +267,12 @@ fn install(o: &Opts, es: bool, report: &Report) -> Result<String, String> {
             return Err(format!("{name}: {}", t(es, "damaged installer", "instalador dañado")));
         }
         let dst = dir.join(name);
+        // Ferry may have updated its engine since this installer was built:
+        // keep the newer one.
+        if *name == "aria2-next.exe" && dst.is_file() && engine_is_newer(&dst, &data, &dir) {
+            done += size;
+            continue;
+        }
         let _ = std::fs::remove_file(dir.join(format!("{name}.old")));
         let mut r = std::fs::write(&dst, &data);
         // Still in use: Windows lets a running exe be renamed, so the new one

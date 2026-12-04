@@ -60,6 +60,9 @@ pub enum Cmd {
     Retry(Vec<String>),
     /// Stop unfinished downloads, remove them and delete their partial files.
     Cancel(Vec<String>),
+    /// A new aria2-next was put in place (engine.rs): restart it once
+    /// nothing is downloading. Downloads resume from the saved session.
+    RestartEngine,
     Quit,
 }
 
@@ -667,7 +670,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         Cmd::SetParallel(n) => {
             let _ = a.call("aria2.changeGlobalOption", vec![json!({"max-concurrent-downloads": n.clamp(1, 10).to_string()})]);
         }
-        Cmd::Quit => {}
+        Cmd::RestartEngine | Cmd::Quit => {}
     }
 }
 
@@ -836,6 +839,8 @@ pub fn run_worker(
     let mut hist = History::load(data_dir.join("history.json"));
     let mut status: HashMap<String, String> = HashMap::new();
     let mut first = true;
+    let mut parallel: Option<u32> = None;
+    let mut restart = false;
     'outer: loop {
         // Poll right away on start so the list (and history) shows immediately.
         let wait = if first { Duration::ZERO } else { Duration::from_millis(1000) };
@@ -843,12 +848,18 @@ pub fn run_worker(
         match rx.recv_timeout(wait) {
             Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(c) => {
-                handle(&a, &mut hist, &status, &me, c);
-                while let Ok(c) = rx.try_recv() {
-                    if matches!(c, Cmd::Quit) {
-                        break 'outer;
+                let mut next = Some(c);
+                while let Some(c) = next.take().or_else(|| rx.try_recv().ok()) {
+                    match c {
+                        Cmd::Quit => break 'outer,
+                        Cmd::RestartEngine => restart = true,
+                        c => {
+                            if let Cmd::SetParallel(n) = c {
+                                parallel = Some(n);
+                            }
+                            handle(&a, &mut hist, &status, &me, c);
+                        }
                     }
-                    handle(&a, &mut hist, &status, &me, c);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -861,6 +872,29 @@ pub fn run_worker(
                 push(snap);
             }
             Err(e) => push(Snapshot { error: Some(format!("aria2: {e}")), ..Default::default() }),
+        }
+        // Swap to the updated engine while nothing is downloading.
+        if restart && !status.values().any(|s| s == "active") {
+            restart = false;
+            hist.save();
+            a.shutdown();
+            a = match Aria2::start(&bin, &data_dir, &download_dir) {
+                Ok(n) => n,
+                Err(e) => {
+                    eprintln!("Ferry: the updated engine did not start ({e}); going back");
+                    crate::engine::roll_back(&bin);
+                    match Aria2::start(&bin, &data_dir, &download_dir) {
+                        Ok(n) => n,
+                        Err(e) => {
+                            push(Snapshot { error: Some(e), ..Default::default() });
+                            break;
+                        }
+                    }
+                }
+            };
+            if let Some(n) = parallel {
+                handle(&a, &mut hist, &status, &me, Cmd::SetParallel(n));
+            }
         }
     }
     hist.save();

@@ -30,7 +30,7 @@ Ferry is written in Rust with a [Slint](https://slint.dev) interface drawn by th
 - **Duplicate check:** download again with another name, replace, show the existing one or skip.
 - **Torrents:** magnet links and `.torrent` files (Open .torrent… in New download, or double-click one once Ferry is set to open them). They download peer to peer and stop when complete.
 - **Debrid services**, like JDownloader's multihosters: add your Real-Debrid, AllDebrid, Premiumize or TorBox API key in Settings → Debrid. Each hoster link goes to the first service that supports its host, and to the next one if that fails. Torrents a service already has cached come straight from it at full speed; the rest go peer to peer. Keys are stored encrypted on your PC and only sent to their own service.
-- **Installer and one-click updates:** `Ferry-Setup.exe` installs for your user only (no admin rights) and Ferry then updates itself from Settings → Updates, after checking the download against the release's checksums.
+- **Installer and one-click updates:** `Ferry-Setup.exe` installs for your user only (no admin rights) and Ferry then updates itself from Settings → Updates, after checking the download against the release's checksums. The download engine (aria2-next) keeps itself up to date the same way, from its own releases.
 - Tray icon (the X asks once whether to keep Ferry in the tray or quit), folding category list, single instance, English and Spanish.
 
 <p align="center">

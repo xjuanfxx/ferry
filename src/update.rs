@@ -39,6 +39,10 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 /// The latest release if it is newer than this build (`Ok(None)`: up to date).
 pub fn check() -> Result<Option<Release>, String> {
     let r = crate::net::request("GET", &format!("https://api.github.com/repos/{REPO}/releases/latest"), None, None)?;
+    // No release published yet.
+    if r.status == 404 {
+        return Ok(None);
+    }
     if r.status != 200 {
         return Err(format!("HTTP {}", r.status));
     }
@@ -73,14 +77,7 @@ pub fn installed() -> bool {
 /// Ferry right after, so the installer can replace it.
 pub fn download_and_run(setup_url: &str, sums_url: &str, version: &str) -> Result<(), String> {
     let sums = crate::net::fetch(sums_url, 64 << 10)?;
-    let sums = String::from_utf8_lossy(&sums);
-    let want = sums
-        .lines()
-        .find_map(|l| {
-            let (h, name) = l.trim().split_once(char::is_whitespace)?;
-            (name.trim().trim_start_matches('*') == SETUP).then(|| h.to_lowercase())
-        })
-        .ok_or("no checksum for the installer")?;
+    let want = checksum_for(&String::from_utf8_lossy(&sums), SETUP).ok_or("no checksum for the installer")?;
     let data = crate::net::fetch(setup_url, 200 << 20)?;
     if sha256_hex(&data).as_deref() != Some(want.as_str()) {
         return Err("the download is damaged (checksum mismatch)".into());
@@ -91,8 +88,16 @@ pub fn download_and_run(setup_url: &str, sums_url: &str, version: &str) -> Resul
     Ok(())
 }
 
+/// The hash for `file` in a `sha256sum`-style list ("<hash>  <name>").
+pub fn checksum_for(sums: &str, file: &str) -> Option<String> {
+    sums.lines().find_map(|l| {
+        let (h, name) = l.trim().split_once(char::is_whitespace)?;
+        (name.trim().trim_start_matches('*') == file).then(|| h.to_lowercase())
+    })
+}
+
 #[cfg(windows)]
-fn sha256_hex(data: &[u8]) -> Option<String> {
+pub fn sha256_hex(data: &[u8]) -> Option<String> {
     use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
     let mut out = [0u8; 32];
     let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, out.as_mut_ptr(), 32) };
@@ -100,7 +105,7 @@ fn sha256_hex(data: &[u8]) -> Option<String> {
 }
 
 #[cfg(not(windows))]
-fn sha256_hex(_: &[u8]) -> Option<String> {
+pub fn sha256_hex(_: &[u8]) -> Option<String> {
     None
 }
 

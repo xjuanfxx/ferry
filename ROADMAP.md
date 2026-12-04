@@ -194,6 +194,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 ### Fase 5 — Pulido y distribución
 - [x] Instalador propio (`crates/setup`, Slint, sin Inno ni NSIS): instala para el usuario en `%LOCALAPPDATA%\Programs\Ferry` sin admin, con acceso en Inicio, entrada en Configuración → Aplicaciones y desinstalador; opciones de escritorio, iniciar con Windows y torrents. Diseño tipo tarjeta. La versión portable (zip) sigue disponible.
 - [x] Actualización en un clic: un Ferry instalado baja el `Ferry-Setup.exe` nuevo, lo comprueba con `SHA256SUMS.txt` y lo ejecuta con `--update` (cierra, instala y vuelve a abrir). Ajustes → Actualizaciones: «Comprobar ahora» y búsqueda automática opcional.
+- [x] El motor (aria2-next) se actualiza solo desde sus releases de GitHub: misma versión mayor, comprobado con su archivo de checksums, se cambia el exe y se reinicia cuando no hay descargas en curso (si el nuevo no arranca, vuelve al anterior). El instalador no reemplaza un motor más nuevo por el que lleva dentro.
 - [ ] Canal beta de actualizaciones.
 - [x] La X pregunta la primera vez si dejar Ferry en la bandeja o salir (se cambia en Ajustes). Lista de categorías plegable (plegada por defecto).
 - [x] Idiomas: inglés y español (`lang/es/LC_MESSAGES/ferry.po`).

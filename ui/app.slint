@@ -1055,6 +1055,10 @@ component SettingsDialog inherits Modal {
     in property <bool> upd-busy;
     in property <int> upd-state; // 0 not checked · 1 up to date · 2 new version · 3 failed
     in property <string> upd-text;
+    // The download engine (aria2-next): 0 unknown · 1 up to date · 2 new version · 3 failed · 4 updating · 5 updated
+    in property <string> eng-version;
+    in property <int> eng-state;
+    in property <string> eng-text;
     in-out property <int> tab: 0;
     callback save();
     callback cancel();
@@ -1067,6 +1071,7 @@ component SettingsDialog inherits Modal {
     callback ext-folder();
     callback check-updates();
     callback open-update();
+    callback engine-update();
     card-width: 640px;
     card-height: 490px;
     dismiss => { root.cancel(); }
@@ -1196,9 +1201,42 @@ component SettingsDialog inherits Modal {
                     }
                 }
             }
+            Rectangle {
+                height: 52px;
+                border-radius: 9px;
+                background: #121215;
+                border-width: 1px;
+                border-color: root.eng-state == 2 ? #e8b26a40 : Theme.line;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "\u{E896}"; font-family: Theme.icons; font-size: 18px; color: Theme.dim; width: 34px; horizontal-alignment: center; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        horizontal-stretch: 1;
+                        Text { text: "aria2-next " + root.eng-version + "  ·  " + @tr("download engine"); font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
+                        Text {
+                            text: root.eng-text;
+                            visible: root.eng-text != "";
+                            font-size: 11.5px;
+                            overflow: elide;
+                            color: root.eng-state == 1 || root.eng-state == 5 ? #7fcf9a : root.eng-state == 2 || root.eng-state == 4 ? Theme.accent : root.eng-state == 3 ? Theme.bad : Theme.dim;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        if root.eng-state == 2 : Btn { text: @tr("Update"); primary: true; clicked => { root.engine-update(); } }
+                    }
+                }
+            }
             Check { text: @tr("Check for new versions automatically"); checked <=> root.auto-update; }
             Text {
-                text: @tr("Installed with Ferry-Setup.exe, Ferry updates itself in one click. A copy run from the zip opens the download page instead.");
+                text: @tr("Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums.");
                 wrap: word-wrap;
                 font-size: 12.5px;
                 color: Theme.faint;
@@ -1729,6 +1767,10 @@ export component AppWindow inherits Window {
     in property <bool> upd-busy;
     in property <int> upd-state;
     in property <string> upd-text;
+    in property <string> eng-version;
+    in property <int> eng-state;
+    in property <string> eng-text;
+    callback engine-update();
     callback ext-install(int);
     callback ext-copy();
     callback ext-folder();
@@ -2230,6 +2272,10 @@ export component AppWindow inherits Window {
         upd-busy: root.upd-busy;
         upd-state: root.upd-state;
         upd-text: root.upd-text;
+        eng-version: root.eng-version;
+        eng-state: root.eng-state;
+        eng-text: root.eng-text;
+        engine-update => { root.engine-update(); }
         ext-install(i) => { root.ext-install(i); }
         ext-copy => { root.ext-copy(); }
         ext-folder => { root.ext-folder(); }

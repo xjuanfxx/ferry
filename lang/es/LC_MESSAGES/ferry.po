@@ -412,8 +412,11 @@ msgstr "Comprobar ahora"
 msgid "Check for new versions automatically"
 msgstr "Buscar versiones nuevas automáticamente"
 
-msgid "Installed with Ferry-Setup.exe, Ferry updates itself in one click. A copy run from the zip opens the download page instead."
-msgstr "Instalado con Ferry-Setup.exe, Ferry se actualiza en un clic. Una copia ejecutada desde el zip abre la página de descarga."
+msgid "Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
+msgstr "Instalado con Ferry-Setup.exe, Ferry se actualiza en un clic; una copia ejecutada desde el zip abre la página de descarga. Con la búsqueda automática activa, el motor de descargas también se actualiza solo, comprobado con los checksums de su versión."
+
+msgid "download engine"
+msgstr "motor de descargas"
 
 msgid "Close button (X)"
 msgstr "Botón de cerrar (X)"
