@@ -164,6 +164,14 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
 - [ ] Manejador del protocolo `magnet:` y asociación con archivos `.torrent`.
 
+### Servicios debrid (como JDownloader)
+- [x] Real-Debrid, AllDebrid, Premiumize y TorBox: en Ajustes → Debrid se pone la clave de API de cada uno (con «Obtener clave» y la comprobación de la cuenta: usuario y fecha de fin del premium). Las claves se guardan cifradas con DPAPI para el usuario de Windows y solo se mandan a su servicio, por HTTPS con WinHTTP.
+- [x] Al añadir un enlace de un servidor de archivos (rapidgator, 1fichier, mega…), el primer servicio activo que lo admite (según su lista de dominios, guardada 6 h) da el enlace directo y el nombre real; la descarga cae en la carpeta de su categoría. Mientras tanto aparece como «Obteniendo el enlace…». Los magnets que el servicio ya tiene en caché se convierten en un enlace por archivo.
+- [x] Si falla, queda en «Con error» con el motivo (p. ej. «Real-Debrid: hoster unavailable»); «Reintentar» pide un enlace nuevo al servicio, porque los enlaces directos caducan.
+- [x] Probado con un servidor falso que imita las cuatro API (`FERRY_DEBRID_TEST`). Falta probarlo con cuentas reales.
+- [ ] Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
+- [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
+
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [ ] Pestaña Torrent en el diálogo: abrir un `.torrent` o pegar un magnet.
 - [ ] Selección de archivos dentro del torrent.

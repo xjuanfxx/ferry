@@ -3,6 +3,8 @@
 mod aria2;
 mod history;
 mod browser;
+mod debrid;
+mod net;
 mod host;
 mod popup;
 #[cfg(windows)]
@@ -240,6 +242,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
     let progress = progress_of(i);
     let status = match st {
         0 => tr("Downloading", "Descargando"),
+        1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
         1 => tr("Queued", "En cola"),
         2 => tr("Paused", "Pausada"),
         3 => {
@@ -322,6 +325,7 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             d.mode = 1;
             d.status = match st {
                 0 => tr("Downloading", "Descargando"),
+                1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
                 1 => tr("Queued", "En cola"),
                 2 => tr("Paused", "Pausada"),
                 3 => tr("Failed", "Error"),
@@ -913,8 +917,9 @@ fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: 
             None => groups.push((dir, vec![u])),
         }
     }
+    let sort_base = sort.then(|| base.to_string());
     for (dir, urls) in groups {
-        let _ = tx.send(Cmd::Add { urls, name: name.clone(), conns, dir, overwrite, paused });
+        let _ = tx.send(Cmd::Add { urls, name: name.clone(), conns, dir, overwrite, paused, sort_base: sort_base.clone() });
     }
 }
 
@@ -1055,6 +1060,93 @@ fn native_setup<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool)
     let _ = (weak, popup);
 }
 
+// ---------- debrid ----------
+
+/// Accounts from settings.json, one per service in priority order. Keys are
+/// stored encrypted for this Windows user (DPAPI).
+fn debrid_from_settings(s: &serde_json::Value) -> Vec<debrid::Account> {
+    debrid::ALL
+        .iter()
+        .map(|&svc| {
+            let e = s
+                .get("debrid")
+                .and_then(|d| d.as_array())
+                .and_then(|a| a.iter().find(|x| x.get("svc").and_then(|v| v.as_str()) == Some(svc.id())));
+            let key = e.and_then(|x| x.get("key")).and_then(|v| v.as_str()).map(net::unprotect).unwrap_or_default();
+            let on = e.and_then(|x| x.get("on")).and_then(|v| v.as_bool()).unwrap_or(true);
+            debrid::Account { svc, key, on }
+        })
+        .collect()
+}
+
+fn debrid_to_settings(v: &[debrid::Account]) -> serde_json::Value {
+    serde_json::json!(v
+        .iter()
+        .map(|a| serde_json::json!({ "svc": a.svc.id(), "key": net::protect(a.key.trim()), "on": a.on }))
+        .collect::<Vec<_>>())
+}
+
+fn debrid_row(a: &debrid::Account) -> DebridRow {
+    DebridRow { name: a.svc.name().into(), key: a.key.clone().into(), on: a.on, status: SharedString::new(), state: 0 }
+}
+
+/// Asks the service about the account in the background and shows the answer
+/// on its row, unless the key was changed again meanwhile.
+fn debrid_check(rows: &Rc<VecModel<DebridRow>>, i: usize, svc: debrid::Svc, key: String) {
+    let Some(mut r) = rows.row_data(i) else { return };
+    if key.trim().is_empty() {
+        r.status = SharedString::new();
+        r.state = 0;
+        rows.set_row_data(i, r);
+        return;
+    }
+    r.status = tr("Checking…", "Comprobando…").into();
+    r.state = 1;
+    rows.set_row_data(i, r);
+    let weak = Rc::downgrade(rows);
+    let (txr, rxr) = std::sync::mpsc::channel::<Result<String, String>>();
+    let k = key.clone();
+    std::thread::spawn(move || {
+        let _ = txr.send(debrid::check(svc, &k));
+        let _ = slint::invoke_from_event_loop(|| DEBRID_POLL.with(|f| if let Some(f) = f.borrow().as_ref() { f() }));
+    });
+    DEBRID_WAIT.with(|w| {
+        w.borrow_mut().push((i, key, rxr, weak));
+    });
+}
+
+thread_local! {
+    /// Account checks still running: (row, key, answer, rows).
+    static DEBRID_WAIT: RefCell<Vec<(usize, String, std::sync::mpsc::Receiver<Result<String, String>>, std::rc::Weak<VecModel<DebridRow>>)>> = const { RefCell::new(Vec::new()) };
+    static DEBRID_POLL: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+fn debrid_collect() {
+    DEBRID_WAIT.with(|w| {
+        w.borrow_mut().retain(|(i, key, rx, weak)| {
+            let Ok(res) = rx.try_recv() else { return true };
+            if let Some(rows) = weak.upgrade() {
+                if let Some(mut r) = rows.row_data(*i) {
+                    if r.key.as_str() == key.as_str() {
+                        match res {
+                            Ok(t) => {
+                                r.status = t.into();
+                                r.state = 2;
+                            }
+                            Err(e) => {
+                                r.status = e.into();
+                                r.state = 3;
+                            }
+                        }
+                        rows.set_row_data(*i, r);
+                    }
+                }
+            }
+            false
+        });
+    });
+}
+
 fn on_browser_show() {
     APP_CTX.with(|a| {
         if let Some(ui) = a.borrow().as_ref().and_then(|a| a.0.upgrade()) {
@@ -1090,6 +1182,7 @@ fn main() {
     }
 
     let settings = load_settings(&data_dir);
+    debrid::set_accounts(debrid_from_settings(&settings));
     let lang = settings.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     apply_language(lang);
     let scale = system_scale();
@@ -1141,8 +1234,9 @@ fn main() {
     let worker = match aria2::find_binary() {
         Some(bin) => {
             let weak = ui.as_weak();
+            let me = tx.clone();
             Some(std::thread::spawn(move || {
-                aria2::run_worker(bin, data_dir, download_dir, rx, move |snap: Snapshot| {
+                aria2::run_worker(bin, data_dir, download_dir, rx, me, move |snap: Snapshot| {
                     let weak = weak.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         let Some(ui) = weak.upgrade() else { return };
@@ -1604,12 +1698,80 @@ fn main() {
     ui.on_browse_folder(pick_folder);
 
     // ----- settings -----
+    // Debrid accounts being edited in Settings (saved with "Save").
+    let debrid_draft: Rc<RefCell<Vec<debrid::Account>>> = Rc::new(RefCell::new(vec![]));
+    let debrid_rows: Rc<VecModel<DebridRow>> = Rc::new(VecModel::default());
+    ui.set_debrid_rows(ModelRc::from(debrid_rows.clone()));
+    DEBRID_POLL.with(|f| *f.borrow_mut() = Some(Box::new(debrid_collect)));
+    let debrid_gen: Rc<RefCell<Vec<u64>>> = Rc::new(RefCell::new(vec![0; debrid::ALL.len()]));
+    {
+        let draft = debrid_draft.clone();
+        let rows = debrid_rows.clone();
+        let gen = debrid_gen.clone();
+        ui.on_debrid_key(move |i, k| {
+            let i = i as usize;
+            let svc = {
+                let mut d = draft.borrow_mut();
+                let Some(a) = d.get_mut(i) else { return };
+                a.key = k.trim().to_string();
+                a.svc
+            };
+            if let Some(mut r) = rows.row_data(i) {
+                r.key = k.clone();
+                r.status = SharedString::new();
+                r.state = 0;
+                rows.set_row_data(i, r);
+            }
+            // Check the key once the user stops typing.
+            let g = {
+                let mut gv = gen.borrow_mut();
+                gv[i] += 1;
+                gv[i]
+            };
+            let (rows, gen) = (rows.clone(), gen.clone());
+            let key = k.trim().to_string();
+            slint::Timer::single_shot(std::time::Duration::from_millis(900), move || {
+                if gen.borrow()[i] == g {
+                    debrid_check(&rows, i, svc, key);
+                }
+            });
+        });
+    }
+    {
+        let draft = debrid_draft.clone();
+        let rows = debrid_rows.clone();
+        ui.on_debrid_on(move |i, v| {
+            let i = i as usize;
+            if let Some(a) = draft.borrow_mut().get_mut(i) {
+                a.on = v;
+            }
+            if let Some(mut r) = rows.row_data(i) {
+                r.on = v;
+                rows.set_row_data(i, r);
+            }
+        });
+    }
+    ui.on_debrid_page(|i| {
+        if let Some(svc) = debrid::ALL.get(i as usize) {
+            open_in_explorer(format!("\"{}\"", svc.key_page()));
+        }
+    });
     {
         let w = ui.as_weak();
         let settings = settings.clone();
+        let draft = debrid_draft.clone();
+        let rows = debrid_rows.clone();
         ui.on_open_settings(move || {
             let ui = w.unwrap();
             let s = settings.borrow();
+            let accts = debrid_from_settings(&s);
+            rows.set_vec(accts.iter().map(debrid_row).collect::<Vec<_>>());
+            for (i, a) in accts.iter().enumerate() {
+                if !a.key.is_empty() {
+                    debrid_check(&rows, i, a.svc, a.key.clone());
+                }
+            }
+            *draft.borrow_mut() = accts;
             ui.set_set_lang(s.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
             ui.set_set_folder(ui.get_default_dir());
             ui.set_set_conns(ui.get_default_conns());
@@ -1625,6 +1787,7 @@ fn main() {
         let cfg_dir = cfg_dir.clone();
         let tray_close = tray_close.clone();
         let sort_folders = sort_folders.clone();
+        let draft = debrid_draft.clone();
         ui.on_save_settings(move || {
             let ui = w.unwrap();
             let lang = ui.get_set_lang();
@@ -1640,6 +1803,11 @@ fn main() {
                 s["parallel"] = serde_json::json!(parallel);
                 s["sort"] = serde_json::json!(sort);
                 s["tray"] = serde_json::json!(tray);
+                let accts = draft.borrow().clone();
+                if accts.len() == debrid::ALL.len() {
+                    s["debrid"] = debrid_to_settings(&accts);
+                    debrid::set_accounts(accts);
+                }
                 if !folder.is_empty() {
                     s["last_dir"] = serde_json::json!(folder);
                 }

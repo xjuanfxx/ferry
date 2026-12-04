@@ -14,9 +14,17 @@ const W: f32 = 384.0;
 const H: f32 = 196.0;
 
 struct Open {
+    /// Stays the same while `gid` may change (a debrid link becomes a real download).
+    id: u64,
     gid: String,
+    url: String,
     win: DownloadPopup,
     slot: usize,
+}
+
+/// Current download of a popup.
+fn gid_of(id: u64) -> String {
+    OPEN.with(|o| o.borrow().iter().find(|p| p.id == id).map(|p| p.gid.clone())).unwrap_or_default()
 }
 
 thread_local! {
@@ -211,6 +219,15 @@ pub fn update(items: &[Item]) {
 
     OPEN.with(|o| {
         let mut o = o.borrow_mut();
+        // A debrid link turned into the real download (same link, new gid).
+        let taken: Vec<String> = o.iter().map(|p| p.gid.clone()).collect();
+        for p in o.iter_mut() {
+            if !items.iter().any(|i| i.gid == p.gid) {
+                if let Some(i) = items.iter().find(|i| i.url == p.url && !taken.contains(&i.gid)) {
+                    p.gid = i.gid.clone();
+                }
+            }
+        }
         // Removed from the list: close the popup.
         o.retain(|p| {
             let keep = items.iter().any(|i| i.gid == p.gid);
@@ -249,56 +266,45 @@ fn close(gid: &str) {
 
 fn open_popup(i: &Item) {
     let Ok(win) = DownloadPopup::new() else { return };
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let gid = i.gid.clone();
     win.set_task(to_row(i, false));
     win.set_detail(detail(i).into());
 
-    {
-        let g = gid.clone();
-        win.on_toggle(move || {
-            let paused = OPEN.with(|o| o.borrow().iter().find(|p| p.gid == g).map(|p| p.win.get_task().state == 2)).unwrap_or(false);
-            crate::send_cmd(if paused { Cmd::Resume(vec![g.clone()]) } else { Cmd::Pause(vec![g.clone()]) });
-        });
-    }
-    {
-        let g = gid.clone();
-        win.on_cancel(move || {
-            crate::send_cmd(Cmd::Cancel(vec![g.clone()]));
-            close(&g);
-        });
-    }
-    {
-        let g = gid.clone();
-        win.on_retry(move || {
-            // Retrying makes a new download: follow that one instead.
-            let url = crate::item_url(&g);
-            crate::send_cmd(Cmd::Retry(vec![g.clone()]));
-            close(&g);
-            if let Some(u) = url {
-                expect(&[u]);
-            }
-        });
-    }
-    {
-        let g = gid.clone();
-        win.on_open(move || {
-            crate::open_item(&g);
-            close(&g);
-        });
-    }
-    {
-        let g = gid.clone();
-        win.on_open_folder(move || {
-            crate::open_folder(&g);
-            close(&g);
-        });
-    }
-    {
-        let g = gid.clone();
-        win.on_close(move || close(&g));
-    }
+    win.on_toggle(move || {
+        let g = gid_of(id);
+        let paused = OPEN.with(|o| o.borrow().iter().find(|p| p.id == id).map(|p| p.win.get_task().state == 2)).unwrap_or(false);
+        crate::send_cmd(if paused { Cmd::Resume(vec![g]) } else { Cmd::Pause(vec![g]) });
+    });
+    win.on_cancel(move || {
+        let g = gid_of(id);
+        crate::send_cmd(Cmd::Cancel(vec![g.clone()]));
+        close(&g);
+    });
+    win.on_retry(move || {
+        // Retrying makes a new download: follow that one instead.
+        let g = gid_of(id);
+        let url = crate::item_url(&g);
+        crate::send_cmd(Cmd::Retry(vec![g.clone()]));
+        close(&g);
+        if let Some(u) = url {
+            expect(&[u]);
+        }
+    });
+    win.on_open(move || {
+        let g = gid_of(id);
+        crate::open_item(&g);
+        close(&g);
+    });
+    win.on_open_folder(move || {
+        let g = gid_of(id);
+        crate::open_folder(&g);
+        close(&g);
+    });
+    win.on_close(move || close(&gid_of(id)));
 
-    // First free slot from the bottom of the screen.
+    // First free slot.
     let slot = OPEN.with(|o| {
         let used: Vec<usize> = o.borrow().iter().map(|p| p.slot).collect();
         (0..).find(|s| !used.contains(s)).unwrap_or(0)
@@ -306,7 +312,7 @@ fn open_popup(i: &Item) {
     place(&win, slot);
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
-    OPEN.with(|o| o.borrow_mut().push(Open { gid, win, slot }));
+    OPEN.with(|o| o.borrow_mut().push(Open { id, gid, url: i.url.clone(), win, slot }));
 }
 
 /// Middle of the work area, like the "Add download" window; several at

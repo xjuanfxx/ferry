@@ -354,3 +354,18 @@ msgstr "Reemplazar"
 
 msgid "Show"
 msgstr "Mostrar"
+
+msgid "General"
+msgstr "General"
+
+msgid "Links to file hosters, and magnets the service already has, download through your premium account. The first service that supports a link is used. Keys are stored encrypted on this PC."
+msgstr "Los enlaces de servidores de archivos, y los magnets que el servicio ya tiene, se bajan con tu cuenta premium. Se usa el primer servicio que admita el enlace. Las claves se guardan cifradas en este PC."
+
+msgid "Not set up"
+msgstr "Sin configurar"
+
+msgid "API key"
+msgstr "Clave de API"
+
+msgid "Get key"
+msgstr "Obtener clave"

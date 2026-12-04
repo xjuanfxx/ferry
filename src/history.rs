@@ -21,6 +21,8 @@ pub struct Rec {
     /// "waiting"/"active"/"paused" while aria2 has it, then "complete" or "error".
     pub status: String,
     pub error: String,
+    /// Hoster link or magnet the direct `url` came from (debrid), else empty.
+    pub origin: String,
 }
 
 impl Rec {
@@ -62,6 +64,7 @@ fn rec_from(v: &Value) -> Option<Rec> {
         total: n("total"),
         status: s("status"),
         error: s("error"),
+        origin: s("origin"),
     })
 }
 
@@ -69,7 +72,7 @@ fn rec_to(r: &Rec) -> Value {
     json!({
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
-        "total": r.total, "status": r.status, "error": r.error,
+        "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
     })
 }
 

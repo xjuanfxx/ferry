@@ -22,6 +22,16 @@ export struct TaskData {
     selected: bool,
 }
 
+// One debrid service in Settings.
+export struct DebridRow {
+    name: string,
+    key: string,
+    on: bool,
+    status: string,
+    // 0 = nothing to show, 1 = checking, 2 = account OK, 3 = error
+    state: int,
+}
+
 export struct KindCount {
     kind: int,
     count: int,
@@ -260,6 +270,7 @@ component Field inherits Rectangle {
     in property <string> kbd;
     in property <length> font-size: 14px;
     in property <length> radius: 6px;
+    in property <InputType> input-type: InputType.text;
     out property <bool> has-focus: input.has-focus;
     property <length> pad: root.icon != "" ? 36px : 11px;
     property <length> rpad: root.kbd != "" ? 64px : 11px;
@@ -294,6 +305,7 @@ component Field inherits Rectangle {
         width: max(parent.width - root.pad - root.rpad, self.preferred-width);
         height: self.preferred-height;
         single-line: true;
+        input-type: root.input-type;
         color: Theme.text;
         font-size: root.font-size;
         selection-background-color: #e8b26a55;
@@ -386,8 +398,9 @@ component Stepper inherits Rectangle {
 component Check inherits Rectangle {
     in property <string> text;
     in-out property <bool> checked;
+    callback toggled(bool);
     height: 26px;
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; } }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }
     HorizontalLayout {
         spacing: 9px;
         alignment: start;
@@ -947,17 +960,72 @@ component SettingsDialog inherits Modal {
     in-out property <int> parallel;
     in-out property <bool> sort;
     in-out property <bool> tray;
+    in property <[DebridRow]> debrid;
+    in-out property <int> tab: 0;
     callback save();
     callback cancel();
     callback browse(string) -> string;
-    card-width: 590px;
-    card-height: 420px;
+    callback debrid-key(int, string);
+    callback debrid-on(int, bool);
+    callback debrid-page(int);
+    card-width: 620px;
+    card-height: 470px;
     dismiss => { root.cancel(); }
     VerticalLayout {
         padding: 20px;
         spacing: 16px;
-        DialogTitle { icon: "\u{E713}"; text: @tr("Settings"); }
-        GridLayout {
+        HorizontalLayout {
+            DialogTitle { icon: "\u{E713}"; text: @tr("Settings"); }
+            Rectangle { horizontal-stretch: 1; }
+            Segment { options: [@tr("General"), "Debrid"]; current <=> root.tab; }
+        }
+        if root.tab == 1 : VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: @tr("Links to file hosters, and magnets the service already has, download through your premium account. The first service that supports a link is used. Keys are stored encrypted on this PC.");
+                wrap: word-wrap;
+                font-size: 12.5px;
+                color: Theme.dim;
+            }
+            for row[i] in root.debrid : Rectangle {
+                height: 58px;
+                border-radius: 9px;
+                background: #121215;
+                border-width: 1px;
+                border-color: row.on && row.state == 2 ? #e8b26a33 : Theme.line;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        width: 168px;
+                        alignment: center;
+                        spacing: 3px;
+                        Text { text: row.name; font-size: 14px; font-weight: 600; color: Theme.text; }
+                        Text {
+                            text: row.status != "" ? row.status : @tr("Not set up");
+                            font-size: 11.5px;
+                            overflow: elide;
+                            color: row.state == 2 ? #7fcf9a : row.state == 3 ? #e5737b : Theme.faint;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Field {
+                            height: 32px;
+                            font-size: 12.5px;
+                            input-type: InputType.password;
+                            placeholder: @tr("API key");
+                            text: row.key;
+                            edited => { root.debrid-key(i, self.text); }
+                        }
+                    }
+                    VerticalLayout { alignment: center; TextBtn { text: @tr("Get key"); icon: "\u{E8A7}"; clicked => { root.debrid-page(i); } } }
+                    VerticalLayout { alignment: center; Check { width: 22px; checked: row.on; toggled(v) => { root.debrid-on(i, v); } } }
+                }
+            }
+        }
+        if root.tab == 0 : GridLayout {
             spacing-horizontal: 12px;
             spacing-vertical: 12px;
             Row {
@@ -1454,6 +1522,10 @@ export component AppWindow inherits Window {
     in-out property <int> set-parallel: 5;
     in-out property <bool> set-sort: true;
     in-out property <bool> set-tray: true;
+    in property <[DebridRow]> debrid-rows;
+    callback debrid-key(int, string);
+    callback debrid-on(int, bool);
+    callback debrid-page(int);
 
     forward-focus: keys;
 
@@ -1901,6 +1973,10 @@ export component AppWindow inherits Window {
         parallel <=> root.set-parallel;
         sort <=> root.set-sort;
         tray <=> root.set-tray;
+        debrid: root.debrid-rows;
+        debrid-key(i, k) => { root.debrid-key(i, k); }
+        debrid-on(i, v) => { root.debrid-on(i, v); }
+        debrid-page(i) => { root.debrid-page(i); }
         cancel => { root.show-settings = false; keys.focus(); }
         save => { root.show-settings = false; root.save-settings(); keys.focus(); }
         browse(cur) => { return root.browse-folder(cur); }

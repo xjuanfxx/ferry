@@ -8,7 +8,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default)]
@@ -43,7 +43,11 @@ pub struct Snapshot {
 
 pub enum Cmd {
     /// `paused`: put it on the list without starting it.
-    Add { urls: Vec<String>, name: Option<String>, conns: u32, dir: String, overwrite: bool, paused: bool },
+    /// `sort_base`: the download folder when category subfolders are on, so a
+    /// name that only the debrid service knows still lands in the right one.
+    Add { urls: Vec<String>, name: Option<String>, conns: u32, dir: String, overwrite: bool, paused: bool, sort_base: Option<String> },
+    /// A debrid service answered for the placeholder `ph` (see debrid.rs).
+    Resolved { ph: String, job: Job, outcome: crate::debrid::Outcome },
     /// How many downloads run at the same time.
     SetParallel(u32),
     Pause(Vec<String>),
@@ -55,6 +59,17 @@ pub enum Cmd {
     /// Stop unfinished downloads, remove them and delete their partial files.
     Cancel(Vec<String>),
     Quit,
+}
+
+/// What to do with a link once the debrid service has answered.
+pub struct Job {
+    pub url: String,
+    pub dir: String,
+    pub out: String,
+    pub conns: u32,
+    pub overwrite: bool,
+    pub paused: bool,
+    pub sort_base: Option<String>,
 }
 
 pub struct Aria2 {
@@ -336,7 +351,7 @@ impl Aria2 {
     }
 }
 
-fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool) {
+fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool, origin: &str) {
     let conns = conns.clamp(1, 16);
     let mut opts = json!({
         "dir": dir,
@@ -374,19 +389,100 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
             conns,
             added: now(),
             status: "waiting".into(),
+            origin: origin.to_string(),
             ..Default::default()
         });
     }
 }
 
-fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, cmd: Cmd) {
+/// Is this a link a debrid service might handle?
+fn debrid_candidate(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    crate::debrid::active() && (l.starts_with("http://") || l.starts_with("https://") || l.starts_with("magnet:"))
+}
+
+/// Shows the link as "Getting link…" and asks the services in the background.
+fn start_resolve(hist: &mut History, me: &Sender<Cmd>, job: Job) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let ph = format!("dbr{:013x}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    hist.insert(Rec {
+        gid: ph.clone(),
+        url: job.url.clone(),
+        origin: job.url.clone(),
+        dir: job.dir.clone(),
+        out: job.out.clone(),
+        conns: job.conns,
+        added: now(),
+        name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out.clone() },
+        status: "resolving".into(),
+        ..Default::default()
+    });
+    let me = me.clone();
+    std::thread::spawn(move || {
+        let outcome = crate::debrid::resolve(&job.url);
+        let _ = me.send(Cmd::Resolved { ph, job, outcome });
+    });
+}
+
+fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &Sender<Cmd>, cmd: Cmd) {
     let st = |g: &String| status.get(g).map(|s| s.as_str()).unwrap_or("");
     match cmd {
-        Cmd::Add { urls, name, conns, dir, overwrite, paused } => {
+        Cmd::Add { urls, name, conns, dir, overwrite, paused, sort_base } => {
             let single = urls.len() == 1;
             for u in urls {
                 let out = if single { name.clone().unwrap_or_default() } else { String::new() };
-                add_one(a, hist, &u, &dir, &out, conns, overwrite, paused);
+                if debrid_candidate(&u) {
+                    let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone() };
+                    start_resolve(hist, me, job);
+                } else {
+                    add_one(a, hist, &u, &dir, &out, conns, overwrite, paused, "");
+                }
+            }
+        }
+        Cmd::Resolved { ph, job, outcome } => {
+            // Removed from the list while we waited: forget it.
+            if hist.get(&ph).is_none() {
+                return;
+            }
+            hist.remove(&ph);
+            use crate::debrid::Outcome;
+            match outcome {
+                Outcome::NotHandled => add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, ""),
+                Outcome::Links(links) => {
+                    // The name typed in the Add window wins over the service's,
+                    // unless it was only guessed from the hoster link.
+                    let typed = !job.out.is_empty() && job.out != crate::guess_name(&job.url);
+                    let single = links.len() == 1;
+                    for l in links {
+                        let out = if single && typed { job.out.clone() } else { l.name.clone() };
+                        let dir = match &job.sort_base {
+                            Some(base) if !out.is_empty() => crate::target_dir(base, &out, true),
+                            _ => job.dir.clone(),
+                        };
+                        add_one(a, hist, &l.url, &dir, &out, job.conns, job.overwrite, job.paused, &job.url);
+                        // Size from the service, so the list shows it before aria2 knows.
+                        if let Some(r) = hist.recs.last_mut().filter(|r| r.url == l.url && r.total == 0) {
+                            r.total = l.size;
+                        }
+                    }
+                }
+                Outcome::Failed(e) => {
+                    let t = now();
+                    hist.insert(Rec {
+                        gid: ph,
+                        url: job.url.clone(),
+                        origin: job.url.clone(),
+                        dir: job.dir,
+                        out: job.out.clone(),
+                        conns: job.conns,
+                        added: t,
+                        finished: t,
+                        name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out },
+                        status: "error".into(),
+                        error: e,
+                        ..Default::default()
+                    });
+                }
             }
         }
         Cmd::Pause(gids) => {
@@ -476,8 +572,14 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, cmd: 
                 if r.status != "error" || r.url.is_empty() {
                     continue;
                 }
-                add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false);
                 hist.remove(&g);
+                // Debrid links expire: ask the service again for a fresh one.
+                if !r.origin.is_empty() && debrid_candidate(&r.origin) {
+                    let job = Job { url: r.origin.clone(), dir: r.dir.clone(), out: r.out.clone(), conns: r.conns, overwrite: false, paused: false, sort_base: None };
+                    start_resolve(hist, me, job);
+                } else {
+                    add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin);
+                }
             }
         }
         Cmd::SetParallel(n) => {
@@ -541,6 +643,9 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         if rec.url.is_empty() {
             rec.url = it.url.clone();
         }
+        if !rec.origin.is_empty() {
+            it.url = rec.origin.clone();
+        }
         rec.status = it.status.clone();
         if it.status == "complete" || it.status == "error" {
             rec.error = it.error.clone();
@@ -561,7 +666,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let present: HashSet<&str> = live.iter().map(|i| i.gid.as_str()).collect();
     let mut lost = false;
     for r in hist.recs.iter_mut() {
-        if !r.is_final() && !present.contains(r.gid.as_str()) {
+        if !r.is_final() && r.status != "resolving" && !present.contains(r.gid.as_str()) {
             r.status = "error".into();
             r.error = "interrupted".into();
             r.finished = t;
@@ -575,6 +680,18 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let mut done: Vec<&Rec> = hist.recs.iter().filter(|r| r.is_final()).collect();
     done.sort_by(|x, y| y.finished.cmp(&x.finished));
     let mut items = live;
+    // Links a debrid service is still working on.
+    items.extend(hist.recs.iter().filter(|r| r.status == "resolving").map(|r| Item {
+        gid: r.gid.clone(),
+        name: r.name.clone(),
+        status: "waiting".into(),
+        dir: r.dir.clone(),
+        error: "resolving".into(),
+        url: r.origin.clone(),
+        added: r.added,
+        conns: r.conns,
+        ..Default::default()
+    }));
     items.extend(done.into_iter().map(|r| Item {
         gid: r.gid.clone(),
         name: if r.name.is_empty() { name_from_url(&r.url) } else { r.name.clone() },
@@ -585,7 +702,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         path: r.path.clone(),
         dir: r.dir.clone(),
         error: r.error.clone(),
-        url: r.url.clone(),
+        url: if r.origin.is_empty() { r.url.clone() } else { r.origin.clone() },
         added: r.added,
         finished: r.finished,
         conns: r.conns,
@@ -600,6 +717,7 @@ pub fn run_worker(
     data_dir: PathBuf,
     download_dir: String,
     rx: Receiver<Cmd>,
+    me: Sender<Cmd>,
     push: impl Fn(Snapshot) + Send + 'static,
 ) {
     let mut a = match Aria2::start(&bin, &data_dir, &download_dir) {
@@ -624,12 +742,12 @@ pub fn run_worker(
         match rx.recv_timeout(wait) {
             Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(c) => {
-                handle(&a, &mut hist, &status, c);
+                handle(&a, &mut hist, &status, &me, c);
                 while let Ok(c) = rx.try_recv() {
                     if matches!(c, Cmd::Quit) {
                         break 'outer;
                     }
-                    handle(&a, &mut hist, &status, c);
+                    handle(&a, &mut hist, &status, &me, c);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}

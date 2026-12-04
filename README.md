@@ -28,6 +28,7 @@ Ferry is written in Rust with a [Slint](https://slint.dev) interface drawn by th
 - **Categories:** video, audio, archives, documents, programs, images and disk images, each in its own subfolder if you want; status tabs for active, queued, done and failed.
 - **Details panel:** a 60-second speed graph, free disk space, recent downloads and everything about the selected download.
 - **Duplicate check:** download again with another name, replace, show the existing one or skip.
+- **Debrid services**, like JDownloader's multihosters: add your Real-Debrid, AllDebrid, Premiumize or TorBox API key in Settings → Debrid, and links to file hosters (and magnets the service already has) download at full speed through your premium account. Keys are stored encrypted on your PC and only sent to their own service.
 - Tray icon, single instance, update notice, English and Spanish.
 
 <p align="center">
