@@ -1157,6 +1157,24 @@ fn item_url(gid: &str) -> Option<String> {
 /// Native rounded corners and shadow for a frameless window (Windows 11), the
 /// taskbar icon and the native hit test. The native window only exists once
 /// the event loop has made it, so this retries every 50 ms until it is there.
+/// Minimizes a popup. Popups have no taskbar button, so give it one first:
+/// otherwise there'd be nothing to click to bring it back.
+pub fn minimize_popup<T: ComponentHandle>(c: &T) {
+    #[cfg(windows)]
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        c.window().with_winit_window(|win| {
+            use slint::winit_030::winit::platform::windows::{IconExtWindows, WindowExtWindows};
+            use slint::winit_030::winit::window::Icon;
+            if let Ok(icon) = Icon::from_resource(1, None) {
+                win.set_taskbar_icon(Some(icon));
+            }
+            win.set_skip_taskbar(false);
+        });
+    }
+    c.window().set_minimized(true);
+}
+
 fn native_setup<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool) {
     #[cfg(windows)]
     {

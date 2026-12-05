@@ -120,7 +120,7 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
         let weak = win.as_weak();
         win.on_minimize(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().set_minimized(true);
+                crate::minimize_popup(&w);
             }
         });
     }
@@ -315,7 +315,7 @@ fn open_popup(i: &Item) {
         let weak = win.as_weak();
         win.on_minimize(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().set_minimized(true);
+                crate::minimize_popup(&w);
             }
         });
     }
