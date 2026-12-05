@@ -15,6 +15,44 @@ pub struct Release {
     pub url: String,
     /// Download links of Ferry-Setup.exe and SHA256SUMS.txt, when the release has them.
     pub setup: Option<(String, String)>,
+    /// What's new: the first points of the release notes.
+    pub notes: Vec<String>,
+}
+
+/// The bullet points of release notes (Markdown), as plain text: bold, code
+/// and links stripped. At most `max`.
+pub fn highlights(body: &str, max: usize) -> Vec<String> {
+    body.lines()
+        .filter_map(|l| l.trim().strip_prefix("- ").or_else(|| l.trim().strip_prefix("* ")))
+        .map(|l| {
+            // [text](url) -> text
+            let mut out = String::new();
+            let mut rest = l;
+            while let Some(i) = rest.find('[') {
+                out.push_str(&rest[..i]);
+                let after = &rest[i + 1..];
+                match (after.find("]("), after.find(')')) {
+                    (Some(j), Some(k)) if k > j => {
+                        out.push_str(&after[..j]);
+                        rest = &after[k + 1..];
+                    }
+                    _ => {
+                        out.push('[');
+                        rest = after;
+                    }
+                }
+            }
+            out.push_str(rest);
+            let out = out.replace("**", "").replace('`', "").replace('*', "");
+            // Keep the first sentence: the lead of each point.
+            match out.find(". ") {
+                Some(i) if i > 20 => out[..=i].to_string(),
+                _ => out,
+            }
+        })
+        .filter(|l| !l.is_empty())
+        .take(max)
+        .collect()
 }
 
 /// "v1.2.3" or "1.2" -> [1, 2, 3]
@@ -62,7 +100,8 @@ pub fn check() -> Result<Option<Release>, String> {
             .map(str::to_string)
     };
     let setup = asset(SETUP).zip(asset("SHA256SUMS.txt"));
-    Ok(Some(Release { version: tag, url, setup }))
+    let notes = highlights(v.get("body").and_then(|b| b.as_str()).unwrap_or(""), 4);
+    Ok(Some(Release { version: tag, url, setup, notes }))
 }
 
 /// Is this ferry.exe the one Ferry-Setup.exe installed?
@@ -112,6 +151,17 @@ pub fn sha256_hex(_: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes() {
+        let body = "<p>img</p>
+### New
+- **Sounds.** A short tap when it starts.
+- Minimize on the [*Add download*](x) window
+
+| a | b |";
+        assert_eq!(highlights(body, 4), vec!["Sounds. A short tap when it starts.", "Minimize on the Add download window"]);
+    }
 
     #[test]
     fn versions() {

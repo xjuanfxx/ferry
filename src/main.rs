@@ -848,10 +848,38 @@ thread_local! {
 /// "Check for new versions automatically".
 static AUTO_UPDATE: AtomicBool = AtomicBool::new(true);
 
-/// A newer release was found (by the background check or "Check now").
-fn found_update(ui: &AppWindow, r: update::Release) {
+thread_local! {
+    /// Show the update dialog the next time the window opens (it was in the tray).
+    static UPDATE_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The last notification was about the update, not a download.
+    static NOTICE_UPDATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A newer release was found (by the background check or "Check now"). With
+/// `announce`, say so: the update dialog if the window is open, else a
+/// notification from the tray that opens it.
+fn found_update(ui: &AppWindow, r: update::Release, announce: bool) {
     ui.set_update_state(if r.setup.is_some() && update::installed() { 1 } else { 0 });
     ui.set_update_version(r.version.clone().into());
+    let notes: Vec<SharedString> = r.notes.iter().map(|n| n.as_str().into()).collect();
+    ui.set_update_notes(Rc::new(slint::VecModel::from(notes)).into());
+    if announce {
+        if ui.window().is_visible() {
+            ui.set_show_update(true);
+        } else {
+            UPDATE_PENDING.with(|p| p.set(true));
+            #[cfg(windows)]
+            TRAY.with(|t| {
+                if let Some(t) = t.borrow_mut().as_mut() {
+                    t.notify(
+                        &tr(&format!("Ferry {} is available", r.version), &format!("Ferry {} está disponible", r.version)),
+                        &tr("Click to see what's new and update.", "Haz clic para ver lo nuevo y actualizar."),
+                    );
+                    NOTICE_UPDATE.with(|n| n.set(true));
+                }
+            });
+        }
+    }
     ui.set_upd_state(2);
     ui.set_upd_text(format!("{} {}", r.version, tr("is available", "está disponible")).into());
     UPDATE.with(|u| *u.borrow_mut() = Some(r));
@@ -1071,6 +1099,10 @@ fn show_window(ui: &AppWindow) {
         win.set_minimized(false);
         win.focus_window();
     });
+    // A new version was found while Ferry was in the tray.
+    if UPDATE_PENDING.with(|p| p.replace(false)) {
+        ui.set_show_update(true);
+    }
 }
 
 thread_local! {
@@ -1106,6 +1138,7 @@ pub(crate) fn show_notice(list: Vec<notify::Notice>) {
         (title, list.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", "))
     };
     LAST_NOTICE.with(|l| *l.borrow_mut() = if list.len() == 1 { Some(list[0].clone()) } else { None });
+    NOTICE_UPDATE.with(|n| n.set(false));
     #[cfg(windows)]
     TRAY.with(|t| {
         if let Some(t) = t.borrow_mut().as_mut() {
@@ -1119,6 +1152,10 @@ pub(crate) fn show_notice(list: Vec<notify::Notice>) {
 /// The notification was clicked: show the file, or the failed download in Ferry.
 #[cfg(windows)]
 fn notice_clicked(ui: &AppWindow) {
+    if NOTICE_UPDATE.with(|n| n.get()) {
+        show_window(ui);
+        return;
+    }
     match LAST_NOTICE.with(|l| l.borrow().clone()) {
         Some(n) if n.ok && Path::new(&n.path).exists() => open_in_explorer(format!("/select,\"{}\"", n.path)),
         Some(n) => show_in_list(&n.gid),
@@ -1767,7 +1804,7 @@ fn main() {
                     let Some(ui) = w.upgrade() else { return };
                     ui.set_upd_busy(false);
                     match r {
-                        Ok(Some(rel)) => found_update(&ui, rel),
+                        Ok(Some(rel)) => found_update(&ui, rel, false),
                         Ok(None) => {
                             ui.set_upd_state(1);
                             ui.set_upd_text(tr("You have the latest version", "Tienes la última versión").into());
@@ -1798,6 +1835,13 @@ fn main() {
                 if ui.get_show_settings() && ui.get_settings_tab() == 1 {
                     refresh_extension_status(&ui);
                 }
+            }
+        });
+    }
+    {
+        ui.on_update_page(|| {
+            if let Some(page) = UPDATE.with(|u| u.borrow().as_ref().map(|r| r.url.clone())) {
+                open_in_explorer(format!("\"{page}\""));
             }
         });
     }
@@ -2401,7 +2445,7 @@ fn main() {
                             let w = w.clone();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(ui) = w.upgrade() {
-                                    found_update(&ui, r);
+                                    found_update(&ui, r, true);
                                 }
                             });
                         }

@@ -489,3 +489,18 @@ msgstr "Aplicar"
 
 msgid "Limit"
 msgstr "Límite"
+
+msgid "Ferry {} is available"
+msgstr "Ferry {} está disponible"
+
+msgid "You have {}"
+msgstr "Tienes la {}"
+
+msgid "The update failed. Get it from the release page."
+msgstr "La actualización falló. Descárgala desde la página de la versión."
+
+msgid "What's new"
+msgstr "Novedades"
+
+msgid "Later"
+msgstr "Más tarde"
