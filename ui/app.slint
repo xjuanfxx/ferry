@@ -772,6 +772,7 @@ component RowMenu inherits Rectangle {
             MenuRow { icon: "\u{E768}"; text: @tr("Resume"); keys: "Space"; enabled: root.state == 2; clicked => { root.pick("resume"); } }
             MenuRow { icon: "\u{E769}"; text: @tr("Pause"); keys: "Space"; enabled: root.state == 0 || root.state == 1; clicked => { root.pick("pause"); } }
             MenuRow { icon: "\u{E72C}"; text: @tr("Retry"); enabled: root.state == 3; clicked => { root.pick("retry"); } }
+            MenuRow { icon: "\u{EC4A}"; text: @tr("Speed limit…"); enabled: root.state <= 2; clicked => { root.pick("limit"); } }
             MenuSep { }
             MenuRow { icon: "\u{E711}"; text: @tr("Remove from list"); clicked => { root.pick("remove"); } }
             MenuRow { icon: "\u{E74D}"; text: @tr("Delete file…"); keys: "Del"; danger: true; clicked => { root.pick("delete"); } }
@@ -860,6 +861,48 @@ component ConfirmDialog inherits Modal {
                 danger: true;
                 clicked => { root.yes(root.checked); }
             }
+        }
+    }
+}
+
+// Speed limit for everything or for some downloads, in MB/s.
+component LimitDialog inherits Modal {
+    in property <string> target;
+    in-out property <string> value;
+    callback apply(string);
+    callback cancel();
+    card-width: 440px;
+    card-height: 244px;
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        DialogTitle { icon: "\u{EC4A}"; text: @tr("Speed limit"); }
+        Text { text: root.target; font-size: 13.5px; color: Theme.dim; overflow: elide; }
+        HorizontalLayout {
+            spacing: 10px;
+            f := Field {
+                horizontal-stretch: 1;
+                text <=> root.value;
+                placeholder: @tr("No limit");
+                input-type: InputType.decimal;
+                accepted => { root.apply(root.value); }
+                init => { self.focus(); }
+            }
+            Text { text: "MB/s"; font-family: Theme.mono; font-size: 13px; color: Theme.dim; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            for mb in ["1", "2", "5", "10", "25"] : TextBtn { text: mb + " MB/s"; clicked => { root.value = mb; } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 8px;
+            Btn { text: @tr("No limit"); ghost: true; clicked => { root.apply("0"); } }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
+            Btn { text: @tr("Apply"); primary: true; clicked => { root.apply(root.value); } }
         }
     }
 }
@@ -1818,6 +1861,13 @@ export component AppWindow inherits Window {
     callback row-context(string);
     callback row-activated(string);
     callback row-menu(string, string);
+    // Speed limit: "" when there's none (shown on the speed card).
+    in property <string> limit-text;
+    in-out property <bool> show-limit: false;
+    in property <string> limit-target;
+    in-out property <string> limit-value;
+    callback open-global-limit();
+    callback limit-apply(string);
     callback row-quick(string, string);
     callback act-resume();
     callback act-pause();
@@ -1886,7 +1936,7 @@ export component AppWindow inherits Window {
     // Where the window can be dragged (asked by Windows on every mouse move,
     // see chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
     public pure function drag-zone(x: length, y: length) -> int {
-        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close) { return 0; }
+        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit) { return 0; }
         if (x < 224px) {
             if (y < 60px) { return 2; }
             if (Hit.on(side-gap.absolute-position, side-gap.width, side-gap.height, x, y)) { return 2; }
@@ -2008,9 +2058,11 @@ export component AppWindow inherits Window {
                 Rectangle {
                     height: root.height < 700px ? 60px : 108px;
                     border-radius: 10px;
-                    background: #131316;
+                    background: speed-ta.has-hover ? #16161a : #131316;
                     border-width: 1px;
-                    border-color: Theme.line;
+                    border-color: root.limit-text != "" ? #e8b26a40 : Theme.line;
+                    // Click: speed limit for everything.
+                    speed-ta := TouchArea { mouse-cursor: pointer; clicked => { root.open-global-limit(); } }
                     VerticalLayout {
                         padding: 12px;
                         padding-bottom: 10px;
@@ -2020,7 +2072,16 @@ export component AppWindow inherits Window {
                             Glyph { width: 12px; text: "\u{E945}"; font-size: 14px; color: Theme.accent; }
                             Text { text: root.down-speed; font-family: Theme.mono; font-size: 16px; font-weight: 600; color: Theme.bright; vertical-alignment: center; overflow: elide; }
                         }
-                        Text { text: root.speed-sub; font-family: Theme.mono; font-size: 11px; color: Theme.faint; overflow: elide; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: root.speed-sub; font-family: Theme.mono; font-size: 11px; color: Theme.faint; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                            // Speed limit: shown when there is one, or on hover as a hint.
+                            if root.limit-text != "" || speed-ta.has-hover : HorizontalLayout {
+                                spacing: 4px;
+                                Glyph { text: "\u{EC4A}"; font-size: 10.5px; color: root.limit-text != "" ? Theme.accent : Theme.dim; }
+                                Text { text: root.limit-text != "" ? root.limit-text : @tr("Limit"); font-family: Theme.mono; font-size: 11px; color: root.limit-text != "" ? Theme.accent : Theme.dim; vertical-alignment: center; }
+                            }
+                        }
                         if root.height >= 700px : Spark { vertical-stretch: 1; line: root.global-line; area: root.global-area; }
                     }
                 }
@@ -2240,6 +2301,14 @@ export component AppWindow inherits Window {
     if !root.win-max : TouchArea { x: 0; y: 0; width: root.width; height: 4px; mouse-cursor: MouseCursor.ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(0); } } }
     if !root.win-max : TouchArea { x: root.width - 10px; y: root.height - 10px; width: 10px; height: 10px; mouse-cursor: MouseCursor.nwse-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(5); } } }
     if !root.win-max : TouchArea { x: 0; y: root.height - 10px; width: 10px; height: 10px; mouse-cursor: MouseCursor.nesw-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.start-resize(6); } } }
+
+    if root.show-limit : LimitDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        target: root.limit-target;
+        value <=> root.limit-value;
+        cancel => { root.show-limit = false; keys.focus(); }
+        apply(v) => { root.limit-apply(v); keys.focus(); }
+    }
 
     if root.show-menu : RowMenu {
         x: 0; y: 0; width: root.width; height: root.height;

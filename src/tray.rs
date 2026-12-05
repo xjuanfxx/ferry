@@ -3,6 +3,7 @@
 //! the Slint event loop, so the UI is never touched from inside the window
 //! procedure.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
@@ -21,6 +22,10 @@ pub enum TrayEvent {
     Quit,
     /// The last notification was clicked.
     NoticeClick,
+    /// A speed limit from the menu, in bytes per second (0 = none).
+    Limit(u64),
+    /// "Custom…" in the speed limit menu.
+    LimitCustom,
 }
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -30,11 +35,22 @@ const ID_SHOW: usize = 1;
 const ID_PAUSE: usize = 2;
 const ID_RESUME: usize = 3;
 const ID_QUIT: usize = 4;
+const ID_LIMIT_CUSTOM: usize = 5;
+/// Speed limit choices: menu id ID_LIMIT + index.
+const ID_LIMIT: usize = 100;
+const LIMITS_MB: [u64; 5] = [0, 1, 5, 10, 25];
+/// The speed limit in force, to tick it in the menu.
+static LIMIT: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_limit(bytes: u64) {
+    LIMIT.store(bytes, Ordering::Relaxed);
+}
 
 /// Runs on the Slint event loop thread.
 static HANDLER: OnceLock<fn(TrayEvent)> = OnceLock::new();
-/// Menu texts: show, pause all, resume all, quit.
-static LABELS: Mutex<[String; 4]> = Mutex::new([String::new(), String::new(), String::new(), String::new()]);
+/// Menu texts: show, pause all, resume all, quit, speed limit, no limit, custom.
+static LABELS: Mutex<[String; 7]> =
+    Mutex::new([String::new(), String::new(), String::new(), String::new(), String::new(), String::new(), String::new()]);
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 
 pub struct Tray {
@@ -82,6 +98,25 @@ unsafe fn show_menu(hwnd: HWND) {
         let w = wide(text);
         AppendMenuW(menu, MF_STRING, id, w.as_ptr());
     }
+    // Speed limit submenu, with the current one ticked.
+    let sub = CreatePopupMenu();
+    if !sub.is_null() {
+        let cur = LIMIT.load(Ordering::Relaxed);
+        let mut known = false;
+        for (i, mb) in LIMITS_MB.iter().enumerate() {
+            let text = if *mb == 0 { labels[5].clone() } else { format!("{mb} MB/s") };
+            let on = cur == mb * 1024 * 1024;
+            known |= on;
+            let w = wide(&text);
+            AppendMenuW(sub, MF_STRING | if on { MF_CHECKED } else { 0 }, ID_LIMIT + i, w.as_ptr());
+        }
+        AppendMenuW(sub, MF_SEPARATOR, 0, std::ptr::null());
+        let custom = if known { labels[6].clone() } else { format!("{} ({})", labels[6], crate::limit_text(cur)) };
+        let w = wide(&custom);
+        AppendMenuW(sub, MF_STRING | if known { 0 } else { MF_CHECKED }, ID_LIMIT_CUSTOM, w.as_ptr());
+        let w = wide(&labels[4]);
+        AppendMenuW(menu, MF_STRING | MF_POPUP, sub as usize, w.as_ptr());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     let q = wide(&labels[3]);
     AppendMenuW(menu, MF_STRING, ID_QUIT, q.as_ptr());
@@ -99,13 +134,15 @@ unsafe fn show_menu(hwnd: HWND) {
         ID_PAUSE => send(TrayEvent::PauseAll),
         ID_RESUME => send(TrayEvent::ResumeAll),
         ID_QUIT => send(TrayEvent::Quit),
+        ID_LIMIT_CUSTOM => send(TrayEvent::LimitCustom),
+        n if (ID_LIMIT..ID_LIMIT + LIMITS_MB.len()).contains(&n) => send(TrayEvent::Limit(LIMITS_MB[n - ID_LIMIT] * 1024 * 1024)),
         _ => {}
     }
 }
 
-pub fn set_labels(show: String, pause: String, resume: String, quit: String) {
+pub fn set_labels(labels: [String; 7]) {
     if let Ok(mut l) = LABELS.lock() {
-        *l = [show, pause, resume, quit];
+        *l = labels;
     }
 }
 

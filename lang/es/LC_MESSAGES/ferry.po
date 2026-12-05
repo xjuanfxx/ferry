@@ -474,3 +474,18 @@ msgstr "Notificaciones"
 
 msgid "Tell me when a download finishes or fails"
 msgstr "Avisarme cuando una descarga termine o falle"
+
+msgid "Speed limit…"
+msgstr "Límite de velocidad…"
+
+msgid "Speed limit"
+msgstr "Límite de velocidad"
+
+msgid "No limit"
+msgstr "Sin límite"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Limit"
+msgstr "Límite"

@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 
 slint::include_modules!();
@@ -383,12 +383,12 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             d.folder = i.dir.replace('/', "\\").into();
             d.added = long_date(i.added).into();
             d.finished = long_date(i.finished).into();
-            d.conns = if st == 0 {
+            let conns = if st == 0 {
                 format!("{} {} {}", i.connections, tr("of", "de"), i.conns.max(1))
             } else {
                 format!("{} {}", tr("up to", "hasta"), i.conns.max(1))
-            }
-            .into();
+            };
+            d.conns = if i.limit > 0 { format!("{conns} · ≤ {}", limit_text(i.limit)) } else { conns }.into();
             (d, Some(i.gid.clone()))
         }
         n => {
@@ -968,13 +968,79 @@ pub(crate) fn tray_readd() {
 
 #[cfg(windows)]
 fn tray_labels() {
-    tray::set_labels(
+    tray::set_labels([
         tr("Show Ferry", "Mostrar Ferry"),
         tr("Pause all", "Pausar todo"),
         tr("Resume all", "Reanudar todo"),
         tr("Quit", "Salir"),
-    );
+        tr("Speed limit", "Límite de velocidad"),
+        tr("No limit", "Sin límite"),
+        tr("Custom…", "Personalizado…"),
+    ]);
 }
+
+// ---------- speed limit ----------
+
+const MIB: u64 = 1024 * 1024;
+
+/// "5 MB/s", "1.5 MB/s", "500 KB/s", or "No limit" for 0.
+pub(crate) fn limit_text(bytes: u64) -> String {
+    if bytes == 0 {
+        tr("No limit", "Sin límite")
+    } else if bytes >= MIB {
+        let mb = bytes as f64 / MIB as f64;
+        let s = format!("{mb:.1}");
+        format!("{} MB/s", s.trim_end_matches(".0"))
+    } else {
+        format!("{} KB/s", (bytes / 1024).max(1))
+    }
+}
+
+/// "2.5" or "2,5" MB/s → bytes per second. Empty or 0 = no limit.
+fn parse_limit(s: &str) -> Option<u64> {
+    let s = s.trim().replace(',', ".");
+    if s.is_empty() {
+        return Some(0);
+    }
+    let mb: f64 = s.parse().ok()?;
+    (mb.is_finite() && mb >= 0.0).then(|| (mb * MIB as f64).round() as u64)
+}
+
+thread_local! {
+    /// Sets the speed limit for everything and remembers it (made in main).
+    static SET_LIMIT: RefCell<Option<Rc<dyn Fn(u64)>>> = const { RefCell::new(None) };
+    /// What the Speed limit dialog is for: None = everything, else these downloads.
+    static LIMIT_FOR: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+fn set_global_limit(bytes: u64) {
+    if let Some(f) = SET_LIMIT.with(|s| s.borrow().clone()) {
+        f(bytes);
+    }
+}
+
+/// Opens the Speed limit dialog for everything (None) or for some downloads.
+fn open_limit(ui: &AppWindow, gids: Option<Vec<String>>) {
+    let (target, cur) = match &gids {
+        None => (tr("All downloads", "Todas las descargas"), GLOBAL_LIMIT.load(Ordering::Relaxed)),
+        Some(g) => {
+            let items: Vec<Item> = ST.with(|s| s.borrow().as_ref().map(|s| s.items.iter().filter(|i| g.contains(&i.gid)).cloned().collect()).unwrap_or_default());
+            let target = match items.as_slice() {
+                [one] => one.name.clone(),
+                _ => tr(&format!("{} downloads", g.len()), &format!("{} descargas", g.len())),
+            };
+            let cur = items.first().map(|i| i.limit).filter(|l| items.iter().all(|i| i.limit == *l)).unwrap_or(0);
+            (target, cur)
+        }
+    };
+    let value = if cur == 0 { String::new() } else { format!("{:.2}", cur as f64 / MIB as f64).trim_end_matches('0').trim_end_matches('.').to_string() };
+    LIMIT_FOR.with(|l| *l.borrow_mut() = gids);
+    ui.set_limit_target(target.into());
+    ui.set_limit_value(value.into());
+    ui.set_show_limit(true);
+}
+
+static GLOBAL_LIMIT: AtomicU64 = AtomicU64::new(0);
 
 /// 0 = a control (or a dialog is open), 1 = top bar, 2 = sidebar. Logical pixels.
 #[cfg(windows)]
@@ -1073,6 +1139,11 @@ fn on_tray(ev: tray::TrayEvent) {
         match ev {
             tray::TrayEvent::Show => show_window(&ui),
             tray::TrayEvent::NoticeClick => notice_clicked(&ui),
+            tray::TrayEvent::Limit(b) => set_global_limit(b),
+            tray::TrayEvent::LimitCustom => {
+                show_window(&ui);
+                open_limit(&ui, None);
+            }
             tray::TrayEvent::PauseAll => {
                 let g = gids(&|st| st == 0 || st == 1);
                 if !g.is_empty() {
@@ -1531,6 +1602,46 @@ fn main() {
     }
     let tx: Rc<Sender<Cmd>> = Rc::new(tx);
 
+    // ----- speed limit -----
+    {
+        let w = ui.as_weak();
+        let tx2 = tx.clone();
+        let settings2 = settings.clone();
+        let cfg_dir2 = cfg_dir.clone();
+        let set: Rc<dyn Fn(u64)> = Rc::new(move |bytes: u64| {
+            GLOBAL_LIMIT.store(bytes, Ordering::Relaxed);
+            let _ = tx2.send(Cmd::SetLimit(bytes));
+            #[cfg(windows)]
+            tray::set_limit(bytes);
+            if let Some(ui) = w.upgrade() {
+                ui.set_limit_text(if bytes == 0 { String::new() } else { limit_text(bytes) }.into());
+            }
+            let mut s = settings2.borrow_mut();
+            s["limit"] = serde_json::json!(bytes);
+            save_settings(&cfg_dir2, &s);
+        });
+        SET_LIMIT.with(|s| *s.borrow_mut() = Some(set));
+        let start = settings.borrow().get("limit").and_then(|v| v.as_u64()).unwrap_or(0);
+        if start > 0 {
+            set_global_limit(start);
+        }
+        let w = ui.as_weak();
+        ui.on_open_global_limit(move || open_limit(&w.unwrap(), None));
+        let tx = tx.clone();
+        let w = ui.as_weak();
+        ui.on_limit_apply(move |v: SharedString| {
+            let ui = w.unwrap();
+            let Some(bytes) = parse_limit(&v) else { return };
+            ui.set_show_limit(false);
+            match LIMIT_FOR.with(|l| l.borrow_mut().take()) {
+                None => set_global_limit(bytes),
+                Some(g) => {
+                    let _ = tx.send(Cmd::LimitItems(g, bytes));
+                }
+            }
+        });
+    }
+
     // ----- window chrome (frameless window) -----
     {
         let w = ui.as_weak();
@@ -1877,6 +1988,7 @@ fn main() {
                     let _ = tx.send(Cmd::Remove(sel, false));
                 }
                 "delete" => ask_remove(&w.unwrap(), &pending, sel, true),
+                "limit" => open_limit(&w.unwrap(), Some(sel)),
                 _ => {}
             }
         });

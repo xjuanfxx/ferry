@@ -29,6 +29,8 @@ pub struct Item {
     pub finished: u64,
     /// Maximum connections chosen for it.
     pub conns: u32,
+    /// Its own speed limit in bytes per second (0 = none).
+    pub limit: u64,
     /// Connections open right now.
     pub connections: u32,
     /// A magnet's metadata download hands over to the real one (aria2's followedBy).
@@ -52,6 +54,10 @@ pub enum Cmd {
     Resolved { ph: String, job: Job, outcome: crate::debrid::Outcome },
     /// How many downloads run at the same time.
     SetParallel(u32),
+    /// Speed limit for everything, in bytes per second (0 = none).
+    SetLimit(u64),
+    /// Speed limit for these downloads, in bytes per second (0 = none).
+    LimitItems(Vec<String>, u64),
     Pause(Vec<String>),
     Resume(Vec<String>),
     /// Remove from the list; with `true` also send the files to the Recycle Bin.
@@ -178,6 +184,7 @@ fn parse_item(v: &Value) -> Item {
         conns: 0,
         connections: num(&v["connections"]) as u32,
         followed_by: v.get("followedBy").and_then(|f| f.get(0)).and_then(|g| g.as_str()).map(str::to_string),
+        limit: 0,
     }
 }
 
@@ -677,6 +684,25 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         Cmd::SetParallel(n) => {
             let _ = a.call("aria2.changeGlobalOption", vec![json!({"max-concurrent-downloads": n.clamp(1, 10).to_string()})]);
         }
+        Cmd::SetLimit(n) => {
+            let _ = a.call("aria2.changeGlobalOption", vec![json!({"max-overall-download-limit": n.to_string()})]);
+        }
+        Cmd::LimitItems(gids, n) => {
+            let calls: Vec<_> = gids
+                .iter()
+                .filter(|g| matches!(st(g), "active" | "waiting" | "paused"))
+                .map(|g| ("aria2.changeOption", vec![json!(g), json!({"max-download-limit": n.to_string()})]))
+                .collect();
+            if !calls.is_empty() {
+                let _ = a.multicall(calls);
+            }
+            for g in &gids {
+                if let Some(r) = hist.get_mut(g) {
+                    r.limit = n;
+                }
+            }
+            hist.touch();
+        }
         Cmd::RestartEngine | Cmd::Quit => {}
     }
 }
@@ -776,6 +802,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         } else {
             it.added = rec.added;
             it.conns = rec.conns;
+            it.limit = rec.limit;
             live.push(it);
         }
     }
@@ -830,6 +857,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         finished: r.finished,
         conns: r.conns,
         connections: 0,
+        limit: 0,
         followed_by: None,
     }));
     Snapshot { items, down, up, error: None }
@@ -860,6 +888,7 @@ pub fn run_worker(
     let mut status: HashMap<String, String> = HashMap::new();
     let mut first = true;
     let mut parallel: Option<u32> = None;
+    let mut limit: Option<u64> = None;
     let mut restart = false;
     'outer: loop {
         // Poll right away on start so the list (and history) shows immediately.
@@ -876,6 +905,9 @@ pub fn run_worker(
                         c => {
                             if let Cmd::SetParallel(n) = c {
                                 parallel = Some(n);
+                            }
+                            if let Cmd::SetLimit(n) = c {
+                                limit = Some(n);
                             }
                             handle(&a, &mut hist, &status, &me, c);
                         }
@@ -914,6 +946,9 @@ pub fn run_worker(
             };
             if let Some(n) = parallel {
                 handle(&a, &mut hist, &status, &me, Cmd::SetParallel(n));
+            }
+            if let Some(n) = limit {
+                handle(&a, &mut hist, &status, &me, Cmd::SetLimit(n));
             }
         }
     }

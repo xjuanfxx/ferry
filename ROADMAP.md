@@ -185,7 +185,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Ajustes: DHT, PEX, cifrado, límite de ratio, sembrar hasta X.
 
 ### Fase 4 — Control avanzado
-- [ ] Límite de velocidad global y por descarga.
+- [x] Límite de velocidad global y por descarga. El general, al hacer clic en la tarjeta de velocidad o desde el menú de la bandeja (sin límite, 1, 5, 10, 25 MB/s o personalizado); el de cada descarga, desde el menú de clic derecho. Los dos se guardan (el de cada descarga, también en la sesión de aria2) y se ven en la tarjeta y en los detalles.
 - [ ] Programador: descargar solo en ciertas horas o días, y apagar o suspender el equipo al terminar.
 - [x] Categorías automáticas por extensión, con una carpeta por categoría.
 - [ ] Colas múltiples con prioridad.

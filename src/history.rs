@@ -23,6 +23,8 @@ pub struct Rec {
     pub error: String,
     /// Hoster link or magnet the direct `url` came from (debrid), else empty.
     pub origin: String,
+    /// Its own speed limit in bytes per second (0 = none).
+    pub limit: u64,
 }
 
 impl Rec {
@@ -65,6 +67,7 @@ fn rec_from(v: &Value) -> Option<Rec> {
         status: s("status"),
         error: s("error"),
         origin: s("origin"),
+        limit: n("limit"),
     })
 }
 
@@ -73,6 +76,7 @@ fn rec_to(r: &Rec) -> Value {
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
         "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
+        "limit": r.limit,
     })
 }
 
