@@ -90,7 +90,7 @@ fn engine_is_newer(installed: &Path, bundled: &[u8], dir: &Path) -> bool {
 fn shortcut(lnk: &Path, target: &Path) -> bool {
     let q = |p: &Path| p.display().to_string().replace('\'', "''");
     let ps = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Ferry download manager';$s.Save()",
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Ferry';$s.Save()",
         q(lnk),
         q(target),
         q(target.parent().unwrap()),

@@ -16,6 +16,7 @@ mod extension;
 mod torrent;
 mod engine;
 mod sound;
+mod notify;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -1006,6 +1007,59 @@ fn show_window(ui: &AppWindow) {
     });
 }
 
+thread_local! {
+    /// What clicking the last notification opens.
+    static LAST_NOTICE: RefCell<Option<notify::Notice>> = const { RefCell::new(None) };
+}
+
+/// Downloads just ended: a notification from the tray icon, unless their
+/// progress popup already says so. Runs on the Slint event loop.
+pub(crate) fn show_notice(list: Vec<notify::Notice>) {
+    let list: Vec<notify::Notice> = list.into_iter().filter(|n| !popup::showing(&n.gid)).collect();
+    if list.is_empty() {
+        return;
+    }
+    let failed = list.iter().filter(|n| !n.ok).count();
+    let (title, body) = if list.len() == 1 {
+        let n = &list[0];
+        if n.ok {
+            (tr("Download complete", "Descarga completada"), n.name.clone())
+        } else {
+            let e = error_text(&n.error);
+            let body = if e.is_empty() { n.name.clone() } else { format!("{}
+{e}", n.name) };
+            (tr("Download failed", "Error en la descarga"), body)
+        }
+    } else {
+        let done = list.len() - failed;
+        let title = match (done, failed) {
+            (d, 0) => tr(&format!("{d} downloads complete"), &format!("{d} descargas completadas")),
+            (0, f) => tr(&format!("{f} downloads failed"), &format!("{f} descargas con error")),
+            (d, f) => tr(&format!("{d} complete, {f} failed"), &format!("{d} completadas, {f} con error")),
+        };
+        (title, list.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", "))
+    };
+    LAST_NOTICE.with(|l| *l.borrow_mut() = if list.len() == 1 { Some(list[0].clone()) } else { None });
+    #[cfg(windows)]
+    TRAY.with(|t| {
+        if let Some(t) = t.borrow_mut().as_mut() {
+            t.notify(&title, &body);
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = (title, body);
+}
+
+/// The notification was clicked: show the file, or the failed download in Ferry.
+#[cfg(windows)]
+fn notice_clicked(ui: &AppWindow) {
+    match LAST_NOTICE.with(|l| l.borrow().clone()) {
+        Some(n) if n.ok && Path::new(&n.path).exists() => open_in_explorer(format!("/select,\"{}\"", n.path)),
+        Some(n) => show_in_list(&n.gid),
+        None => show_window(ui),
+    }
+}
+
 /// Runs on the Slint event loop (see tray.rs).
 #[cfg(windows)]
 fn on_tray(ev: tray::TrayEvent) {
@@ -1018,6 +1072,7 @@ fn on_tray(ev: tray::TrayEvent) {
         };
         match ev {
             tray::TrayEvent::Show => show_window(&ui),
+            tray::TrayEvent::NoticeClick => notice_clicked(&ui),
             tray::TrayEvent::PauseAll => {
                 let g = gids(&|st| st == 0 || st == 1);
                 if !g.is_empty() {
@@ -1154,9 +1209,6 @@ fn item_url(gid: &str) -> Option<String> {
     ST.with(|s| s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.gid == gid).map(|i| i.url.clone())))
 }
 
-/// Native rounded corners and shadow for a frameless window (Windows 11), the
-/// taskbar icon and the native hit test. The native window only exists once
-/// the event loop has made it, so this retries every 50 ms until it is there.
 /// Minimizes a popup. Popups have no taskbar button, so give it one first:
 /// otherwise there'd be nothing to click to bring it back.
 pub fn minimize_popup<T: ComponentHandle>(c: &T) {
@@ -1175,6 +1227,9 @@ pub fn minimize_popup<T: ComponentHandle>(c: &T) {
     c.window().set_minimized(true);
 }
 
+/// Native rounded corners and shadow for a frameless window (Windows 11), the
+/// taskbar icon and the native hit test. The native window only exists once
+/// the event loop has made it, so this retries every 50 ms until it is there.
 fn native_setup<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool) {
     #[cfg(windows)]
     {
@@ -1373,6 +1428,7 @@ fn main() {
         Rc::new(std::cell::Cell::new(m.clamp(0, 2)))
     };
     sound::set_enabled(settings.borrow().get("sounds").and_then(|v| v.as_bool()).unwrap_or(true));
+    notify::set_enabled(settings.borrow().get("notify").and_then(|v| v.as_bool()).unwrap_or(true));
     AUTO_UPDATE.store(settings.borrow().get("auto_update").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     {
@@ -2127,6 +2183,7 @@ fn main() {
             {
                 let s = settings.borrow();
                 ui.set_set_sounds(s.get("sounds").and_then(|v| v.as_bool()).unwrap_or(true));
+                ui.set_set_notify(s.get("notify").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_torrents(s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_skip(s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or("").into());
             }
@@ -2152,6 +2209,8 @@ fn main() {
             let auto_update = ui.get_set_auto_update();
             let sounds = ui.get_set_sounds();
             sound::set_enabled(sounds);
+            let notify_on = ui.get_set_notify();
+            notify::set_enabled(notify_on);
             let debrid_torrents = ui.get_set_debrid_torrents();
             let debrid_skip = debrid::skip_list(&ui.get_set_debrid_skip()).join(", ");
             debrid::set_rules(debrid_torrents, &debrid_skip);
@@ -2164,6 +2223,7 @@ fn main() {
                 s["close"] = serde_json::json!(close);
                 s["auto_update"] = serde_json::json!(auto_update);
                 s["sounds"] = serde_json::json!(sounds);
+                s["notify"] = serde_json::json!(notify_on);
                 s["debrid_torrents"] = serde_json::json!(debrid_torrents);
                 s["debrid_skip"] = serde_json::json!(debrid_skip);
                 if let Some(o) = s.as_object_mut() {

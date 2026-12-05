@@ -259,6 +259,11 @@ pub fn update(items: &[Item]) {
     });
 }
 
+/// Is a progress popup on screen for this download?
+pub fn showing(gid: &str) -> bool {
+    OPEN.with(|o| o.borrow().iter().any(|p| p.gid == gid && !p.win.window().is_minimized()))
+}
+
 fn close(gid: &str) {
     OPEN.with(|o| {
         o.borrow_mut().retain(|p| {

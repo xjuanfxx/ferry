@@ -548,7 +548,13 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     }
                 }
                 Outcome::Failed(e) => {
-                    crate::sound::play(crate::sound::Sound::Error);
+                    crate::notify::finished(vec![crate::notify::Notice {
+                        gid: ph.clone(),
+                        name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out.clone() },
+                        path: String::new(),
+                        ok: false,
+                        error: e.clone(),
+                    }]);
                     let t = now();
                     hist.insert(Rec {
                         gid: ph,
@@ -704,8 +710,8 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let (down, up) = (snap.down, snap.up);
     let mut finished = vec![];
     let mut live = vec![];
-    // Downloads that ended in this poll, for the sound.
-    let (mut done_now, mut failed_now) = (false, false);
+    // Downloads that ended in this poll, for the sound and the notification.
+    let mut ended: Vec<crate::notify::Notice> = vec![];
     // A magnet first downloads its metadata, then aria2 starts the real
     // download under a new gid: keep the same entry and follow it.
     let mut items = snap.items;
@@ -756,11 +762,13 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         rec.status = it.status.clone();
         if it.status == "complete" || it.status == "error" {
             if !was_final {
-                if it.status == "error" {
-                    failed_now = true;
-                } else {
-                    done_now = true;
-                }
+                ended.push(crate::notify::Notice {
+                    gid: it.gid.clone(),
+                    name: if rec.name.is_empty() { name_from_url(&rec.url) } else { rec.name.clone() },
+                    path: rec.path.clone(),
+                    ok: it.status == "complete",
+                    error: it.error.clone(),
+                });
             }
             rec.error = it.error.clone();
             rec.finished = t;
@@ -771,11 +779,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             live.push(it);
         }
     }
-    if failed_now {
-        crate::sound::play(crate::sound::Sound::Error);
-    } else if done_now {
-        crate::sound::play(crate::sound::Sound::Done);
-    }
+    crate::notify::finished(ended);
     if !finished.is_empty() {
         hist.touch();
         let _ = a.multicall(finished.iter().map(|g| ("aria2.removeDownloadResult", vec![json!(g)])).collect());

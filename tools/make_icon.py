@@ -104,7 +104,7 @@ def write_res(entries, path):
 MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="Ferry" version="1.0.0.0"/>
-  <description>Ferry download manager</description>
+  <description>Ferry</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
   </trustInfo>
@@ -150,7 +150,7 @@ def version_info():
 
     strings = b"".join(string(k, v) for k, v in [
         ("CompanyName", "Ferry"),
-        ("FileDescription", "Ferry download manager"),
+        ("FileDescription", "Ferry"),
         ("FileVersion", text),
         ("InternalName", "ferry"),
         ("LegalCopyright", "Ferry contributors"),

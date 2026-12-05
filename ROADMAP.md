@@ -144,7 +144,9 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   Con varios enlaces repetidos, la casilla «Hacer lo mismo con todos» aplica la misma respuesta a todos.
 - [x] **Buscador** en la barra de título y **Ctrl+V** para pegar enlaces del portapapeles en «Nueva descarga».
 - [x] Icono en la bandeja del sistema con velocidad, y minimizar a la bandeja.
-- [ ] Notificaciones nativas al terminar o fallar.
+- [x] Notificaciones de Windows al terminar o fallar, desde el icono de la bandeja (sin sonido de Windows: Ferry pone el suyo). Al hacer clic se abre la carpeta con el archivo, o Ferry con la descarga fallida seleccionada. No salen si su ventana de progreso ya está a la vista. Se desactivan en Ajustes.
+- [x] Sonidos (los mismos de LiquidCat y AeTint, sintetizados): al empezar, al terminar y al fallar. Se desactivan en Ajustes.
+- [x] Minimizar en las ventanas «Añadir descarga» y de progreso; minimizadas aparecen en la barra de tareas.
 - [x] Una sola instancia: abrir la app otra vez enfoca la ventana existente y le pasa las URLs (mutex `Local\Ferry.SingleInstance` + `POST /add` o `/show` al endpoint local).
 - [ ] Tema claro / oscuro / según el sistema.
 

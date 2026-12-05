@@ -1045,6 +1045,7 @@ component SettingsDialog inherits Modal {
     in-out property <int> close;
     in-out property <bool> auto-update;
     in-out property <bool> sounds: true;
+    in-out property <bool> notify: true;
     in-out property <bool> debrid-torrents;
     in-out property <string> debrid-skip;
     in property <[DebridRow]> debrid;
@@ -1334,6 +1335,10 @@ component SettingsDialog inherits Modal {
             Row {
                 Text { text: @tr("Sounds"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
                 Check { colspan: 2; text: @tr("Play a sound when a download starts, finishes or fails"); checked <=> root.sounds; }
+            }
+            Row {
+                Text { text: @tr("Notifications"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                Check { colspan: 2; text: @tr("Tell me when a download finishes or fails"); checked <=> root.notify; }
             }
             Row {
                 Text { text: @tr("Close button (X)"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -1779,6 +1784,7 @@ export component AppWindow inherits Window {
     in-out property <int> settings-tab;
     in-out property <bool> set-auto-update: true;
     in-out property <bool> set-sounds: true;
+    in-out property <bool> set-notify: true;
     in-out property <bool> set-debrid-torrents: true;
     in-out property <string> set-debrid-skip;
     in property <string> app-version;
@@ -2287,6 +2293,7 @@ export component AppWindow inherits Window {
         tab <=> root.settings-tab;
         auto-update <=> root.set-auto-update;
         sounds <=> root.set-sounds;
+        notify <=> root.set-notify;
         debrid-torrents <=> root.set-debrid-torrents;
         debrid-skip <=> root.set-debrid-skip;
         version: root.app-version;

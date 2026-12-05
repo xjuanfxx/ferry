@@ -162,14 +162,14 @@ pub fn register() {
         let path = exe.to_string_lossy().to_string();
         let chrome = json!({
             "name": HOST_NAME,
-            "description": "Ferry download manager",
+            "description": "Ferry",
             "path": path,
             "type": "stdio",
             "allowed_origins": [format!("chrome-extension://{CHROME_ID}/")],
         });
         let firefox = json!({
             "name": HOST_NAME,
-            "description": "Ferry download manager",
+            "description": "Ferry",
             "path": path,
             "type": "stdio",
             "allowed_extensions": [FIREFOX_ID],

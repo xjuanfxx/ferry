@@ -5,9 +5,11 @@
 
 use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_LARGE_ICON, NIIF_NOSOUND, NIIF_USER, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -17,9 +19,13 @@ pub enum TrayEvent {
     PauseAll,
     ResumeAll,
     Quit,
+    /// The last notification was clicked.
+    NoticeClick,
 }
 
 const WM_TRAY: u32 = WM_APP + 1;
+/// Sent to WM_TRAY when the user clicks a notification (NIN_BALLOONUSERCLICK).
+const BALLOON_CLICK: u32 = WM_USER + 5;
 const ID_SHOW: usize = 1;
 const ID_PAUSE: usize = 2;
 const ID_RESUME: usize = 3;
@@ -33,6 +39,8 @@ static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 
 pub struct Tray {
     nid: NOTIFYICONDATAW,
+    /// Ferry's icon at the large size, shown in notifications.
+    big: HICON,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -50,6 +58,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         match lp as u32 {
             WM_LBUTTONUP => send(TrayEvent::Show),
             WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(hwnd),
+            BALLOON_CLICK => send(TrayEvent::NoticeClick),
             _ => {}
         }
         return 0;
@@ -134,7 +143,8 @@ impl Tray {
             nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY;
             nid.hIcon = icon as _;
-            let mut tray = Tray { nid };
+            let big = LoadImageW(hinst, 1 as _, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR) as HICON;
+            let mut tray = Tray { nid, big };
             tray.write_tip(tip);
             if Shell_NotifyIconW(NIM_ADD, &tray.nid) == 0 {
                 return None;
@@ -154,6 +164,25 @@ impl Tray {
         self.write_tip(tip);
         unsafe {
             Shell_NotifyIconW(NIM_MODIFY, &self.nid);
+        }
+    }
+
+    /// A Windows notification from the tray icon. Silent: Ferry plays its own
+    /// sound. Windows keeps it quiet in Do not disturb and while gaming.
+    pub fn notify(&mut self, title: &str, body: &str) {
+        fn put<const N: usize>(dst: &mut [u16; N], s: &str) {
+            let w: Vec<u16> = s.encode_utf16().take(N - 1).collect();
+            *dst = [0; N];
+            dst[..w.len()].copy_from_slice(&w);
+        }
+        let mut nid = self.nid;
+        nid.uFlags |= NIF_INFO;
+        put(&mut nid.szInfoTitle, title);
+        put(&mut nid.szInfo, body);
+        nid.dwInfoFlags = NIIF_NOSOUND | if self.big.is_null() { 0 } else { NIIF_USER | NIIF_LARGE_ICON };
+        nid.hBalloonIcon = self.big;
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &nid);
         }
     }
 

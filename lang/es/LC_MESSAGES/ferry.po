@@ -468,3 +468,9 @@ msgstr "Sonidos"
 
 msgid "Play a sound when a download starts, finishes or fails"
 msgstr "Reproducir un sonido cuando una descarga empieza, termina o falla"
+
+msgid "Notifications"
+msgstr "Notificaciones"
+
+msgid "Tell me when a download finishes or fails"
+msgstr "Avisarme cuando una descarga termine o falle"
