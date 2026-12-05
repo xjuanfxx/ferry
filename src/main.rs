@@ -15,6 +15,7 @@ mod update;
 mod extension;
 mod torrent;
 mod engine;
+mod sound;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -1049,6 +1050,9 @@ fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: 
         }
     }
     let sort_base = sort.then(|| base.to_string());
+    if !paused && !groups.is_empty() {
+        sound::play(sound::Sound::Ready);
+    }
     for (dir, urls) in groups {
         let _ = tx.send(Cmd::Add { urls, name: name.clone(), conns, dir, overwrite, paused, sort_base: sort_base.clone() });
     }
@@ -1350,6 +1354,7 @@ fn main() {
         };
         Rc::new(std::cell::Cell::new(m.clamp(0, 2)))
     };
+    sound::set_enabled(settings.borrow().get("sounds").and_then(|v| v.as_bool()).unwrap_or(true));
     AUTO_UPDATE.store(settings.borrow().get("auto_update").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     {
@@ -2103,6 +2108,7 @@ fn main() {
             ui.set_set_auto_update(AUTO_UPDATE.load(Ordering::Relaxed));
             {
                 let s = settings.borrow();
+                ui.set_set_sounds(s.get("sounds").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_torrents(s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_skip(s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or("").into());
             }
@@ -2126,6 +2132,8 @@ fn main() {
             let sort = ui.get_set_sort();
             let close = ui.get_set_close().clamp(0, 2);
             let auto_update = ui.get_set_auto_update();
+            let sounds = ui.get_set_sounds();
+            sound::set_enabled(sounds);
             let debrid_torrents = ui.get_set_debrid_torrents();
             let debrid_skip = debrid::skip_list(&ui.get_set_debrid_skip()).join(", ");
             debrid::set_rules(debrid_torrents, &debrid_skip);
@@ -2137,6 +2145,7 @@ fn main() {
                 s["sort"] = serde_json::json!(sort);
                 s["close"] = serde_json::json!(close);
                 s["auto_update"] = serde_json::json!(auto_update);
+                s["sounds"] = serde_json::json!(sounds);
                 s["debrid_torrents"] = serde_json::json!(debrid_torrents);
                 s["debrid_skip"] = serde_json::json!(debrid_skip);
                 if let Some(o) = s.as_object_mut() {

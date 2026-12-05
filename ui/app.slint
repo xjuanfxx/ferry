@@ -1044,6 +1044,7 @@ component SettingsDialog inherits Modal {
     // 0 ask · 1 keep in the tray · 2 quit
     in-out property <int> close;
     in-out property <bool> auto-update;
+    in-out property <bool> sounds: true;
     in-out property <bool> debrid-torrents;
     in-out property <string> debrid-skip;
     in property <[DebridRow]> debrid;
@@ -1329,6 +1330,10 @@ component SettingsDialog inherits Modal {
             Row {
                 Text { text: @tr("Category folders"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
                 Check { colspan: 2; text: @tr("Save each category in its own subfolder"); checked <=> root.sort; }
+            }
+            Row {
+                Text { text: @tr("Sounds"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                Check { colspan: 2; text: @tr("Play a sound when a download starts, finishes or fails"); checked <=> root.sounds; }
             }
             Row {
                 Text { text: @tr("Close button (X)"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -1773,6 +1778,7 @@ export component AppWindow inherits Window {
     in-out property <int> set-close;
     in-out property <int> settings-tab;
     in-out property <bool> set-auto-update: true;
+    in-out property <bool> set-sounds: true;
     in-out property <bool> set-debrid-torrents: true;
     in-out property <string> set-debrid-skip;
     in property <string> app-version;
@@ -2280,6 +2286,7 @@ export component AppWindow inherits Window {
         close <=> root.set-close;
         tab <=> root.settings-tab;
         auto-update <=> root.set-auto-update;
+        sounds <=> root.set-sounds;
         debrid-torrents <=> root.set-debrid-torrents;
         debrid-skip <=> root.set-debrid-skip;
         version: root.app-version;
@@ -2335,6 +2342,7 @@ export component DownloadPopup inherits Window {
     callback open-folder();
     callback retry();
     callback close();
+    callback minimize();
 
     // Height of the part that drags the window (see chrome.rs).
     out property <length> drag-height: 50px;
@@ -2360,7 +2368,10 @@ export component DownloadPopup inherits Window {
                 }
                 VerticalLayout {
                     alignment: start;
-                    CaptionBtn { width: 32px; height: 28px; icon: "\u{E8BB}"; close: true; clicked => { root.close(); } }
+                    HorizontalLayout {
+                        CaptionBtn { width: 32px; height: 28px; icon: "\u{E921}"; clicked => { root.minimize(); } }
+                        CaptionBtn { width: 32px; height: 28px; icon: "\u{E8BB}"; close: true; clicked => { root.close(); } }
+                    }
                 }
             }
             HorizontalLayout {
@@ -2430,6 +2441,7 @@ export component AddWindow inherits Window {
     callback download();
     callback add();
     callback cancel();
+    callback minimize();
     // Name, folder or category changed: look for a clash again.
     callback recheck();
     callback show-existing();
@@ -2459,6 +2471,7 @@ export component AddWindow inherits Window {
                     Logo { size: 18px; y: (parent.height - self.height) / 2; }
                     Text { text: @tr("Add download"); font-size: 13px; font-weight: 600; color: Theme.bright; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; CaptionBtn { width: 32px; height: 28px; icon: "\u{E921}"; clicked => { root.minimize(); } } }
                     VerticalLayout { alignment: center; CaptionBtn { width: 32px; height: 28px; icon: "\u{E8BB}"; close: true; clicked => { root.cancel(); } } }
                 }
                 Field { height: 32px; icon: "\u{E71B}"; text <=> root.url; font-size: 12.5px; }

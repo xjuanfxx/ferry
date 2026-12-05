@@ -93,9 +93,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id
             let (x, y) = (pt.x as f32 / scale, pt.y as f32 / scale);
             match kind {
                 Kind::Popup => {
-                    // The header, minus the close button in its corner.
+                    // The header, minus the minimize and close buttons in its corner.
                     let w = rc.right as f32 / scale;
-                    if y < 50.0 && x < w - 48.0 {
+                    if y < 50.0 && x < w - 84.0 {
                         return HTCAPTION as LRESULT;
                     }
                     r

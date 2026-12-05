@@ -462,3 +462,9 @@ msgstr "ENLACES, MAGNETS O ARCHIVOS .TORRENT — UNO POR LÍNEA"
 
 msgid "Open .torrent…"
 msgstr "Abrir .torrent…"
+
+msgid "Sounds"
+msgstr "Sonidos"
+
+msgid "Play a sound when a download starts, finishes or fails"
+msgstr "Reproducir un sonido cuando una descarga empieza, termina o falla"

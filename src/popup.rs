@@ -116,6 +116,14 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
     {
         win.on_cancel(move || forget(id));
     }
+    {
+        let weak = win.as_weak();
+        win.on_minimize(move || {
+            if let Some(w) = weak.upgrade() {
+                w.window().set_minimized(true);
+            }
+        });
+    }
     center(&win, ASKING.with(|a| a.borrow().len()));
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
@@ -303,6 +311,14 @@ fn open_popup(i: &Item) {
         close(&g);
     });
     win.on_close(move || close(&gid_of(id)));
+    {
+        let weak = win.as_weak();
+        win.on_minimize(move || {
+            if let Some(w) = weak.upgrade() {
+                w.window().set_minimized(true);
+            }
+        });
+    }
 
     // First free slot.
     let slot = OPEN.with(|o| {

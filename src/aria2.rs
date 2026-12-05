@@ -548,6 +548,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     }
                 }
                 Outcome::Failed(e) => {
+                    crate::sound::play(crate::sound::Sound::Error);
                     let t = now();
                     hist.insert(Rec {
                         gid: ph,
@@ -703,6 +704,8 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let (down, up) = (snap.down, snap.up);
     let mut finished = vec![];
     let mut live = vec![];
+    // Downloads that ended in this poll, for the sound.
+    let (mut done_now, mut failed_now) = (false, false);
     // A magnet first downloads its metadata, then aria2 starts the real
     // download under a new gid: keep the same entry and follow it.
     let mut items = snap.items;
@@ -749,8 +752,16 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         if !rec.origin.is_empty() {
             it.url = rec.origin.clone();
         }
+        let was_final = rec.is_final();
         rec.status = it.status.clone();
         if it.status == "complete" || it.status == "error" {
+            if !was_final {
+                if it.status == "error" {
+                    failed_now = true;
+                } else {
+                    done_now = true;
+                }
+            }
             rec.error = it.error.clone();
             rec.finished = t;
             finished.push(it.gid.clone());
@@ -759,6 +770,11 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             it.conns = rec.conns;
             live.push(it);
         }
+    }
+    if failed_now {
+        crate::sound::play(crate::sound::Sound::Error);
+    } else if done_now {
+        crate::sound::play(crate::sound::Sound::Done);
     }
     if !finished.is_empty() {
         hist.touch();
