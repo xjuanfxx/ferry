@@ -603,13 +603,16 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         Cmd::Remove(gids, delete_files) => {
             let files: Vec<String> = if delete_files {
                 gids.iter()
-                    .filter_map(|g| hist.get(g))
-                    .filter(|r| !r.path.is_empty())
-                    .map(|r| r.path.replace('/', "\\"))
+                    .filter_map(|g| {
+                        let known = hist.get(g).map(|r| r.path.clone()).filter(|p| !p.is_empty());
+                        // An unfinished download may not have its path in our history yet.
+                        known.or_else(|| file_of(a, g)).map(|p| p.replace('/', "\\"))
+                    })
                     .collect()
             } else {
                 vec![]
             };
+            forget_removed(&gids);
             let calls: Vec<_> = gids
                 .iter()
                 .filter_map(|g| match st(g) {
@@ -629,6 +632,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
         }
         Cmd::Cancel(gids) => {
+            forget_removed(&gids);
             // Where the partial files are (aria2 knows even before our history does).
             let mut files = vec![];
             for g in &gids {
@@ -707,6 +711,22 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
     }
 }
 
+thread_local! {
+    /// Downloads just removed: aria2 may still list them as active for a poll
+    /// or two while it stops them, and they must not come back into the list.
+    static REMOVED: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
+}
+
+fn forget_removed(gids: &[String]) {
+    REMOVED.with(|r| r.borrow_mut().extend(gids.iter().cloned()));
+}
+
+/// The first file of a download, as aria2 knows it.
+fn file_of(a: &Aria2, gid: &str) -> Option<String> {
+    let v = a.call("aria2.tellStatus", vec![json!(gid), json!(["files"])]).ok()?;
+    v.pointer("/files/0/path").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string)
+}
+
 /// Sends finished or partial files (and aria2's `.aria2` control file) to the
 /// Recycle Bin. aria2 may still hold them open for a moment after a remove.
 fn trash_files(files: Vec<String>) {
@@ -741,6 +761,14 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     // A magnet first downloads its metadata, then aria2 starts the real
     // download under a new gid: keep the same entry and follow it.
     let mut items = snap.items;
+    // Drop downloads being removed; forget them once aria2 lets them go.
+    REMOVED.with(|r| {
+        let mut r = r.borrow_mut();
+        if !r.is_empty() {
+            r.retain(|g| items.iter().any(|i| &i.gid == g));
+            items.retain(|i| !r.contains(&i.gid));
+        }
+    });
     let mut handed: Vec<String> = vec![];
     for it in &items {
         if let (Some(next), "complete") = (&it.followed_by, it.status.as_str()) {
