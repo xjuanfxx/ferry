@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "ferry"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "arboard",
  "chrono",
@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-setup"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "miniz_oxide 0.8.9",
  "slint",

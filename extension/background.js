@@ -93,6 +93,20 @@ async function ferryReady() {
 
 const catchable = (url) => /^(https?|ftp):/i.test(url || "");
 
+// Does the link also work for Ferry? Some don't: links that work only once
+// (the browser has just used it, e.g. game server panels) and sites behind a
+// browser check (Cloudflare). Those stay with the browser, whose download is
+// already running. Ferry asks for the first byte with the browser's cookies;
+// an older Ferry (or no answer) means yes, as before.
+async function worksForFerry(item, url) {
+  const r = await call(
+    "/probe",
+    { url, cookies: await cookiesFor(url), referrer: item.referrer || "", userAgent: navigator.userAgent },
+    6000,
+  );
+  return !r || r.ok !== false;
+}
+
 async function shouldCatch(item) {
   const url = item.finalUrl || item.url;
   // blob:, data: and similar are made inside the page: only the browser has them.
@@ -102,7 +116,7 @@ async function shouldCatch(item) {
     return false;
   }
   const { enabled } = await settings();
-  return enabled && (await ferryReady());
+  return enabled && (await ferryReady()) && (await worksForFerry(item, url));
 }
 
 async function takeOver(item) {

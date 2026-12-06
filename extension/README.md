@@ -45,6 +45,7 @@ In English and Spanish, following the browser's language.
 ## ⚙️ How it works
 
 - **Catching a download.** When a download starts, the browser's copy is cancelled. The link goes to Ferry with the site's cookies, the page it came from and the browser's user agent. In Chromium browsers this happens before the file is written and before any *Save as* dialog (`downloads.onDeterminingFilename`). Firefox has no such event, so there it's taken over as soon as it starts.
+- **Links Ferry can't use stay in the browser.** Before taking a download, the extension asks Ferry to fetch its first byte with the same cookies (`POST /probe`). Links that work only once (the browser has just used them, like files from game server panels) and sites behind a browser check (Cloudflare) answer "no", so the browser keeps its download, which is already running.
 - **In Ferry.** A small window confirms the folder and the name, and what to do if the file already exists. Then a progress popup shows speed and time left, with **Pause** and **Cancel**, and **Open** or **Show in folder** when it's done.
 - **Debrid.** Caught downloads are sent marked as `caught`, and Ferry downloads them directly: the browser could already fetch them. Hoster links you send with the right-click menu go through your debrid service, if you have one set up.
 - **When Ferry is closed.** The extension starts it in the tray through native messaging, with `ferry.exe` as its own host. If the browser keeps its hosts in a job that ends their children, Ferry asks Explorer to start it instead, so it isn't killed when the host exits.
@@ -77,4 +78,5 @@ Ferry listens on `http://127.0.0.1:17860`, only on this computer. Web pages can'
 |---|---|---|
 | `POST /ping` | – | `{"app":"ferry","version":"…","active":n,"speed":bytes_per_s}` |
 | `POST /add` | `{"urls":[…], "filename", "referrer", "cookies", "userAgent", "dir", "size", "caught", "show"}` | Starts the downloads. `"caught": true` means the browser was already downloading it, so no debrid. `"show": true` brings the window up and uses the link bar instead, as a second `ferry.exe` does |
+| `POST /probe` | `{"url", "cookies", "referrer", "userAgent"}` | `{"ok": true}` if the link works for Ferry too, or `{"ok": false, "reason": "once" \| "check" \| "denied" \| "busy"}` and the browser keeps the download |
 | `POST /show` | – | Brings the window to the front |

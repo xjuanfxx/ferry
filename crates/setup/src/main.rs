@@ -403,6 +403,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = SetupWindow::new()?;
     ui.global::<L>().set_es(es);
     ui.set_uninstall(uninstall_mode);
+    ui.set_quick(update_mode);
     ui.set_version(VERSION.into());
     ui.set_install_dir(install_dir().display().to_string().into());
     let installed = install_dir().join("ferry.exe").is_file();
@@ -472,7 +473,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         // update: open Ferry and close by itself
                         if update_mode {
                             let w = ui.as_weak();
-                            slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
+                            slint::Timer::single_shot(std::time::Duration::from_millis(350), move || {
                                 if let Some(ui) = w.upgrade() {
                                     ui.invoke_finish();
                                 }
@@ -503,13 +504,18 @@ fn main() -> Result<(), slint::PlatformError> {
         let _ = slint::quit_event_loop();
     });
 
-    center_window(ui.window(), 760.0, 380.0);
+    if update_mode {
+        center_window(ui.window(), 440.0, 156.0);
+    } else {
+        center_window(ui.window(), 760.0, 380.0);
+    }
     ui.show()?;
     dark_border(ui.window());
     if update_mode {
         ui.set_opt_launch(true);
         let w = ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+        // Just long enough for the window to paint first.
+        slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
             if let Some(ui) = w.upgrade() {
                 ui.invoke_run();
             }

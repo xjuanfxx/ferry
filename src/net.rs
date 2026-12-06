@@ -4,6 +4,8 @@
 pub struct Response {
     pub status: u32,
     pub body: Vec<u8>,
+    /// The response headers, one per line ("Name: value").
+    pub headers: String,
 }
 
 impl Response {
@@ -29,15 +31,49 @@ pub fn form(pairs: &[(&str, &str)]) -> String {
     pairs.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&")
 }
 
+/// How a request is sent beyond the basics.
+struct Opts<'a> {
+    accept: &'a str,
+    /// Largest body accepted; 0 = don't read the body at all.
+    max: usize,
+    /// More request headers, each ending in CRLF.
+    headers: String,
+    /// User agent instead of "Ferry/x.y.z".
+    agent: Option<&'a str>,
+    /// Timeouts in milliseconds: (resolve, connect and send; receive).
+    timeouts: (i32, i32),
+}
+
+impl Default for Opts<'_> {
+    fn default() -> Self {
+        Opts { accept: "application/json", max: 16 << 20, headers: String::new(), agent: None, timeouts: (15000, 30000) }
+    }
+}
+
 /// One request. `body` is sent as a form when it is `Some`.
 /// `url` is `https://host[:port]/path?query` (plain `http://` only for tests).
 pub fn request(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>) -> Result<Response, String> {
-    send(method, url, bearer, body, "application/json", 16 << 20)
+    send(method, url, bearer, body, &Opts::default())
+}
+
+/// Asks for the first byte of a download the way the browser would (its
+/// cookies, page and user agent), to see whether the link works for someone
+/// other than the browser. Only the status and the headers are read.
+pub fn probe(url: &str, cookie: &str, referer: &str, agent: &str) -> Result<Response, String> {
+    let clean = |v: &str| !v.is_empty() && !v.contains(['\r', '\n']);
+    let mut headers = String::from("Range: bytes=0-0\r\n");
+    for (k, v) in [("Cookie", cookie), ("Referer", referer)] {
+        if clean(v) {
+            headers.push_str(&format!("{k}: {v}\r\n"));
+        }
+    }
+    let agent = clean(agent).then_some(agent);
+    send("GET", url, None, None, &Opts { accept: "*/*", max: 0, headers, agent, timeouts: (3000, 4000) })
 }
 
 /// Downloads a file of up to `max` bytes (redirects are followed).
 pub fn fetch(url: &str, max: usize) -> Result<Vec<u8>, String> {
-    let r = send("GET", url, None, None, "*/*", max)?;
+    let r = send("GET", url, None, None, &Opts { accept: "*/*", max, ..Default::default() })?;
     if r.status != 200 {
         return Err(format!("HTTP {}", r.status));
     }
@@ -45,7 +81,7 @@ pub fn fetch(url: &str, max: usize) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(windows)]
-fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, accept: &str, max: usize) -> Result<Response, String> {
+fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, o: &Opts) -> Result<Response, String> {
     use windows_sys::Win32::Networking::WinHttp::*;
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
@@ -75,12 +111,13 @@ fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, accep
     };
     let err = |what: &str| format!("{what} failed ({})", unsafe { windows_sys::Win32::Foundation::GetLastError() });
     unsafe {
-        let agent = wide(concat!("Ferry/", env!("CARGO_PKG_VERSION")));
+        let agent = wide(o.agent.unwrap_or(concat!("Ferry/", env!("CARGO_PKG_VERSION"))));
         let session = H(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0));
         if session.0.is_null() {
             return Err(err("WinHttpOpen"));
         }
-        WinHttpSetTimeouts(session.0, 8000, 8000, 15000, 30000);
+        let (t, rt) = o.timeouts;
+        WinHttpSetTimeouts(session.0, t.min(8000), t.min(8000), t, rt);
         let conn = H(WinHttpConnect(session.0, wide(host).as_ptr(), port, 0));
         if conn.0.is_null() {
             return Err(err("connect"));
@@ -91,7 +128,7 @@ fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, accep
         if req.0.is_null() {
             return Err(err("request"));
         }
-        let mut headers = format!("Accept: {accept}\r\n");
+        let mut headers = format!("Accept: {}\r\n{}", o.accept, o.headers);
         if let Some(t) = bearer {
             headers.push_str(&format!("Authorization: Bearer {t}\r\n"));
         }
@@ -122,8 +159,20 @@ fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, accep
             &mut size,
             std::ptr::null_mut(),
         );
+        // All the response headers, as text.
+        let mut hlen: u32 = 0;
+        WinHttpQueryHeaders(req.0, WINHTTP_QUERY_RAW_HEADERS_CRLF, std::ptr::null(), std::ptr::null_mut(), &mut hlen, std::ptr::null_mut());
+        let mut hbuf = vec![0u16; (hlen as usize).div_ceil(2) + 1];
+        let resp_headers = if hlen > 0
+            && WinHttpQueryHeaders(req.0, WINHTTP_QUERY_RAW_HEADERS_CRLF, std::ptr::null(), hbuf.as_mut_ptr() as *mut _, &mut hlen, std::ptr::null_mut()) != 0
+        {
+            String::from_utf16_lossy(&hbuf[..(hlen as usize / 2)])
+        } else {
+            String::new()
+        };
         let mut body = Vec::new();
-        loop {
+        let max = o.max;
+        while max > 0 {
             let mut avail: u32 = 0;
             if WinHttpQueryDataAvailable(req.0, &mut avail) == 0 || avail == 0 {
                 break;
@@ -139,12 +188,12 @@ fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, accep
                 return Err("response too large".into());
             }
         }
-        Ok(Response { status, body })
+        Ok(Response { status, body, headers: resp_headers })
     }
 }
 
 #[cfg(not(windows))]
-fn send(_method: &str, _url: &str, _bearer: Option<&str>, _body: Option<&str>, _accept: &str, _max: usize) -> Result<Response, String> {
+fn send(_method: &str, _url: &str, _bearer: Option<&str>, _body: Option<&str>, _o: &Opts) -> Result<Response, String> {
     Err("not supported on this platform".into())
 }
 

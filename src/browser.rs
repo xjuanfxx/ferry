@@ -166,6 +166,11 @@ fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
             let _ = slint::invoke_from_event_loop(on_show);
             reply(stream, "200 OK", &json!({ "ok": true }))
         }
+        ("POST", "/probe") => {
+            let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let why = probe(&s("url"), &s("cookies"), &s("referrer"), &s("userAgent"));
+            reply(stream, "200 OK", &json!({ "ok": why.is_none(), "reason": why.unwrap_or_default() }))
+        }
         ("POST", "/add") => {
             let Some(add) = parse_add(&v) else {
                 return reply(stream, "400 Bad Request", &json!({ "error": "no links" }));
@@ -174,6 +179,32 @@ fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
             reply(stream, "200 OK", &json!({ "ok": true }))
         }
         _ => reply(stream, "404 Not Found", &json!({ "error": "not found" })),
+    }
+}
+
+/// Before the extension takes a download away from the browser: does the
+/// link still work when Ferry asks for it with the browser's cookies? Some
+/// don't: links that work only once (the browser already used it, e.g. game
+/// server panels) or sites behind a browser check (Cloudflare). Then the
+/// browser keeps its download, which is already running. None = take it;
+/// Some(reason) = leave it: "once" (gone), "check" (browser check),
+/// "denied" or "busy". Anything unclear (no answer, a proxy set in Ferry
+/// that this check wouldn't use) means take it, as before.
+fn probe(url: &str, cookie: &str, referer: &str, agent: &str) -> Option<String> {
+    let l = url.to_ascii_lowercase();
+    if !(l.starts_with("http://") || l.starts_with("https://")) || crate::aria2::PROXY_SET.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let r = crate::net::probe(url, cookie, referer, agent).ok()?;
+    let h = r.headers.to_ascii_lowercase();
+    let challenge = h.contains("cf-mitigated: challenge");
+    match r.status {
+        _ if challenge => Some("check".into()),
+        200..=299 => None,
+        404 | 410 => Some("once".into()),
+        401 | 403 => Some("denied".into()),
+        429 => Some("busy".into()),
+        _ => None,
     }
 }
 

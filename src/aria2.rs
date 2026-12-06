@@ -112,6 +112,26 @@ static RETRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 /// every second (commands still wake the worker at once).
 pub static SLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// A proxy is set for the downloads (Settings → Downloads).
+pub static PROXY_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The browser's headers for links it sent (by link), kept for this session
+/// only so automatic tries and Retry still send its cookies. Never saved.
+static KEPT: std::sync::Mutex<Vec<(String, crate::browser::Extra)>> = std::sync::Mutex::new(Vec::new());
+
+fn browser_extra(url: &str) -> Option<crate::browser::Extra> {
+    let mut k = KEPT.lock().ok()?;
+    if let Some(x) = crate::browser::take_extra(url) {
+        k.retain(|(u, _)| u != url);
+        if k.len() >= 200 {
+            k.remove(0);
+        }
+        k.push((url.to_string(), x.clone()));
+        return Some(x);
+    }
+    k.iter().find(|(u, _)| u == url).map(|(_, x)| x.clone())
+}
+
 /// Magnets added with pause-metadata whose files haven't been asked yet (gids).
 static META: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
@@ -139,6 +159,16 @@ pub fn set_retries(n: u32) {
 /// name resolution, bad HTTP response (often 5xx) and server overloaded.
 fn retryable(code: &str) -> bool {
     matches!(code, "1" | "2" | "6" | "19" | "22" | "29")
+}
+
+/// The server answered "no" (HTTP 4xx such as 403 or 404): trying again
+/// won't change that, except for "timeout" (408) and "too many" (429).
+fn refused(error: &str) -> bool {
+    let e = error.trim();
+    e.strip_prefix("HTTP ")
+        .and_then(|c| c.get(..3))
+        .and_then(|c| c.parse::<u32>().ok())
+        .is_some_and(|c| (400..500).contains(&c) && c != 408 && c != 429)
 }
 
 /// What to do with a link once the debrid service has answered.
@@ -480,7 +510,7 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
         }
     }
     // Sent by the browser extension: the browser's cookies, page and user agent.
-    if let Some(x) = crate::browser::take_extra(url) {
+    if let Some(x) = browser_extra(url) {
         if !x.cookie.is_empty() {
             opts["header"] = json!([format!("Cookie: {}", x.cookie)]);
         }
@@ -839,6 +869,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             hist.touch();
         }
         Cmd::SetProxy(p) => {
+            PROXY_SET.store(!p.is_empty(), std::sync::atomic::Ordering::Relaxed);
             let _ = a.call("aria2.changeGlobalOption", vec![json!({"all-proxy": p})]);
         }
         Cmd::Files(gid, reply) => {
@@ -1154,6 +1185,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             let again = it.status == "error"
                 && !was_final
                 && retryable(&it.code)
+                && !refused(&it.error)
                 && !it.torrent
                 && rec.origin.is_empty()
                 && !crate::torrent::is_file(&rec.url)
@@ -1371,5 +1403,14 @@ mod tests {
         std::fs::write(d.join("noext"), b"x").unwrap();
         assert_eq!(free_name(&dir, "noext").as_deref(), Some("noext.1"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn refused_answers() {
+        assert!(refused("HTTP 404"));
+        assert!(refused("HTTP 403 Forbidden"));
+        assert!(!refused("HTTP 429"));
+        assert!(!refused("HTTP 503"));
+        assert!(!refused("Timeout"));
     }
 }

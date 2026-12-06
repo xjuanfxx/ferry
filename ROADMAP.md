@@ -152,6 +152,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 
 ### Fase 2 — Integración con el navegador
 - [x] Extensión para Chrome/Edge (Manifest V3) que intercepta descargas y las manda a Ferry (`extension/`, se carga sin empaquetar). Cancela la descarga del navegador y manda el enlace con cookies, página de origen y user agent; si Ferry está cerrado, el navegador descarga normal. Menú contextual «Download with Ferry» e interruptor en el botón de la barra.
+- [x] Enlaces que Ferry no puede usar se quedan en el navegador: antes de quitarle la descarga, Ferry pide el primer byte con las mismas cookies (`POST /probe`). Si responde 404/410 (enlaces de un solo uso que el navegador ya gastó, como los de paneles de servidores de juegos), 401/403, 429 o la comprobación de Cloudflare, el navegador sigue con su descarga.
   - Reenvía el referer, las cookies y el user-agent (necesario para descargas con sesión iniciada).
   - Captura por tipo de archivo y tamaño mínimo, y una lista de sitios excluidos.
 - [x] Endpoint HTTP local en `127.0.0.1:17860` (`/ping`, `/add`, `/show`). Exige la cabecera `X-Ferry` (obliga a un preflight CORS que siempre se rechaza) y rechaza orígenes de páginas web.
@@ -165,7 +166,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Ajuste: no mostrar la ventana de progreso; ignorar archivos pequeños o ciertos sitios.
 - [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
 - [x] Manejador del protocolo `magnet:` y asociación con archivos `.torrent` (opción del instalador: aparece en «Abrir con» y solo se queda con lo que ningún otro programa abre).
-- [x] **Ajustes → Navegador:** Ferry lleva la extensión dentro; al elegir el navegador la escribe en una carpeta, copia su ruta y abre la página de extensiones. Muestra si la extensión está conectada (y desde qué navegador).
+- [x] **Ajustes → Navegador:** Ferry lleva la extensión dentro; al elegir el navegador la escribe en una carpeta, copia su ruta y abre la página de extensiones. Muestra si la extensión está conectada (y desde qué navegador). Al abrir, Ferry reescribe la carpeta de la extensión si quedó vieja tras una actualización (el navegador la carga al reiniciarse o con «Recargar»).
 - [x] Popup de la extensión rediseñado con el estilo de la app: estado en vivo (descargas activas y velocidad), botón «Abrir Ferry», en inglés y español.
 
 ### Servicios debrid (como JDownloader)
@@ -193,14 +194,14 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Colas múltiples con prioridad.
 - [x] Proxy HTTP para las descargas (Ajustes → Descargas, `all-proxy` de aria2).
 - [x] Proxy SOCKS5 (`socks5://host:puerto`) y «Usar el proxy de Windows»: lee el proxy manual de Windows (Configuración → Red → Proxy). Los scripts automáticos (PAC) no se pueden usar con aria2.
-- [x] Reintentos automáticos: aria2 reintenta cada conexión (`--max-tries=5 --retry-wait=3`) y, si la descarga falla por la red, Ferry la vuelve a lanzar sola hasta N veces (3 por defecto, configurable) tras 5, 10, 20 s… sin avisar del error hasta el último intento.
+- [x] Reintentos automáticos: aria2 reintenta cada conexión (`--max-tries=5 --retry-wait=3`) y, si la descarga falla por la red, Ferry la vuelve a lanzar sola hasta N veces (3 por defecto, configurable) tras 5, 10, 20 s… sin avisar del error hasta el último intento. Los reintentos (y «Reintentar») conservan las cookies que mandó el navegador, solo en memoria. Un 4xx (403, 404…) no se reintenta, salvo 408 y 429, y el error se explica en palabras.
 - [x] «Comprobar checksum…» en el menú de una descarga completada: calcula el hash (por partes, sin cargar el archivo en memoria) y lo compara con el que pegues. SHA-256, SHA-1 o MD5 según la longitud de lo que pegues.
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
 
 ### Fase 5 — Pulido y distribución
 - [x] Instalador propio (`crates/setup`, Slint, sin Inno ni NSIS): instala para el usuario en `%LOCALAPPDATA%\Programs\Ferry` sin admin, con acceso en Inicio, entrada en Configuración → Aplicaciones y desinstalador; opciones de escritorio, iniciar con Windows y torrents. Diseño tipo tarjeta. La versión portable (zip) sigue disponible.
-- [x] Actualización en un clic: un Ferry instalado baja el `Ferry-Setup.exe` nuevo, lo comprueba con `SHA256SUMS.txt` y lo ejecuta con `--update` (cierra, instala y vuelve a abrir). Ajustes → Actualizaciones: «Comprobar ahora» y búsqueda automática opcional.
+- [x] Actualización en un clic: un Ferry instalado baja el `Ferry-Setup.exe` nuevo, lo comprueba con `SHA256SUMS.txt` y lo ejecuta con `--update` (cierra, instala y vuelve a abrir). Ajustes → Actualizaciones: «Comprobar ahora» y búsqueda automática opcional. La búsqueda automática se hace nada más abrir (si no hay red, reintenta cada minuto durante un rato) y luego cada 12 h. Al actualizar desde Ferry, el instalador sale en una ventana pequeña solo con el progreso: sin opciones (se mantienen las que había) ni pantalla final; abre Ferry y se cierra. Al abrir, Ferry borra de `%TEMP%` los instaladores que dejaron las actualizaciones anteriores.
 - [x] El motor (aria2-next) se actualiza solo desde sus releases de GitHub: misma versión mayor, comprobado con su archivo de checksums, se cambia el exe y se reinicia cuando no hay descargas en curso (si el nuevo no arranca, vuelve al anterior). El instalador no reemplaza un motor más nuevo por el que lleva dentro.
 - [ ] Canal beta de actualizaciones.
 - [x] La X pregunta la primera vez si dejar Ferry en la bandeja o salir (se cambia en Ajustes). Lista de categorías plegable (plegada por defecto).

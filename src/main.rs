@@ -232,7 +232,19 @@ fn error_text(e: &str) -> String {
     } else if e == "retry" {
         tr("Connection failed · trying again…", "Falló la conexión · reintentando…")
     } else {
-        e.to_string()
+        // aria2 says "HTTP 404" and the like: say what it means.
+        match e.trim().strip_prefix("HTTP ").and_then(|c| c.get(..3)) {
+            Some("404") | Some("410") => tr(
+                "The link no longer works (HTTP 404): it may have expired or work only once. Get a new one from the site",
+                "El enlace ya no funciona (HTTP 404): puede que haya caducado o solo sirviera una vez. Saca uno nuevo en la web",
+            ),
+            Some("401") | Some("403") => tr(
+                "The site refused the download (HTTP 403): it may need you signed in or a browser check. Download it from the browser",
+                "El sitio rechazó la descarga (HTTP 403): puede pedir iniciar sesión o una comprobación del navegador. Descárgalo desde el navegador",
+            ),
+            Some("429") => tr("The site is limiting downloads (HTTP 429): try again in a while", "El sitio está limitando las descargas (HTTP 429): prueba de nuevo en un rato"),
+            _ => e.to_string(),
+        }
     }
 }
 
@@ -2228,6 +2240,23 @@ fn main() {
             }
         });
     }
+    // Keep an extension folder written by an older Ferry up to date, and
+    // remove the installers earlier updates left in %TEMP% (one still
+    // running can't be deleted and is left for next time).
+    {
+        let dir = cfg_dir.clone();
+        std::thread::spawn(move || {
+            extension::refresh(&dir);
+            if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
+                for e in rd.flatten() {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n.starts_with("Ferry-Setup-") && n.ends_with(".exe") {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
+            }
+        });
+    }
     // Settings → Browser: write the extension, copy its folder, open the browser.
     {
         let w = ui.as_weak();
@@ -3053,30 +3082,43 @@ fn main() {
         TRAY.with(|slot| *slot.borrow_mut() = t);
     }
 
-    // Look for a new version shortly after start, then twice a day. The
-    // engine (aria2-next) updates itself when automatic checks are on.
+    // Look for a new version right at start (off the UI thread), then twice
+    // a day. With no connection yet (e.g. just signed in), try again every
+    // minute for a while. The engine (aria2-next) updates itself when
+    // automatic checks are on.
     {
         let w = ui.as_weak();
         let tx: Sender<Cmd> = (*tx).clone();
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(4));
             let mut found = false;
+            let mut failures = 0;
             loop {
+                let mut wait = 12 * 3600;
                 if AUTO_UPDATE.load(Ordering::Relaxed) {
                     if !found {
-                        if let Ok(Some(r)) = update::check() {
-                            found = true;
-                            let w = w.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(ui) = w.upgrade() {
-                                    found_update(&ui, r, true);
-                                }
-                            });
+                        match update::check() {
+                            Ok(Some(r)) => {
+                                found = true;
+                                let w = w.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(ui) = w.upgrade() {
+                                        found_update(&ui, r, true);
+                                    }
+                                });
+                            }
+                            Ok(None) => failures = 0,
+                            Err(_) if failures < 30 => {
+                                failures += 1;
+                                wait = 60;
+                            }
+                            Err(_) => {}
                         }
                     }
-                    check_engine(w.clone(), tx.clone(), true);
+                    if wait > 60 {
+                        check_engine(w.clone(), tx.clone(), true);
+                    }
                 }
-                std::thread::sleep(std::time::Duration::from_secs(12 * 3600));
+                std::thread::sleep(std::time::Duration::from_secs(wait));
             }
         });
     }

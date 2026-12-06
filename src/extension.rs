@@ -33,6 +33,20 @@ pub fn unpack(data_dir: &std::path::Path, browser: i32) -> Result<PathBuf, Strin
     Ok(dir)
 }
 
+/// After an update: rewrite the extension folders written before, if this
+/// Ferry carries a different extension. The browser loads the new files when
+/// it restarts (or with Reload on its extensions page).
+pub fn refresh(data_dir: &std::path::Path) {
+    for (folder, manifest, browser) in [("extension-chrome", CHROME_MANIFEST, 0), ("extension-firefox", FIREFOX_MANIFEST, 3)] {
+        let dir = data_dir.join(folder);
+        let Ok(old) = std::fs::read(dir.join("manifest.json")) else { continue };
+        let stale = old != manifest || SHARED.iter().any(|(name, data)| std::fs::read(dir.join(name)).ok().as_deref() != Some(*data));
+        if stale {
+            let _ = unpack(data_dir, browser);
+        }
+    }
+}
+
 /// Opens the browser on its extensions page (or Firefox's debugging page).
 pub fn open_browser(browser: i32) {
     let (exe, page) = match browser {

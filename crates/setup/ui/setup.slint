@@ -173,14 +173,17 @@ export component SetupWindow inherits Window {
     title: root.uninstall ? "Ferry uninstall" : "Ferry Setup";
     icon: @image-url("../../../assets/logo-256.png");
     no-frame: true;
-    width: 760px;
-    height: 380px;
+    width: root.quick ? 440px : 760px;
+    height: root.quick ? 156px : 380px;
     background: Theme.bg;
     default-font-family: "Segoe UI Variable Text";
     default-font-size: 14px;
 
     in property <bool> uninstall;
     in property <bool> updating;
+    // Started by Ferry to update itself: a small window with only the
+    // progress (the options and the final screen aren't needed).
+    in property <bool> quick;
     in property <bool> payload-ok: true;
     in property <bool> ferry-open;
     in property <string> version;
@@ -202,7 +205,63 @@ export component SetupWindow inherits Window {
     callback minimize();
     callback drag();
 
-    HorizontalLayout {
+    if root.quick: Rectangle {
+        background: @linear-gradient(160deg, #1b1610 0%, #110f0c 45%, #0c0c0e 100%);
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    root.drag();
+                }
+            }
+        }
+        VerticalLayout {
+            padding: 22px;
+            padding-top: 20px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 13px;
+                Logo { size: 40px; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.stage == 3 ? L.t("The update failed", "La actualización falló") : root.stage == 2 ? L.t("Ferry is up to date", "Ferry está actualizado") : L.t("Updating Ferry", "Actualizando Ferry");
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: root.stage == 3 ? Theme.bad : Theme.bright;
+                    }
+                    Text { text: "v" + root.version; font-family: Theme.mono; font-size: 11.5px; color: Theme.dim; }
+                }
+            }
+            if root.stage < 3: VerticalLayout {
+                spacing: 8px;
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #232328;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * (root.stage == 2 ? 1.0 : max(0.04, root.progress));
+                        border-radius: 3px;
+                        background: @linear-gradient(90deg, #d99a4e 0%, #f2c483 100%);
+                        animate width { duration: 220ms; easing: ease-out; }
+                    }
+                }
+                HorizontalLayout {
+                    Text { text: root.status; font-size: 12px; color: Theme.dim; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: Math.round((root.stage == 2 ? 1.0 : root.progress) * 100) + " %"; font-family: Theme.mono; font-size: 11.5px; color: Theme.dim; }
+                }
+            }
+            if root.stage == 3: HorizontalLayout {
+                spacing: 10px;
+                Text { text: root.status; font-size: 12px; color: Theme.dim; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                Btn { text: L.t("Close", "Cerrar"); min-width: 90px; clicked => { root.finish(); } }
+            }
+        }
+    }
+
+    if !root.quick: HorizontalLayout {
         // ── brand panel
         Rectangle {
             width: 288px;
@@ -462,12 +521,26 @@ export component SetupWindow inherits Window {
         }
     }
 
-    HorizontalLayout {
+    if !root.quick: HorizontalLayout {
         x: root.width - 92px;
         y: 0;
         width: 92px;
         height: 34px;
         WinBtn { icon: "\u{E921}"; clicked => { root.minimize(); } }
         WinBtn { icon: "\u{E8BB}"; close: true; clicked => { root.close-window(); } }
+    }
+    // While updating only minimize: closing halfway would leave Ferry half replaced.
+    if root.quick: WinBtn {
+        x: root.width - 46px;
+        y: 0;
+        icon: root.stage == 3 ? "\u{E8BB}" : "\u{E921}";
+        close: root.stage == 3;
+        clicked => {
+            if (root.stage == 3) {
+                root.close-window();
+            } else {
+                root.minimize();
+            }
+        }
     }
 }
