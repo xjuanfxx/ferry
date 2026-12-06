@@ -84,6 +84,9 @@ pub enum Cmd {
     /// A magnet paused after its metadata: download these files (all if
     /// empty) and start it.
     StartPicked(String, Vec<usize>),
+    /// The file question for this magnet was dismissed: it stays paused and
+    /// isn't asked again.
+    SkipPick(String),
     /// Nothing to do: just poll now (the window was shown again).
     Wake,
     /// A new aria2-next was put in place (engine.rs): restart it once
@@ -504,6 +507,7 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
             added: now(),
             status: "waiting".into(),
             origin: origin.to_string(),
+            ask: meta,
             ..Default::default()
         });
         return Some(gid);
@@ -706,6 +710,13 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
         }
         Cmd::Resume(gids) => {
+            // A magnet still stopped by pause-metadata (its question was
+            // dismissed) with no files picked: see select_all.
+            for g in gids.iter().filter(|g| st(g) == "paused") {
+                if hist.get(g).is_some_and(|r| r.url.starts_with("magnet:") && r.select.is_empty()) {
+                    select_all(a, g);
+                }
+            }
             let calls: Vec<_> = gids
                 .iter()
                 .filter(|g| st(g) == "paused")
@@ -866,17 +877,36 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             let list = idx.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
             // aria2-next keeps the pieces of files left out in a hidden
             // .<hash>.parts file, removed when it finishes (see merge).
-            let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list})]);
+            let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list.clone()})]);
+            if let Some(r) = hist.get_mut(&gid) {
+                r.select = list;
+            }
+            hist.touch();
             if running {
                 let _ = a.call("aria2.unpause", vec![json!(gid)]);
             }
         }
         Cmd::StartPicked(gid, idx) => {
-            if !idx.is_empty() {
+            if idx.is_empty() {
+                select_all(a, &gid);
+            } else {
                 let list = idx.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
                 let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list})]);
+                if let Some(r) = hist.get_mut(&gid) {
+                    r.select = list;
+                }
             }
             let _ = a.call("aria2.unpause", vec![json!(gid)]);
+            if let Some(r) = hist.get_mut(&gid) {
+                r.ask = false;
+            }
+            hist.touch();
+        }
+        Cmd::SkipPick(gid) => {
+            if let Some(r) = hist.get_mut(&gid) {
+                r.ask = false;
+            }
+            hist.touch();
         }
         Cmd::Wake | Cmd::RestartEngine | Cmd::Quit => {}
     }
@@ -976,6 +1006,21 @@ fn name_from_url(url: &str) -> String {
     if last.is_empty() { url.to_string() } else { last.to_string() }
 }
 
+/// Before starting a magnet that pause-metadata stopped: set its files
+/// explicitly. aria2-next 3.1 never marks such a download complete (it stays
+/// "active" at 100 %) unless select-file changed before it was unpaused.
+fn select_all(a: &Aria2, gid: &str) {
+    let n = a
+        .call("aria2.getFiles", vec![json!(gid)])
+        .ok()
+        .and_then(|v| v.as_array().map(|f| f.iter().filter(|x| !x.get("path").and_then(Value::as_str).unwrap_or("").starts_with("[METADATA]")).count()))
+        .unwrap_or(0);
+    if n > 0 {
+        let list = (1..=n).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+        let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list})]);
+    }
+}
+
 /// "name.1.ext", "name.2.ext"… like aria2's own renaming, if `name` is taken
 /// in `dir`. None when the name is free (or not a usable file name).
 fn free_name(dir: &str, name: &str) -> Option<String> {
@@ -1047,7 +1092,11 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
                         let name = v.pointer("/bittorrent/info/name").and_then(Value::as_str).unwrap_or(&it.name).to_string();
                         pick.push((g.clone(), name));
                     } else {
+                        let _ = a.call("aria2.changeOption", vec![json!(g), json!({"select-file": "1"})]);
                         let _ = a.call("aria2.unpause", vec![json!(g)]);
+                        if let Some(r) = hist.get_mut(g) {
+                            r.ask = false;
+                        }
                     }
                     false
                 }
@@ -1219,6 +1268,10 @@ pub fn run_worker(
         }
     };
     let mut hist = History::load(data_dir.join("history.json"));
+    // Magnets still waiting for their files from the last run: ask again.
+    if let Ok(mut m) = META.lock() {
+        m.extend(hist.recs.iter().filter(|r| r.ask && !r.is_final()).map(|r| r.gid.clone()));
+    }
     let mut status: HashMap<String, String> = HashMap::new();
     let mut first = true;
     let mut parallel: Option<u32> = None;

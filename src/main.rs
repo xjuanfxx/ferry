@@ -1752,6 +1752,8 @@ fn magnet_pick_done(ui: &AppWindow, start: bool) {
     if let Some(tx) = app_tx() {
         if start && !idx.is_empty() {
             let _ = tx.send(Cmd::StartPicked(gid, if all { vec![] } else { idx }));
+        } else {
+            let _ = tx.send(Cmd::SkipPick(gid));
         }
     }
     ui.set_files_pre(false);
