@@ -35,6 +35,10 @@ pub struct Item {
     pub connections: u32,
     /// A magnet's metadata download hands over to the real one (aria2's followedBy).
     pub followed_by: Option<String>,
+    /// aria2's error code when it failed ("" otherwise).
+    pub code: String,
+    /// Peer to peer (a torrent or magnet).
+    pub torrent: bool,
 }
 
 #[derive(Default)]
@@ -66,10 +70,39 @@ pub enum Cmd {
     Retry(Vec<String>),
     /// Stop unfinished downloads, remove them and delete their partial files.
     Cancel(Vec<String>),
+    /// Proxy for every download ("" = none), e.g. http://host:8080.
+    SetProxy(String),
+    /// The files inside a torrent, answered on the channel.
+    Files(String, Sender<Vec<TFile>>),
+    /// Download only these files of a torrent (1-based indexes, as aria2 counts).
+    SelectFiles(String, Vec<usize>),
     /// A new aria2-next was put in place (engine.rs): restart it once
     /// nothing is downloading. Downloads resume from the saved session.
     RestartEngine,
     Quit,
+}
+
+/// One file inside a torrent.
+#[derive(Clone, Debug)]
+pub struct TFile {
+    pub index: usize,
+    pub path: String,
+    pub size: u64,
+    pub selected: bool,
+}
+
+/// How many times a download that failed for a network reason is tried
+/// again on its own (Settings → Downloads).
+static RETRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(3);
+
+pub fn set_retries(n: u32) {
+    RETRIES.store(n.min(10), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// aria2 error codes worth another try: unknown, timeout, network problem,
+/// name resolution, bad HTTP response (often 5xx) and server overloaded.
+fn retryable(code: &str) -> bool {
+    matches!(code, "1" | "2" | "6" | "19" | "22" | "29")
 }
 
 /// What to do with a link once the debrid service has answered.
@@ -185,6 +218,8 @@ fn parse_item(v: &Value) -> Item {
         connections: num(&v["connections"]) as u32,
         followed_by: v.get("followedBy").and_then(|f| f.get(0)).and_then(|g| g.as_str()).map(str::to_string),
         limit: 0,
+        code: s("errorCode"),
+        torrent: v.get("bittorrent").is_some(),
     }
 }
 
@@ -228,6 +263,9 @@ impl Aria2 {
             "--max-connection-per-server=16".to_string(),
             "--min-split-size=1M".to_string(),
             "--file-allocation=none".to_string(),
+            // Retry a dropped connection a few times before giving up.
+            "--max-tries=5".to_string(),
+            "--retry-wait=3".to_string(),
             "--auto-file-renaming=true".to_string(),
             "--console-log-level=error".to_string(),
             "--summary-interval=0".to_string(),
@@ -370,7 +408,7 @@ impl Aria2 {
     }
 }
 
-fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool, origin: &str) {
+fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool, origin: &str) -> Option<String> {
     let conns = conns.clamp(1, 16);
     let mut opts = json!({
         "dir": dir,
@@ -401,7 +439,7 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
     }
     if let Ok(Value::String(gid)) = a.call("aria2.addUri", vec![json!([url]), opts]) {
         hist.insert(Rec {
-            gid,
+            gid: gid.clone(),
             url: url.to_string(),
             dir: dir.to_string(),
             out: out.to_string(),
@@ -411,7 +449,9 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
             origin: origin.to_string(),
             ..Default::default()
         });
+        return Some(gid);
     }
+    None
 }
 
 /// Adds a .torrent file (peer to peer).
@@ -534,7 +574,9 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                             failed(hist, ph, &url, &job.dir, name_from_url(&url), job.conns, e);
                         }
                     }
-                    None => add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, ""),
+                    None => {
+                        add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, "");
+                    }
                 },
                 Outcome::Links(links) => {
                     // The name typed in the Add window wins over the service's,
@@ -707,7 +749,106 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
             hist.touch();
         }
+        Cmd::SetProxy(p) => {
+            let _ = a.call("aria2.changeGlobalOption", vec![json!({"all-proxy": p})]);
+        }
+        Cmd::Files(gid, reply) => {
+            let files = a
+                .call("aria2.getFiles", vec![json!(gid)])
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .map(|f| TFile {
+                    index: f.get("index").and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0),
+                    path: f.get("path").and_then(Value::as_str).unwrap_or("").to_string(),
+                    size: num(&f["length"]),
+                    selected: f.get("selected").and_then(Value::as_str) != Some("false"),
+                })
+                .filter(|f| f.index > 0 && !f.path.starts_with("[METADATA]"))
+                .collect();
+            let _ = reply.send(files);
+        }
+        Cmd::SelectFiles(gid, idx) => {
+            if idx.is_empty() {
+                return;
+            }
+            // aria2 only takes a new file choice while the download is paused.
+            let running = matches!(st(&gid), "active" | "waiting");
+            if running {
+                let _ = a.call("aria2.forcePause", vec![json!(gid)]);
+                for _ in 0..40 {
+                    let s = a.call("aria2.tellStatus", vec![json!(gid), json!(["status"])]).ok();
+                    if s.as_ref().and_then(|v| v.get("status")).and_then(Value::as_str) != Some("active") {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            let list = idx.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+            // Files left out are deleted when it finishes (no half-downloaded leftovers).
+            let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list, "bt-remove-unselected-file": "true"})]);
+            if running {
+                let _ = a.call("aria2.unpause", vec![json!(gid)]);
+            }
+        }
         Cmd::RestartEngine | Cmd::Quit => {}
+    }
+}
+
+/// The schedule: outside its window pause what runs and mark it held; inside,
+/// resume what it held (see schedule.rs).
+fn hold(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
+    if crate::schedule::closed_now() {
+        let run: Vec<String> = status.iter().filter(|(_, s)| matches!(s.as_str(), "active" | "waiting")).map(|(g, _)| g.clone()).collect();
+        if run.is_empty() {
+            return;
+        }
+        let _ = a.multicall(run.iter().map(|g| ("aria2.forcePause", vec![json!(g)])).collect());
+        for g in &run {
+            if let Some(r) = hist.get_mut(g) {
+                r.held = true;
+            }
+        }
+        hist.touch();
+    } else {
+        let held: Vec<String> = hist.recs.iter().filter(|r| r.held).map(|r| r.gid.clone()).collect();
+        if held.is_empty() {
+            return;
+        }
+        let calls: Vec<_> = held
+            .iter()
+            .filter(|g| status.get(*g).map(|s| s == "paused").unwrap_or(false))
+            .map(|g| ("aria2.unpause", vec![json!(g)]))
+            .collect();
+        if !calls.is_empty() {
+            let _ = a.multicall(calls);
+        }
+        for r in hist.recs.iter_mut() {
+            r.held = false;
+        }
+        hist.touch();
+    }
+}
+
+/// Failed downloads whose next automatic try is due: add them again, keeping
+/// their place in the list and counting the tries.
+fn retry_due(a: &Aria2, hist: &mut History) {
+    let t = now();
+    let due: Vec<Rec> = hist.recs.iter().filter(|r| r.retry_at > 0 && r.retry_at <= t && r.status == "error").cloned().collect();
+    for r in due {
+        hist.remove(&r.gid);
+        if let Some(gid) = add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin) {
+            if let Some(n) = hist.get_mut(&gid) {
+                n.tries = r.tries + 1;
+                n.added = r.added;
+                n.limit = r.limit;
+            }
+            if r.limit > 0 {
+                let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"max-download-limit": r.limit.to_string()})]);
+            }
+        }
+        hist.touch();
     }
 }
 
@@ -815,7 +956,19 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         let was_final = rec.is_final();
         rec.status = it.status.clone();
         if it.status == "complete" || it.status == "error" {
-            if !was_final {
+            // A network failure on a plain link: try again on its own a few
+            // times (5 s, 10 s, 20 s…) before telling anyone it failed.
+            let again = it.status == "error"
+                && !was_final
+                && retryable(&it.code)
+                && !it.torrent
+                && rec.origin.is_empty()
+                && !crate::torrent::is_file(&rec.url)
+                && rec.tries < RETRIES.load(std::sync::atomic::Ordering::Relaxed);
+            if again {
+                rec.retry_at = t + (5u64 << rec.tries.min(6));
+            }
+            if !was_final && !again {
                 ended.push(crate::notify::Notice {
                     gid: it.gid.clone(),
                     name: if rec.name.is_empty() { name_from_url(&rec.url) } else { rec.name.clone() },
@@ -824,7 +977,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
                     error: it.error.clone(),
                 });
             }
-            rec.error = it.error.clone();
+            rec.error = if again { "retry".into() } else { it.error.clone() };
             rec.finished = t;
             finished.push(it.gid.clone());
         } else {
@@ -887,6 +1040,8 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         connections: 0,
         limit: 0,
         followed_by: None,
+        code: String::new(),
+        torrent: crate::torrent::is_file(&r.url) || r.url.starts_with("magnet:") || r.origin.starts_with("magnet:"),
     }));
     Snapshot { items, down, up, error: None }
 }
@@ -917,6 +1072,7 @@ pub fn run_worker(
     let mut first = true;
     let mut parallel: Option<u32> = None;
     let mut limit: Option<u64> = None;
+    let mut proxy: Option<String> = None;
     let mut restart = false;
     'outer: loop {
         // Poll right away on start so the list (and history) shows immediately.
@@ -937,6 +1093,9 @@ pub fn run_worker(
                             if let Cmd::SetLimit(n) = c {
                                 limit = Some(n);
                             }
+                            if let Cmd::SetProxy(p) = &c {
+                                proxy = Some(p.clone());
+                            }
                             handle(&a, &mut hist, &status, &me, c);
                         }
                     }
@@ -944,6 +1103,8 @@ pub fn run_worker(
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
+        hold(&a, &mut hist, &status);
+        retry_due(&a, &mut hist);
         match a.poll() {
             Ok(snap) => {
                 status = snap.items.iter().map(|i| (i.gid.clone(), i.status.clone())).collect();
@@ -977,6 +1138,9 @@ pub fn run_worker(
             }
             if let Some(n) = limit {
                 handle(&a, &mut hist, &status, &me, Cmd::SetLimit(n));
+            }
+            if let Some(p) = proxy.clone() {
+                handle(&a, &mut hist, &status, &me, Cmd::SetProxy(p));
             }
         }
     }

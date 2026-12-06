@@ -17,6 +17,9 @@ mod torrent;
 mod engine;
 mod sound;
 mod notify;
+mod schedule;
+mod power;
+mod checksum;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -223,6 +226,8 @@ fn target_dir(base: &str, file: &str, sort: bool) -> String {
 fn error_text(e: &str) -> String {
     if e == "interrupted" || e == "Interrumpida" {
         tr("Interrupted", "Interrumpida")
+    } else if e == "retry" {
+        tr("Connection failed · trying again…", "Falló la conexión · reintentando…")
     } else {
         e.to_string()
     }
@@ -276,6 +281,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
         state: st,
         kind: kind_of(&i.name),
         selected,
+        torrent: i.torrent,
     }
 }
 
@@ -582,8 +588,16 @@ fn push_speed(ui: &AppWindow, down: u64, up: u64) {
             ui.set_global_area(area.into());
             let active = s.items.iter().filter(|i| state_of(i) == 0).count();
             let mut sub = format!("{active} {}", if active == 1 { tr("active", "activa") } else { tr("active", "activas") });
+            if active == 0 && schedule::closed_now() {
+                sub = tr(&format!("Paused until {}", schedule::opens_at()), &format!("En pausa hasta las {}", schedule::opens_at()));
+            }
             if up > 0 {
                 sub.push_str(&format!("  ·  ↑ {}/s", human(up)));
+            }
+            match power::get() {
+                1 => sub.push_str(&tr("  ·  then sleep", "  ·  luego suspender")),
+                2 => sub.push_str(&tr("  ·  then shut down", "  ·  luego apagar")),
+                _ => {}
             }
             #[cfg(windows)]
             TRAY.with(|t| {
@@ -1004,6 +1018,10 @@ fn tray_labels() {
         tr("Speed limit", "Límite de velocidad"),
         tr("No limit", "Sin límite"),
         tr("Custom…", "Personalizado…"),
+        tr("When downloads finish", "Al terminar las descargas"),
+        tr("Do nothing", "No hacer nada"),
+        tr("Sleep", "Suspender"),
+        tr("Shut down", "Apagar"),
     ]);
 }
 
@@ -1177,6 +1195,10 @@ fn on_tray(ev: tray::TrayEvent) {
             tray::TrayEvent::Show => show_window(&ui),
             tray::TrayEvent::NoticeClick => notice_clicked(&ui),
             tray::TrayEvent::Limit(b) => set_global_limit(b),
+            tray::TrayEvent::WhenDone(v) => {
+                power::set(v);
+                ui.set_set_when_done(v);
+            }
             tray::TrayEvent::LimitCustom => {
                 show_window(&ui);
                 open_limit(&ui, None);
@@ -1471,6 +1493,180 @@ fn on_browser_show() {
     });
 }
 
+// ---------- when downloads finish ----------
+
+thread_local! {
+    /// Something was downloading or queued at the last snapshot.
+    static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Completed downloads at the last snapshot, and whether one finished
+    /// while the action was set (removing the last download is not finishing).
+    static COMPLETED: std::cell::Cell<(usize, bool)> = const { std::cell::Cell::new((0, false)) };
+    static POWER_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+}
+
+/// After each snapshot: everything just finished and a "when done" action is
+/// set → a minute's countdown, then sleep or shut down.
+fn check_done(ui: &AppWindow) {
+    let busy = ST.with(|s| {
+        s.borrow().as_ref().map(|s| s.items.iter().any(|i| state_of(i) <= 1 || i.error == "retry")).unwrap_or(false)
+    });
+    let was = BUSY.with(|b| b.replace(busy));
+    let done = ST.with(|s| s.borrow().as_ref().map(|s| s.items.iter().filter(|i| state_of(i) == 4).count()).unwrap_or(0));
+    let (before, mut seen) = COMPLETED.with(|c| c.get());
+    seen = power::get() != 0 && (seen || done > before);
+    // A schedule pause is not "finished".
+    let fire = was && !busy && seen && !schedule::closed_now();
+    COMPLETED.with(|c| c.set((done, seen && !fire)));
+    if fire {
+        start_power(ui);
+    }
+}
+
+fn stop_power(ui: &AppWindow) {
+    POWER_TIMER.with(|t| t.borrow_mut().take());
+    ui.set_show_power(false);
+}
+
+fn start_power(ui: &AppWindow) {
+    let what = power::get();
+    power::set(0);
+    ui.set_set_when_done(0);
+    ui.set_power_what(what);
+    ui.set_power_left(60);
+    #[cfg(windows)]
+    show_window(ui);
+    ui.set_show_power(true);
+    let w = ui.as_weak();
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
+        let Some(ui) = w.upgrade() else { return };
+        let left = ui.get_power_left() - 1;
+        ui.set_power_left(left.max(0));
+        if left <= 0 {
+            stop_power(&ui);
+            power::act(what);
+        }
+    });
+    POWER_TIMER.with(|t| *t.borrow_mut() = Some(timer));
+}
+
+// ---------- torrent files ----------
+
+thread_local! {
+    static FILES: RefCell<(String, Vec<aria2::TFile>)> = const { RefCell::new((String::new(), Vec::new())) };
+    static FILE_ROWS: Rc<VecModel<FileRow>> = Rc::new(VecModel::default());
+}
+
+fn file_row(f: &aria2::TFile, dir: &str) -> FileRow {
+    let p = f.path.replace('/', "\\");
+    let d = dir.replace('/', "\\");
+    let name = p.strip_prefix(&d).map(|x| x.trim_start_matches('\\').to_string()).unwrap_or(p);
+    FileRow { name: name.into(), size: human(f.size).into(), on: f.selected }
+}
+
+fn open_files(ui: &AppWindow, gid: String, tx: Sender<Cmd>) {
+    let (name, dir) = ST.with(|s| {
+        s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.gid == gid).map(|i| (i.name.clone(), i.dir.clone()))).unwrap_or_default()
+    });
+    FILE_ROWS.with(|m| {
+        m.set_vec(vec![]);
+        ui.set_files(ModelRc::from(m.clone()));
+    });
+    FILES.with(|f| *f.borrow_mut() = (gid.clone(), vec![]));
+    ui.set_files_name(name.into());
+    ui.set_files_loading(true);
+    ui.set_show_files(true);
+    let w = ui.as_weak();
+    std::thread::spawn(move || {
+        let (stx, srx) = channel();
+        let _ = tx.send(Cmd::Files(gid.clone(), stx));
+        let list = srx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            if FILES.with(|f| f.borrow().0 != gid) {
+                return;
+            }
+            FILE_ROWS.with(|m| m.set_vec(list.iter().map(|f| file_row(f, &dir)).collect::<Vec<_>>()));
+            FILES.with(|f| f.borrow_mut().1 = list);
+            ui.set_files_loading(false);
+        });
+    });
+}
+
+fn files_set(i: Option<usize>, on: Option<bool>) {
+    FILES.with(|f| {
+        let mut f = f.borrow_mut();
+        FILE_ROWS.with(|m| {
+            for (n, t) in f.1.iter_mut().enumerate() {
+                if i.is_none() || i == Some(n) {
+                    t.selected = on.unwrap_or(!t.selected);
+                    if let Some(mut r) = m.row_data(n) {
+                        r.on = t.selected;
+                        m.set_row_data(n, r);
+                    }
+                }
+            }
+        });
+    });
+}
+
+// ---------- SHA-256 ----------
+
+thread_local! {
+    /// Stops the running hash when the dialog closes.
+    static HASH_STOP: RefCell<Option<std::sync::Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+fn hash_compare(ui: &AppWindow) {
+    let want = checksum::clean(&ui.get_hash_expected());
+    let have = ui.get_hash_value().to_string();
+    ui.set_hash_result(if want.is_empty() || have.is_empty() { 0 } else if want == have { 1 } else { 2 });
+}
+
+fn open_hash(ui: &AppWindow, gid: &str) {
+    let Some((path, _)) = item_path(gid) else { return };
+    if path.is_empty() || !Path::new(&path).is_file() {
+        return;
+    }
+    let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if let Some(old) = HASH_STOP.with(|h| h.borrow_mut().take()) {
+        old.store(true, Ordering::Relaxed);
+    }
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    HASH_STOP.with(|h| *h.borrow_mut() = Some(stop.clone()));
+    ui.set_hash_name(name.into());
+    ui.set_hash_value("".into());
+    ui.set_hash_progress(0.0);
+    ui.set_hash_result(0);
+    ui.set_hash_expected("".into());
+    ui.set_show_hash(true);
+    let w = ui.as_weak();
+    std::thread::spawn(move || {
+        let w2 = w.clone();
+        let stop2 = stop.clone();
+        let r = checksum::sha256_file(Path::new(&path), move |f| {
+            let w = w2.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w.upgrade() {
+                    ui.set_hash_progress(f);
+                }
+            });
+            !stop2.load(Ordering::Relaxed)
+        });
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            match r {
+                Ok(h) => ui.set_hash_value(h.into()),
+                Err(e) => ui.set_hash_value(e.into()),
+            }
+            hash_compare(&ui);
+        });
+    });
+}
+
 fn main() {
     // Started by the browser as its native messaging host (see host.rs).
     if host::is_host_launch() {
@@ -1538,6 +1734,12 @@ fn main() {
     sound::set_enabled(settings.borrow().get("sounds").and_then(|v| v.as_bool()).unwrap_or(true));
     notify::set_enabled(settings.borrow().get("notify").and_then(|v| v.as_bool()).unwrap_or(true));
     AUTO_UPDATE.store(settings.borrow().get("auto_update").and_then(|v| v.as_bool()).unwrap_or(true), Ordering::Relaxed);
+    {
+        let s = settings.borrow();
+        let t = |k: &str, d: u32| s.get(k).and_then(|v| v.as_str()).and_then(schedule::parse).unwrap_or(d);
+        schedule::set(s.get("sched_on").and_then(|v| v.as_bool()).unwrap_or(false), t("sched_from", 60), t("sched_to", 420));
+        aria2::set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as u32);
+    }
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     {
         let w = ui.as_weak();
@@ -1606,6 +1808,7 @@ fn main() {
                         });
                         push_speed(&ui, snap.down, snap.up);
                         refresh(&ui);
+                        check_done(&ui);
                     });
                 });
             }))
@@ -1622,6 +1825,9 @@ fn main() {
         }
     };
     let _ = tx.send(Cmd::SetParallel(parallel as u32));
+    if let Some(p) = settings.borrow().get("proxy").and_then(|v| v.as_str()).filter(|p| !p.is_empty()) {
+        let _ = tx.send(Cmd::SetProxy(p.to_string()));
+    }
     // Command line: ferry.exe [--dir=FOLDER] URL...
     {
         let (urls, dir) = cli_links();
@@ -1832,7 +2038,7 @@ fn main() {
         let w = ui.as_weak();
         ext_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(1500), move || {
             if let Some(ui) = w.upgrade() {
-                if ui.get_show_settings() && ui.get_settings_tab() == 1 {
+                if ui.get_show_settings() && ui.get_settings_tab() == 2 {
                     refresh_extension_status(&ui);
                 }
             }
@@ -2033,6 +2239,8 @@ fn main() {
                 }
                 "delete" => ask_remove(&w.unwrap(), &pending, sel, true),
                 "limit" => open_limit(&w.unwrap(), Some(sel)),
+                "files" => open_files(&w.unwrap(), gid, (*tx).clone()),
+                "hash" => open_hash(&w.unwrap(), &gid),
                 _ => {}
             }
         });
@@ -2342,6 +2550,13 @@ fn main() {
                 ui.set_set_notify(s.get("notify").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_torrents(s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_skip(s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or("").into());
+                let t = |k: &str, d: u32| schedule::fmt(s.get(k).and_then(|v| v.as_str()).and_then(schedule::parse).unwrap_or(d));
+                ui.set_set_sched_on(s.get("sched_on").and_then(|v| v.as_bool()).unwrap_or(false));
+                ui.set_set_sched_from(t("sched_from", 60).into());
+                ui.set_set_sched_to(t("sched_to", 420).into());
+                ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
+                ui.set_set_proxy(s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").into());
+                ui.set_set_when_done(power::get());
             }
             refresh_extension_status(&ui);
         });
@@ -2370,8 +2585,27 @@ fn main() {
             let debrid_torrents = ui.get_set_debrid_torrents();
             let debrid_skip = debrid::skip_list(&ui.get_set_debrid_skip()).join(", ");
             debrid::set_rules(debrid_torrents, &debrid_skip);
+            let sched_on = ui.get_set_sched_on();
+            let from = schedule::parse(&ui.get_set_sched_from()).unwrap_or(60);
+            let to = schedule::parse(&ui.get_set_sched_to()).unwrap_or(420);
+            schedule::set(sched_on, from, to);
+            let retries = ui.get_set_retries().clamp(0, 10);
+            aria2::set_retries(retries as u32);
+            power::set(ui.get_set_when_done());
+            let mut proxy = ui.get_set_proxy().trim().to_string();
+            if !proxy.is_empty() && !proxy.contains("://") {
+                proxy = format!("http://{proxy}");
+            }
             {
                 let mut s = settings.borrow_mut();
+                if s.get("proxy").and_then(|v| v.as_str()).unwrap_or("") != proxy {
+                    let _ = tx.send(Cmd::SetProxy(proxy.clone()));
+                }
+                s["proxy"] = serde_json::json!(proxy);
+                s["sched_on"] = serde_json::json!(sched_on);
+                s["sched_from"] = serde_json::json!(schedule::fmt(from));
+                s["sched_to"] = serde_json::json!(schedule::fmt(to));
+                s["retries"] = serde_json::json!(retries);
                 s["lang"] = serde_json::json!(lang);
                 s["conns"] = serde_json::json!(conns);
                 s["parallel"] = serde_json::json!(parallel);
@@ -2408,6 +2642,44 @@ fn main() {
             SORT_FOLDERS.with(|c| c.set(sort));
             let _ = tx.send(Cmd::SetParallel(parallel as u32));
             refresh(&ui);
+        });
+    }
+
+    // When downloads finish / torrent files / SHA-256 dialogs.
+    {
+        let w = ui.as_weak();
+        ui.on_power_cancel(move || stop_power(&w.unwrap()));
+        let w = ui.as_weak();
+        ui.on_power_now(move || {
+            let ui = w.unwrap();
+            let what = ui.get_power_what();
+            stop_power(&ui);
+            power::act(what);
+        });
+        ui.on_files_toggle(|i| files_set(Some(i as usize), None));
+        ui.on_files_all(|on| files_set(None, Some(on)));
+        let tx = tx.clone();
+        ui.on_files_apply(move || {
+            let (gid, idx) = FILES.with(|f| {
+                let f = f.borrow();
+                (f.0.clone(), f.1.iter().filter(|t| t.selected).map(|t| t.index).collect::<Vec<_>>())
+            });
+            if !gid.is_empty() && !idx.is_empty() {
+                let _ = tx.send(Cmd::SelectFiles(gid, idx));
+            }
+        });
+        let w = ui.as_weak();
+        ui.on_hash_edited(move |_| hash_compare(&w.unwrap()));
+        let w = ui.as_weak();
+        ui.on_hash_copy(move || {
+            if let Ok(mut c) = arboard::Clipboard::new() {
+                let _ = c.set_text(w.unwrap().get_hash_value().to_string());
+            }
+        });
+        ui.on_hash_close(|| {
+            if let Some(s) = HASH_STOP.with(|h| h.borrow_mut().take()) {
+                s.store(true, Ordering::Relaxed);
+            }
         });
     }
 

@@ -27,7 +27,7 @@
 <td width="50%" valign="top">
 
 ### ⚡ Fast and resumable
-Up to **16 connections per file**, with live speed, progress and time left. Unfinished downloads pick up where they stopped, even after a restart, and failed ones retry in one click.
+Up to **16 connections per file**, with live speed, progress and time left. Unfinished downloads pick up where they stopped, even after a restart. A dropped connection is retried on its own, and anything that still fails retries in one click.
 
 </td>
 <td width="50%" valign="top">
@@ -41,7 +41,7 @@ An extension for **Chrome, Edge, Brave, Vivaldi and Firefox** hands each downloa
 <td valign="top">
 
 ### 🧲 Torrents too
-Magnet links and `.torrent` files, peer to peer. They stop when they're complete. Ferry can also be the program that opens them.
+Magnet links and `.torrent` files, peer to peer. Pick only the files you want, and they stop when they're complete. Ferry can also be the program that opens them.
 
 </td>
 <td valign="top">
@@ -69,13 +69,27 @@ A 60-second speed graph, free disk space, recent downloads and every detail of t
 <td valign="top">
 
 ### 🔄 Updates itself
-Installed with `Ferry-Setup.exe`, Ferry updates in one click from *Settings → Updates*, checked against the release's checksums. The download engine keeps itself up to date the same way.
+Installed with `Ferry-Setup.exe`, Ferry tells you when a new version is out and installs it in one click, checked against the release's checksums. The download engine keeps itself up to date the same way.
 
 </td>
 <td valign="top">
 
 ### 🪶 Stays out of the way
 It lives in the tray, runs as a single instance and opens instantly. In English and Spanish. No account, no ads, no telemetry.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### ⏰ On your terms
+Speed limits for everything or one file, downloads only between the hours you pick, and sleep or shut down the PC when everything is done. An HTTP proxy if you need one.
+
+</td>
+<td valign="top">
+
+### 🛡️ Know it's intact
+Check a finished file's SHA-256 against the one the site gives you, right from the menu. A sound and a Windows notification tell you when something finishes or fails.
 
 </td>
 </tr>

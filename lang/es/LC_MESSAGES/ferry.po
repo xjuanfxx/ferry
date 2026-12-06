@@ -504,3 +504,93 @@ msgstr "Novedades"
 
 msgid "Later"
 msgstr "Más tarde"
+
+msgid "Choose files…"
+msgstr "Elegir archivos…"
+
+msgid "Check SHA-256…"
+msgstr "Comprobar SHA-256…"
+
+msgid "Shutting down in {} s"
+msgstr "Apagando en {} s"
+
+msgid "Going to sleep in {} s"
+msgstr "Suspendiendo en {} s"
+
+msgid "All downloads finished."
+msgstr "Terminaron todas las descargas."
+
+msgid "Shut down now"
+msgstr "Apagar ya"
+
+msgid "Sleep now"
+msgstr "Suspender ya"
+
+msgid "Choose files"
+msgstr "Elegir archivos"
+
+msgid "Loading…"
+msgstr "Cargando…"
+
+msgid "The file list isn't known yet. Try again once the download has started."
+msgstr "Aún no se conoce la lista de archivos. Vuelve a intentarlo cuando la descarga haya empezado."
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Check SHA-256"
+msgstr "Comprobar SHA-256"
+
+msgid "Calculating… {}%"
+msgstr "Calculando… {}%"
+
+msgid "Paste the SHA-256 from the website to compare"
+msgstr "Pega el SHA-256 de la web para comparar"
+
+msgid "✓ They match: the file is intact."
+msgstr "✓ Coinciden: el archivo está intacto."
+
+msgid "They don't match: the file is different or damaged."
+msgstr "No coinciden: el archivo es distinto o está dañado."
+
+msgid "Downloads"
+msgstr "Descargas"
+
+msgid "Schedule"
+msgstr "Horario"
+
+msgid "Only download between"
+msgstr "Descargar solo entre"
+
+msgid "and"
+msgstr "y"
+
+msgid "Outside those hours Ferry pauses what is downloading and picks it up again when the time comes."
+msgstr "Fuera de ese horario Ferry pausa lo que se esté descargando y lo retoma cuando llega la hora."
+
+msgid "When everything finishes"
+msgstr "Al terminar todo"
+
+msgid "Do nothing"
+msgstr "No hacer nada"
+
+msgid "Sleep"
+msgstr "Suspender"
+
+msgid "Shut down"
+msgstr "Apagar"
+
+msgid "Only once: it goes back to “Do nothing” afterwards. Also in the tray menu."
+msgstr "Solo una vez: después vuelve a “No hacer nada”. También está en el menú de la bandeja."
+
+msgid "Automatic retries"
+msgstr "Reintentos automáticos"
+
+msgid "when the connection fails"
+msgstr "si falla la conexión"
+
+msgid "Proxy"
+msgstr "Proxy"
+
+msgid "http://host:port — empty for none"
+msgstr "http://host:puerto — vacío para ninguno"

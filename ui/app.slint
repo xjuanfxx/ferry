@@ -20,6 +20,14 @@ export struct TaskData {
     state: int,
     kind: int,
     selected: bool,
+    torrent: bool,
+}
+
+// One file inside a torrent (Choose files).
+export struct FileRow {
+    name: string,
+    size: string,
+    on: bool,
 }
 
 // One debrid service in Settings.
@@ -739,6 +747,7 @@ component MenuSep inherits Rectangle {
 
 component RowMenu inherits Rectangle {
     in property <int> state;
+    in property <bool> torrent;
     in property <length> px;
     in property <length> py;
     callback pick(string);
@@ -773,6 +782,8 @@ component RowMenu inherits Rectangle {
             MenuRow { icon: "\u{E769}"; text: @tr("Pause"); keys: "Space"; enabled: root.state == 0 || root.state == 1; clicked => { root.pick("pause"); } }
             MenuRow { icon: "\u{E72C}"; text: @tr("Retry"); enabled: root.state == 3; clicked => { root.pick("retry"); } }
             MenuRow { icon: "\u{EC4A}"; text: @tr("Speed limit…"); enabled: root.state <= 2; clicked => { root.pick("limit"); } }
+            if root.torrent : MenuRow { icon: "\u{E8FD}"; text: @tr("Choose files…"); enabled: root.state <= 2; clicked => { root.pick("files"); } }
+            MenuRow { icon: "\u{E73E}"; text: @tr("Check SHA-256…"); enabled: root.state == 4; clicked => { root.pick("hash"); } }
             MenuSep { }
             MenuRow { icon: "\u{E711}"; text: @tr("Remove from list"); clicked => { root.pick("remove"); } }
             MenuRow { icon: "\u{E74D}"; text: @tr("Delete file…"); keys: "Del"; danger: true; clicked => { root.pick("delete"); } }
@@ -1079,6 +1090,170 @@ component Logo inherits Rectangle {
 }
 
 // A new version on GitHub: what's new and a button to install it.
+// "When downloads finish": a minute to change your mind.
+component PowerDialog inherits Modal {
+    in property <int> what; // 1 sleep · 2 shut down
+    in property <int> left;
+    callback cancel();
+    callback now();
+    card-width: 440px;
+    card-height: 196px;
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        DialogTitle { icon: root.what == 2 ? "\u{E7E8}" : "\u{E708}"; text: root.what == 2 ? @tr("Shutting down in {} s", root.left) : @tr("Going to sleep in {} s", root.left); }
+        Text {
+            text: @tr("All downloads finished.");
+            wrap: word-wrap;
+            font-size: 13.5px;
+            color: Theme.dim;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Btn { text: root.what == 2 ? @tr("Shut down now") : @tr("Sleep now"); ghost: true; clicked => { root.now(); } }
+            Btn { text: @tr("Cancel"); primary: true; clicked => { root.cancel(); } }
+        }
+    }
+}
+
+// Pick which files of a torrent to download.
+component FilesDialog inherits Modal {
+    in property <string> name;
+    in property <[FileRow]> files;
+    in property <bool> loading;
+    callback toggle(int);
+    callback all(bool);
+    callback apply();
+    callback cancel();
+    card-width: 560px;
+    card-height: 440px;
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        DialogTitle { icon: "\u{E8FD}"; text: @tr("Choose files"); }
+        Text { text: root.name; font-size: 13.5px; color: Theme.dim; overflow: elide; }
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            clip: true;
+            if root.loading : Text { text: @tr("Loading…"); color: Theme.faint; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+            if !root.loading && root.files.length == 0 : Text {
+                width: parent.width - 40px;
+                text: @tr("The file list isn't known yet. Try again once the download has started.");
+                wrap: word-wrap;
+                color: Theme.faint;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ListView {
+                for f[i] in root.files : Rectangle {
+                    height: 34px;
+                    background: fta.has-hover ? Theme.hover : transparent;
+                    fta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(i); } }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: f.on ? Theme.accent : Theme.input;
+                            border-width: f.on ? 0px : 1px;
+                            border-color: Theme.border;
+                            if f.on : Glyph { text: "\u{E73E}"; font-size: 11.5px; color: Theme.on-accent; }
+                        }
+                        Text { text: f.name; font-size: 13px; color: f.on ? Theme.text : Theme.dim; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: f.size; font-family: Theme.mono; font-size: 11.5px; color: Theme.faint; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            TextBtn { text: @tr("All"); clicked => { root.all(true); } }
+            TextBtn { text: @tr("None"); clicked => { root.all(false); } }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
+            Btn { text: @tr("Apply"); primary: true; enabled: !root.loading; clicked => { root.apply(); } }
+        }
+    }
+}
+
+// SHA-256 of a finished download, and does it match the one the site gives?
+component HashDialog inherits Modal {
+    in property <string> name;
+    in property <string> hash;
+    in property <float> progress;
+    in property <int> result; // 0 nothing pasted · 1 match · 2 different
+    in-out property <string> expected;
+    callback edited(string);
+    callback copy();
+    callback cancel();
+    card-width: 560px;
+    card-height: 286px;
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        DialogTitle { icon: "\u{E73E}"; text: @tr("Check SHA-256"); }
+        Text { text: root.name; font-size: 13.5px; color: Theme.dim; overflow: elide; }
+        Rectangle {
+            height: 40px;
+            border-radius: 7px;
+            background: Theme.input;
+            border-width: 1px;
+            border-color: root.result == 1 ? #6fd08c80 : root.result == 2 ? Theme.bad : Theme.border;
+            if root.hash == "" : Rectangle {
+                x: 0;
+                width: parent.width * root.progress;
+                border-radius: 7px;
+                background: Theme.accent.transparentize(85%);
+            }
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 4px;
+                spacing: 6px;
+                Text {
+                    text: root.hash != "" ? root.hash : @tr("Calculating… {}%", Math.floor(root.progress * 100));
+                    font-family: Theme.mono;
+                    font-size: 11.5px;
+                    color: root.hash != "" ? Theme.text : Theme.faint;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.hash != "" : TextBtn { y: 5px; icon: "\u{E8C8}"; text: @tr("Copy"); clicked => { root.copy(); } }
+            }
+        }
+        Field {
+            text <=> root.expected;
+            placeholder: @tr("Paste the SHA-256 from the website to compare");
+            font-size: 12.5px;
+            edited => { root.edited(self.text); }
+            init => { self.focus(); }
+        }
+        Text {
+            text: root.result == 1 ? @tr("✓ They match: the file is intact.") : root.result == 2 ? @tr("They don't match: the file is different or damaged.") : " ";
+            font-size: 13px;
+            color: root.result == 1 ? #6fd08c : Theme.bad;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            Btn { text: @tr("Close"); primary: true; clicked => { root.cancel(); } }
+        }
+    }
+}
+
 component UpdateDialog inherits Modal {
     in property <string> version;
     in property <string> current;
@@ -1144,6 +1319,12 @@ component SettingsDialog inherits Modal {
     in-out property <bool> notify: true;
     in-out property <bool> debrid-torrents;
     in-out property <string> debrid-skip;
+    in-out property <bool> sched-on;
+    in-out property <string> sched-from;
+    in-out property <string> sched-to;
+    in-out property <int> when-done;
+    in-out property <int> retries;
+    in-out property <string> proxy;
     in property <[DebridRow]> debrid;
     in property <string> version;
     // Browser tab: is the extension talking to Ferry, and the folder to load.
@@ -1181,9 +1362,9 @@ component SettingsDialog inherits Modal {
         HorizontalLayout {
             DialogTitle { icon: "\u{E713}"; text: @tr("Settings"); }
             Rectangle { horizontal-stretch: 1; }
-            Segment { options: [@tr("General"), @tr("Browser"), "Debrid", @tr("Updates")]; current <=> root.tab; }
+            Segment { options: [@tr("General"), @tr("Downloads"), @tr("Browser"), "Debrid", @tr("Updates")]; current <=> root.tab; }
         }
-        if root.tab == 1 : VerticalLayout {
+        if root.tab == 2 : VerticalLayout {
             spacing: 12px;
             // Is the extension talking to Ferry?
             Rectangle {
@@ -1269,7 +1450,7 @@ component SettingsDialog inherits Modal {
                 }
             }
         }
-        if root.tab == 3 : VerticalLayout {
+        if root.tab == 4 : VerticalLayout {
             spacing: 14px;
             Rectangle {
                 height: 64px;
@@ -1342,7 +1523,7 @@ component SettingsDialog inherits Modal {
                 color: Theme.faint;
             }
         }
-        if root.tab == 2 : VerticalLayout {
+        if root.tab == 3 : VerticalLayout {
             spacing: 10px;
             Text {
                 text: @tr("Hoster links you paste or send with the right-click menu download through your premium account: the first service that supports the host, then the next one if it fails. Downloads caught from the browser go direct. Keys are stored encrypted on this PC.");
@@ -1399,6 +1580,49 @@ component SettingsDialog inherits Modal {
                 }
             }
             Check { text: @tr("Torrents and magnets too (cached ones download from the service, the rest peer to peer)"); checked <=> root.debrid-torrents; }
+        }
+        if root.tab == 1 : GridLayout {
+            spacing-horizontal: 12px;
+            spacing-vertical: 12px;
+            Row {
+                Text { text: @tr("Schedule"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 196px; }
+                HorizontalLayout {
+                    spacing: 9px;
+                    Check { text: @tr("Only download between"); checked <=> root.sched-on; }
+                    Field { width: 66px; text <=> root.sched-from; placeholder: "01:00"; font-size: 13px; }
+                    Text { text: @tr("and"); font-size: 14px; color: Theme.text; vertical-alignment: center; }
+                    Field { width: 66px; text <=> root.sched-to; placeholder: "07:00"; font-size: 13px; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            Row {
+                Rectangle { }
+                Text { text: @tr("Outside those hours Ferry pauses what is downloading and picks it up again when the time comes."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+            }
+            Row {
+                Text { text: @tr("When everything finishes"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                HorizontalLayout {
+                    Segment { options: [@tr("Do nothing"), @tr("Sleep"), @tr("Shut down")]; current <=> root.when-done; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            Row {
+                Rectangle { }
+                Text { text: @tr("Only once: it goes back to “Do nothing” afterwards. Also in the tray menu."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+            }
+            Row {
+                Text { text: @tr("Automatic retries"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Stepper { minimum: 0; maximum: 10; value <=> root.retries; }
+                    Text { text: @tr("when the connection fails"); font-size: 13px; color: Theme.faint; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            Row {
+                Text { text: @tr("Proxy"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                Field { text <=> root.proxy; placeholder: @tr("http://host:port — empty for none"); font-size: 13px; }
+            }
         }
         if root.tab == 0 : GridLayout {
             spacing-horizontal: 12px;
@@ -1857,6 +2081,7 @@ export component AppWindow inherits Window {
     in-out property <bool> show-menu: false;
     property <string> menu-gid;
     property <int> menu-state;
+    property <bool> menu-torrent;
     property <length> menu-x;
     property <length> menu-y;
 
@@ -1920,6 +2145,36 @@ export component AppWindow inherits Window {
     // Speed limit: "" when there's none (shown on the speed card).
     in property <string> limit-text;
     in-out property <bool> show-limit: false;
+    in-out property <bool> set-sched-on;
+    in-out property <string> set-sched-from;
+    in-out property <string> set-sched-to;
+    in-out property <int> set-when-done;
+    in-out property <int> set-retries: 3;
+    in-out property <string> set-proxy;
+    // When downloads finish: the countdown dialog.
+    in-out property <bool> show-power;
+    in property <int> power-what;
+    in property <int> power-left;
+    callback power-cancel();
+    callback power-now();
+    // Torrent files.
+    in-out property <bool> show-files;
+    in property <string> files-name;
+    in property <[FileRow]> files;
+    in property <bool> files-loading;
+    callback files-toggle(int);
+    callback files-all(bool);
+    callback files-apply();
+    // SHA-256 check.
+    in-out property <bool> show-hash;
+    in property <string> hash-name;
+    in property <string> hash-value;
+    in property <float> hash-progress;
+    in property <int> hash-result;
+    in-out property <string> hash-expected;
+    callback hash-edited(string);
+    callback hash-copy();
+    callback hash-close();
     in property <string> limit-target;
     in-out property <string> limit-value;
     callback open-global-limit();
@@ -1961,10 +2216,11 @@ export component AppWindow inherits Window {
         root.filter = f;
         root.set-filter(f);
     }
-    function open-menu(gid: string, state: int, x: length, y: length) {
+    function open-menu(gid: string, state: int, torrent: bool, x: length, y: length) {
         root.row-context(gid);
         root.menu-gid = gid;
         root.menu-state = state;
+        root.menu-torrent = torrent;
         root.menu-x = x;
         root.menu-y = y;
         root.show-menu = true;
@@ -1992,7 +2248,7 @@ export component AppWindow inherits Window {
     // Where the window can be dragged (asked by Windows on every mouse move,
     // see chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
     public pure function drag-zone(x: length, y: length) -> int {
-        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update) { return 0; }
+        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash) { return 0; }
         if (x < 224px) {
             // With an update, the brand row is a button (opens the update).
             if (y < 60px) { return root.update-version != "" ? 0 : 2; }
@@ -2291,9 +2547,9 @@ export component AppWindow inherits Window {
                                 stacked: root.stacked;
                                 pressed(ctrl, shift) => { root.row-pressed(r.gid, ctrl, shift); }
                                 activated => { root.row-activated(r.gid); }
-                                context(x, y) => { root.open-menu(r.gid, r.state, x, y); }
+                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, x, y); }
                                 quick(a) => { root.row-quick(r.gid, a); }
-                                more(x, y) => { root.open-menu(r.gid, r.state, x, y); }
+                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, x, y); }
                             }
                         }
                         if root.rows.length == 0 : VerticalLayout {
@@ -2406,6 +2662,29 @@ export component AppWindow inherits Window {
         later => { root.show-update = false; keys.focus(); }
     }
 
+    if root.show-files : FilesDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        name: root.files-name;
+        files: root.files;
+        loading: root.files-loading;
+        toggle(i) => { root.files-toggle(i); }
+        all(b) => { root.files-all(b); }
+        apply => { root.show-files = false; root.files-apply(); keys.focus(); }
+        cancel => { root.show-files = false; keys.focus(); }
+    }
+
+    if root.show-hash : HashDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        name: root.hash-name;
+        hash: root.hash-value;
+        progress: root.hash-progress;
+        result: root.hash-result;
+        expected <=> root.hash-expected;
+        edited(t) => { root.hash-edited(t); }
+        copy => { root.hash-copy(); }
+        cancel => { root.show-hash = false; root.hash-close(); keys.focus(); }
+    }
+
     if root.show-limit : LimitDialog {
         x: 0; y: 0; width: root.width; height: root.height;
         target: root.limit-target;
@@ -2414,9 +2693,18 @@ export component AppWindow inherits Window {
         apply(v) => { root.limit-apply(v); keys.focus(); }
     }
 
+    if root.show-power : PowerDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        what: root.power-what;
+        left: root.power-left;
+        cancel => { root.power-cancel(); keys.focus(); }
+        now => { root.power-now(); }
+    }
+
     if root.show-menu : RowMenu {
         x: 0; y: 0; width: root.width; height: root.height;
         state: root.menu-state;
+        torrent: root.menu-torrent;
         px: root.menu-x;
         py: root.menu-y;
         close => { root.show-menu = false; }
@@ -2469,6 +2757,12 @@ export component AppWindow inherits Window {
         notify <=> root.set-notify;
         debrid-torrents <=> root.set-debrid-torrents;
         debrid-skip <=> root.set-debrid-skip;
+        sched-on <=> root.set-sched-on;
+        sched-from <=> root.set-sched-from;
+        sched-to <=> root.set-sched-to;
+        when-done <=> root.set-when-done;
+        retries <=> root.set-retries;
+        proxy <=> root.set-proxy;
         version: root.app-version;
         ext-ok: root.ext-ok;
         ext-status: root.ext-status;

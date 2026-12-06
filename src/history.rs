@@ -25,6 +25,12 @@ pub struct Rec {
     pub origin: String,
     /// Its own speed limit in bytes per second (0 = none).
     pub limit: u64,
+    /// Paused by the schedule (not by the user): resumed when the window opens.
+    pub held: bool,
+    /// Automatic tries after a network failure, and when the next one is due
+    /// (Unix seconds, 0 = none).
+    pub tries: u32,
+    pub retry_at: u64,
 }
 
 impl Rec {
@@ -68,6 +74,9 @@ fn rec_from(v: &Value) -> Option<Rec> {
         error: s("error"),
         origin: s("origin"),
         limit: n("limit"),
+        held: v.get("held").and_then(|x| x.as_bool()).unwrap_or(false),
+        tries: n("tries") as u32,
+        retry_at: n("retry_at"),
     })
 }
 
@@ -76,7 +85,7 @@ fn rec_to(r: &Rec) -> Value {
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
         "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
-        "limit": r.limit,
+        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at,
     })
 }
 

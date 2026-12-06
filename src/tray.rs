@@ -26,6 +26,8 @@ pub enum TrayEvent {
     Limit(u64),
     /// "Custom…" in the speed limit menu.
     LimitCustom,
+    /// When downloads finish: 0 do nothing · 1 sleep · 2 shut down.
+    WhenDone(i32),
 }
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -36,6 +38,8 @@ const ID_PAUSE: usize = 2;
 const ID_RESUME: usize = 3;
 const ID_QUIT: usize = 4;
 const ID_LIMIT_CUSTOM: usize = 5;
+/// When downloads finish: ID_WHEN + 0/1/2.
+const ID_WHEN: usize = 200;
 /// Speed limit choices: menu id ID_LIMIT + index.
 const ID_LIMIT: usize = 100;
 const LIMITS_MB: [u64; 5] = [0, 1, 5, 10, 25];
@@ -48,9 +52,9 @@ pub fn set_limit(bytes: u64) {
 
 /// Runs on the Slint event loop thread.
 static HANDLER: OnceLock<fn(TrayEvent)> = OnceLock::new();
-/// Menu texts: show, pause all, resume all, quit, speed limit, no limit, custom.
-static LABELS: Mutex<[String; 7]> =
-    Mutex::new([String::new(), String::new(), String::new(), String::new(), String::new(), String::new(), String::new()]);
+/// Menu texts: show, pause all, resume all, quit, speed limit, no limit,
+/// custom, when downloads finish, do nothing, sleep, shut down.
+static LABELS: Mutex<[String; 11]> = Mutex::new([const { String::new() }; 11]);
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 
 pub struct Tray {
@@ -117,6 +121,17 @@ unsafe fn show_menu(hwnd: HWND) {
         let w = wide(&labels[4]);
         AppendMenuW(menu, MF_STRING | MF_POPUP, sub as usize, w.as_ptr());
     }
+    // When downloads finish (once).
+    let sub = CreatePopupMenu();
+    if !sub.is_null() {
+        let cur = crate::power::get();
+        for i in 0..3 {
+            let w = wide(&labels[8 + i]);
+            AppendMenuW(sub, MF_STRING | if cur == i as i32 { MF_CHECKED } else { 0 }, ID_WHEN + i, w.as_ptr());
+        }
+        let w = wide(&labels[7]);
+        AppendMenuW(menu, MF_STRING | MF_POPUP, sub as usize, w.as_ptr());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     let q = wide(&labels[3]);
     AppendMenuW(menu, MF_STRING, ID_QUIT, q.as_ptr());
@@ -135,12 +150,13 @@ unsafe fn show_menu(hwnd: HWND) {
         ID_RESUME => send(TrayEvent::ResumeAll),
         ID_QUIT => send(TrayEvent::Quit),
         ID_LIMIT_CUSTOM => send(TrayEvent::LimitCustom),
+        n if (ID_WHEN..ID_WHEN + 3).contains(&n) => send(TrayEvent::WhenDone((n - ID_WHEN) as i32)),
         n if (ID_LIMIT..ID_LIMIT + LIMITS_MB.len()).contains(&n) => send(TrayEvent::Limit(LIMITS_MB[n - ID_LIMIT] * 1024 * 1024)),
         _ => {}
     }
 }
 
-pub fn set_labels(labels: [String; 7]) {
+pub fn set_labels(labels: [String; 11]) {
     if let Ok(mut l) = LABELS.lock() {
         *l = labels;
     }

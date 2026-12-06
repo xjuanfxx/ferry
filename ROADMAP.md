@@ -180,17 +180,22 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).
-- [ ] Selección de archivos dentro del torrent.
+- [x] Selección de archivos dentro del torrent: «Elegir archivos…» en el menú de clic derecho (cuando ya se conocen los archivos). Ferry pausa, cambia `select-file` y reanuda; lo que no elegiste se borra al terminar (`bt-remove-unselected-file`).
 - [ ] Panel de detalles: peers, trackers, ratio, subida.
 - [ ] Ajustes: DHT, PEX, cifrado, límite de ratio, sembrar hasta X.
 
 ### Fase 4 — Control avanzado
 - [x] Límite de velocidad global y por descarga. El general, al hacer clic en la tarjeta de velocidad o desde el menú de la bandeja (sin límite, 1, 5, 10, 25 MB/s o personalizado); el de cada descarga, desde el menú de clic derecho. Los dos se guardan (el de cada descarga, también en la sesión de aria2) y se ven en la tarjeta y en los detalles.
-- [ ] Programador: descargar solo en ciertas horas o días, y apagar o suspender el equipo al terminar.
+- [x] Horario: descargar solo entre dos horas (Ajustes → Descargas, también cruzando la medianoche). Fuera de ese horario pausa lo que esté descargando y lo reanuda al llegar la hora; la tarjeta de velocidad dice «En pausa hasta las HH:MM».
+- [x] Al terminar todo: suspender o apagar el equipo (Ajustes → Descargas o menú de la bandeja), una sola vez, con un aviso de 60 s para cancelar.
+- [ ] Horario por días de la semana.
 - [x] Categorías automáticas por extensión, con una carpeta por categoría.
 - [ ] Colas múltiples con prioridad.
-- [ ] Proxy (HTTP/SOCKS) y detección del proxy del sistema.
-- [ ] Reintentos automáticos configurables y verificación de checksum (MD5/SHA).
+- [x] Proxy HTTP para las descargas (Ajustes → Descargas, `all-proxy` de aria2).
+- [ ] Proxy SOCKS y detección del proxy del sistema.
+- [x] Reintentos automáticos: aria2 reintenta cada conexión (`--max-tries=5 --retry-wait=3`) y, si la descarga falla por la red, Ferry la vuelve a lanzar sola hasta N veces (3 por defecto, configurable) tras 5, 10, 20 s… sin avisar del error hasta el último intento.
+- [x] «Comprobar SHA-256…» en el menú de una descarga completada: calcula el hash (por partes, sin cargar el archivo en memoria) y lo compara con el que pegues.
+- [ ] MD5 / SHA-1 y checksum indicado al añadir.
 - [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
 
 ### Fase 5 — Pulido y distribución
