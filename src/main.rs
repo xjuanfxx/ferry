@@ -20,6 +20,7 @@ mod notify;
 mod schedule;
 mod power;
 mod checksum;
+mod autostart;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -226,6 +227,8 @@ fn target_dir(base: &str, file: &str, sort: bool) -> String {
 fn error_text(e: &str) -> String {
     if e == "interrupted" || e == "Interrumpida" {
         tr("Interrupted", "Interrumpida")
+    } else if e == "checksum" {
+        tr("The checksum doesn't match: the file is different or damaged", "El checksum no coincide: el archivo es distinto o está dañado")
     } else if e == "retry" {
         tr("Connection failed · trying again…", "Falló la conexión · reintentando…")
     } else {
@@ -466,6 +469,38 @@ fn update_disk(ui: &AppWindow, s: &mut UiState) {
     }
 }
 
+/// Seconds left, or None when unknown.
+fn secs_left(i: &Item) -> Option<u64> {
+    (state_of(i) == 0 && i.speed > 0 && i.total > i.done).then(|| (i.total - i.done) / i.speed)
+}
+
+/// Column sort (stable, so equal rows keep the usual order). Unknown times
+/// left always go last.
+fn sort_items(v: &mut [&Item], col: i32, desc: bool) {
+    use std::cmp::Ordering as O;
+    if col == 0 {
+        return;
+    }
+    v.sort_by(|a, b| {
+        if col == 4 {
+            return match (secs_left(a), secs_left(b)) {
+                (Some(x), Some(y)) => if desc { y.cmp(&x) } else { x.cmp(&y) },
+                (Some(_), None) => O::Less,
+                (None, Some(_)) => O::Greater,
+                (None, None) => O::Equal,
+            };
+        }
+        let o = match col {
+            1 => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            2 => state_of(a).cmp(&state_of(b)),
+            3 => a.speed.cmp(&b.speed),
+            5 => a.added.cmp(&b.added),
+            _ => O::Equal,
+        };
+        if desc { o.reverse() } else { o }
+    });
+}
+
 fn refresh(ui: &AppWindow) {
     ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -476,12 +511,13 @@ fn refresh(ui: &AppWindow) {
         let present: HashSet<&String> = s.items.iter().map(|i| &i.gid).collect();
         s.selected.retain(|g| present.contains(g));
 
-        let vis: Vec<&Item> = s
+        let mut vis: Vec<&Item> = s
             .items
             .iter()
             .filter(|i| matches_category(cat, i) && matches_status(f, i))
             .filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
             .collect();
+        sort_items(&mut vis, ui.get_sort_col(), ui.get_sort_desc());
         let rows: Vec<TaskData> = vis.iter().map(|i| to_row(i, s.selected.contains(&i.gid))).collect();
         let new_visible: Vec<String> = vis.iter().map(|i| i.gid.clone()).collect();
 
@@ -589,7 +625,15 @@ fn push_speed(ui: &AppWindow, down: u64, up: u64) {
             let active = s.items.iter().filter(|i| state_of(i) == 0).count();
             let mut sub = format!("{active} {}", if active == 1 { tr("active", "activa") } else { tr("active", "activas") });
             if active == 0 && schedule::closed_now() {
-                sub = tr(&format!("Paused until {}", schedule::opens_at()), &format!("En pausa hasta las {}", schedule::opens_at()));
+                sub = match schedule::next_open() {
+                    Some((0, _, m)) => tr(&format!("Paused until {}", schedule::fmt(m)), &format!("En pausa hasta las {}", schedule::fmt(m))),
+                    Some((_, d, m)) => {
+                        let en = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d as usize % 7];
+                        let es = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"][d as usize % 7];
+                        tr(&format!("Paused until {en} {}", schedule::fmt(m)), &format!("En pausa hasta el {es} {}", schedule::fmt(m)))
+                    }
+                    None => tr("Paused by the schedule", "En pausa por el horario"),
+                };
             }
             if up > 0 {
                 sub.push_str(&format!("  ·  ↑ {}/s", human(up)));
@@ -1121,6 +1165,14 @@ fn show_window(ui: &AppWindow) {
     if UPDATE_PENDING.with(|p| p.replace(false)) {
         ui.set_show_update(true);
     }
+    // The list may be up to 5 s old: poll now.
+    if aria2::SLOW.swap(false, Ordering::Relaxed) {
+        APP_CTX.with(|a| {
+            if let Some((_, tx)) = a.borrow().as_ref() {
+                let _ = tx.send(Cmd::Wake);
+            }
+        });
+    }
 }
 
 thread_local! {
@@ -1222,6 +1274,43 @@ fn on_tray(ev: tray::TrayEvent) {
     });
 }
 
+thread_local! {
+    /// The settings and their folder, for code outside main().
+    static SETTINGS: RefCell<Option<(Rc<RefCell<serde_json::Value>>, PathBuf)>> = const { RefCell::new(None) };
+    /// Folders downloads went to lately, newest first (New download, Add download).
+    static RECENT_DIRS: Rc<VecModel<SharedString>> = Rc::new(VecModel::default());
+}
+
+pub(crate) fn recent_dirs_model() -> ModelRc<SharedString> {
+    RECENT_DIRS.with(|m| ModelRc::from(m.clone()))
+}
+
+/// Puts a folder at the top of the recent list (6 at most) and saves it.
+fn remember_dir(dir: &str) {
+    let dir = dir.trim().trim_end_matches('\\').to_string();
+    if dir.is_empty() {
+        return;
+    }
+    let list: Vec<String> = RECENT_DIRS.with(|m| {
+        let mut v: Vec<String> = m.iter().map(|d| d.to_string()).filter(|d| !d.eq_ignore_ascii_case(&dir)).collect();
+        v.insert(0, dir.clone());
+        v.truncate(6);
+        if m.iter().map(|d| d.to_string()).collect::<Vec<_>>() != v {
+            m.set_vec(v.iter().map(|d| SharedString::from(d.as_str())).collect::<Vec<_>>());
+        }
+        v
+    });
+    SETTINGS.with(|s| {
+        if let Some((s, dir)) = s.borrow().as_ref() {
+            let mut s = s.borrow_mut();
+            if s.get("recent_dirs") != Some(&serde_json::json!(list)) {
+                s["recent_dirs"] = serde_json::json!(list);
+                save_settings(dir, &s);
+            }
+        }
+    });
+}
+
 /// Sends the links grouped by their target folder (category folders).
 #[allow(clippy::too_many_arguments)]
 fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: u32, base: &str, sort: bool, overwrite: bool, paused: bool) {
@@ -1235,6 +1324,9 @@ fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: 
         }
     }
     let sort_base = sort.then(|| base.to_string());
+    if !groups.is_empty() {
+        remember_dir(base);
+    }
     if !paused && !groups.is_empty() {
         sound::play(sound::Sound::Ready);
     }
@@ -1610,15 +1702,97 @@ fn files_set(i: Option<usize>, on: Option<bool>) {
     });
 }
 
+/// A .torrent waiting for its files to be picked before it is added.
+struct PrePick {
+    url: String,
+    name: Option<String>,
+    conns: u32,
+    dir: String,
+    sort: bool,
+}
+
+thread_local! {
+    static PRE_PICK: RefCell<VecDeque<PrePick>> = const { RefCell::new(VecDeque::new()) };
+}
+
+/// Shows the file list of the next .torrent waiting to be added.
+fn next_pre_pick(ui: &AppWindow) {
+    let Some(url) = PRE_PICK.with(|q| q.borrow().front().map(|p| p.url.clone())) else { return };
+    let path = torrent::path_of(&url);
+    let t = std::fs::read(&path).ok().and_then(|d| torrent::parse(&d));
+    let Some(t) = t else {
+        // Unreadable: add it as it is and let aria2 say what's wrong.
+        files_pre_done(ui, true);
+        return;
+    };
+    let list: Vec<aria2::TFile> = t
+        .files
+        .iter()
+        .enumerate()
+        .map(|(i, (p, size))| aria2::TFile { index: i + 1, path: p.clone(), size: *size, selected: true })
+        .collect();
+    FILE_ROWS.with(|m| {
+        m.set_vec(list.iter().map(|f| file_row(f, "")).collect::<Vec<_>>());
+        ui.set_files(ModelRc::from(m.clone()));
+    });
+    FILES.with(|f| *f.borrow_mut() = (String::new(), list));
+    ui.set_files_name(t.name.into());
+    ui.set_files_loading(false);
+    ui.set_files_pre(true);
+    ui.set_show_files(true);
+}
+
+/// The file list of a waiting .torrent was answered: add it (with the
+/// picked files) or skip it, then go on with the next one.
+fn files_pre_done(ui: &AppWindow, add: bool) {
+    let Some(p) = PRE_PICK.with(|q| q.borrow_mut().pop_front()) else { return };
+    if add {
+        let picked: Vec<(usize, String)> = FILES.with(|f| f.borrow().1.iter().filter(|t| t.selected).map(|t| (t.index, t.path.clone())).collect());
+        let all = FILES.with(|f| f.borrow().1.iter().all(|t| t.selected));
+        if picked.is_empty() {
+            // Nothing picked is the same as skipping it.
+        } else {
+            if !all {
+                torrent::set_selection(&torrent::path_of(&p.url), picked.iter().map(|x| x.0).collect(), picked.into_iter().map(|x| x.1).collect());
+            }
+            APP_CTX.with(|a| {
+                if let Some((_, tx)) = a.borrow().as_ref() {
+                    send_adds(tx, vec![p.url.clone()], &p.name, p.conns, &p.dir, p.sort, false, false);
+                }
+            });
+        }
+    }
+    ui.set_files_pre(false);
+    FILES.with(|f| f.borrow_mut().1.clear());
+    if PRE_PICK.with(|q| !q.borrow().is_empty()) {
+        let w = ui.as_weak();
+        // Let the dialog close before the next one opens.
+        slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
+            if let Some(ui) = w.upgrade() {
+                next_pre_pick(&ui);
+            }
+        });
+    }
+}
+
 // ---------- SHA-256 ----------
 
 thread_local! {
     /// Stops the running hash when the dialog closes.
     static HASH_STOP: RefCell<Option<std::sync::Arc<AtomicBool>>> = const { RefCell::new(None) };
+    /// The file being checked and the algorithm of the hash shown.
+    static HASH_FILE: RefCell<(String, Option<checksum::Alg>)> = const { RefCell::new((String::new(), None)) };
 }
 
 fn hash_compare(ui: &AppWindow) {
     let want = checksum::clean(&ui.get_hash_expected());
+    // A pasted MD5 or SHA-1: work that one out instead.
+    if let Some(alg) = checksum::Alg::from_len(want.len()) {
+        if HASH_FILE.with(|h| h.borrow().1) != Some(alg) {
+            start_hash(ui, alg);
+            return;
+        }
+    }
     let have = ui.get_hash_value().to_string();
     ui.set_hash_result(if want.is_empty() || have.is_empty() { 0 } else if want == have { 1 } else { 2 });
 }
@@ -1629,22 +1803,33 @@ fn open_hash(ui: &AppWindow, gid: &str) {
         return;
     }
     let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    HASH_FILE.with(|h| *h.borrow_mut() = (path, None));
+    ui.set_hash_name(name.into());
+    ui.set_hash_expected("".into());
+    ui.set_show_hash(true);
+    start_hash(ui, checksum::Alg::Sha256);
+}
+
+fn start_hash(ui: &AppWindow, alg: checksum::Alg) {
+    let path = HASH_FILE.with(|h| {
+        let mut h = h.borrow_mut();
+        h.1 = Some(alg);
+        h.0.clone()
+    });
     if let Some(old) = HASH_STOP.with(|h| h.borrow_mut().take()) {
         old.store(true, Ordering::Relaxed);
     }
     let stop = std::sync::Arc::new(AtomicBool::new(false));
     HASH_STOP.with(|h| *h.borrow_mut() = Some(stop.clone()));
-    ui.set_hash_name(name.into());
+    ui.set_hash_alg(alg.label().into());
     ui.set_hash_value("".into());
     ui.set_hash_progress(0.0);
     ui.set_hash_result(0);
-    ui.set_hash_expected("".into());
-    ui.set_show_hash(true);
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let w2 = w.clone();
         let stop2 = stop.clone();
-        let r = checksum::sha256_file(Path::new(&path), move |f| {
+        let r = checksum::hash_file(Path::new(&path), alg, move |f| {
             let w = w2.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = w.upgrade() {
@@ -1737,7 +1922,16 @@ fn main() {
     {
         let s = settings.borrow();
         let t = |k: &str, d: u32| s.get(k).and_then(|v| v.as_str()).and_then(schedule::parse).unwrap_or(d);
-        schedule::set(s.get("sched_on").and_then(|v| v.as_bool()).unwrap_or(false), t("sched_from", 60), t("sched_to", 420));
+        let days = s.get("sched_days").and_then(|v| v.as_u64()).unwrap_or(schedule::ALL_DAYS as u64) as u32;
+        schedule::set(s.get("sched_on").and_then(|v| v.as_bool()).unwrap_or(false), t("sched_from", 60), t("sched_to", 420), days);
+        let dirs: Vec<SharedString> = s
+            .get("recent_dirs")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|d| d.as_str()).map(SharedString::from).collect())
+            .unwrap_or_default();
+        RECENT_DIRS.with(|m| m.set_vec(dirs));
+        ui.set_sort_col(s.get("sort_col").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 5) as i32);
+        ui.set_sort_desc(s.get("sort_desc").and_then(|v| v.as_bool()).unwrap_or(false));
         aria2::set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as u32);
     }
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
@@ -1809,6 +2003,8 @@ fn main() {
                         push_speed(&ui, snap.down, snap.up);
                         refresh(&ui);
                         check_done(&ui);
+                        // Nobody is looking: poll less often.
+                        aria2::SLOW.store(!ui.window().is_visible() && !popup::any_open(), Ordering::Relaxed);
                     });
                 });
             }))
@@ -1825,9 +2021,19 @@ fn main() {
         }
     };
     let _ = tx.send(Cmd::SetParallel(parallel as u32));
-    if let Some(p) = settings.borrow().get("proxy").and_then(|v| v.as_str()).filter(|p| !p.is_empty()) {
-        let _ = tx.send(Cmd::SetProxy(p.to_string()));
+    {
+        let s = settings.borrow();
+        let p = if s.get("sys_proxy").and_then(|v| v.as_bool()).unwrap_or(false) {
+            autostart::system_proxy().unwrap_or_default()
+        } else {
+            s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").to_string()
+        };
+        if !p.is_empty() {
+            let _ = tx.send(Cmd::SetProxy(p));
+        }
     }
+    ui.set_recent_dirs(recent_dirs_model());
+    SETTINGS.with(|s| *s.borrow_mut() = Some((settings.clone(), cfg_dir.clone())));
     // Command line: ferry.exe [--dir=FOLDER] URL...
     {
         let (urls, dir) = cli_links();
@@ -2397,8 +2603,22 @@ fn main() {
                     }
                 }
             });
+            // A .torrent with several files: ask which ones first.
+            let (multi, fresh): (Vec<String>, Vec<String>) = fresh.into_iter().partition(|u| {
+                torrent::is_file(u)
+                    && std::fs::read(torrent::path_of(u)).ok().and_then(|d| torrent::parse(&d)).is_some_and(|t| t.files.len() > 1)
+            });
             if !fresh.is_empty() {
                 send_adds(&tx, fresh, &name, conns, &dir, sort, false, false);
+            }
+            if !multi.is_empty() {
+                let idle = PRE_PICK.with(|q| q.borrow().is_empty());
+                PRE_PICK.with(|q| {
+                    q.borrow_mut().extend(multi.into_iter().map(|url| PrePick { url, name: None, conns, dir: dir.clone(), sort }));
+                });
+                if idle {
+                    next_pre_pick(&ui);
+                }
             }
             if !conflicts.is_empty() {
                 let p = PendingAdd { name, conns, dir, sort, conflicts };
@@ -2557,6 +2777,10 @@ fn main() {
                 ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
                 ui.set_set_proxy(s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").into());
                 ui.set_set_when_done(power::get());
+                ui.set_set_sched_days(s.get("sched_days").and_then(|v| v.as_u64()).unwrap_or(schedule::ALL_DAYS as u64) as i32);
+                ui.set_set_sys_proxy(s.get("sys_proxy").and_then(|v| v.as_bool()).unwrap_or(false));
+                ui.set_set_sys_proxy_text(autostart::system_proxy().unwrap_or_default().into());
+                ui.set_set_autostart(autostart::enabled());
             }
             refresh_extension_status(&ui);
         });
@@ -2588,7 +2812,13 @@ fn main() {
             let sched_on = ui.get_set_sched_on();
             let from = schedule::parse(&ui.get_set_sched_from()).unwrap_or(60);
             let to = schedule::parse(&ui.get_set_sched_to()).unwrap_or(420);
-            schedule::set(sched_on, from, to);
+            let days = (ui.get_set_sched_days().max(0) as u32) & schedule::ALL_DAYS;
+            schedule::set(sched_on, from, to, days);
+            let autostart_on = ui.get_set_autostart();
+            if autostart_on != autostart::enabled() {
+                autostart::set(autostart_on);
+            }
+            let sys_proxy = ui.get_set_sys_proxy();
             let retries = ui.get_set_retries().clamp(0, 10);
             aria2::set_retries(retries as u32);
             power::set(ui.get_set_when_done());
@@ -2598,10 +2828,21 @@ fn main() {
             }
             {
                 let mut s = settings.borrow_mut();
-                if s.get("proxy").and_then(|v| v.as_str()).unwrap_or("") != proxy {
-                    let _ = tx.send(Cmd::SetProxy(proxy.clone()));
-                }
+                let used = |s: &serde_json::Value| {
+                    if s.get("sys_proxy").and_then(|v| v.as_bool()).unwrap_or(false) {
+                        autostart::system_proxy().unwrap_or_default()
+                    } else {
+                        s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").to_string()
+                    }
+                };
+                let before = used(&s);
                 s["proxy"] = serde_json::json!(proxy);
+                s["sys_proxy"] = serde_json::json!(sys_proxy);
+                s["sched_days"] = serde_json::json!(days);
+                let now_used = used(&s);
+                if now_used != before {
+                    let _ = tx.send(Cmd::SetProxy(now_used));
+                }
                 s["sched_on"] = serde_json::json!(sched_on);
                 s["sched_from"] = serde_json::json!(schedule::fmt(from));
                 s["sched_to"] = serde_json::json!(schedule::fmt(to));
@@ -2658,8 +2899,47 @@ fn main() {
         });
         ui.on_files_toggle(|i| files_set(Some(i as usize), None));
         ui.on_files_all(|on| files_set(None, Some(on)));
+        let w = ui.as_weak();
+        ui.on_files_cancel(move || {
+            let ui = w.unwrap();
+            if ui.get_files_pre() {
+                files_pre_done(&ui, false);
+            }
+        });
+        let w = ui.as_weak();
+        let settings2 = settings.clone();
+        let cfg2 = cfg_dir.clone();
+        ui.on_sort_by(move |c| {
+            let ui = w.unwrap();
+            // Speed and date start with the biggest/newest; the rest A→Z.
+            let first_desc = c == 3 || c == 5;
+            let (col, desc) = match (ui.get_sort_col() == c, ui.get_sort_desc() == first_desc) {
+                (false, _) => (c, first_desc),
+                (true, true) => (c, !first_desc),
+                (true, false) => (0, false),
+            };
+            ui.set_sort_col(col);
+            ui.set_sort_desc(desc);
+            refresh(&ui);
+            let mut s = settings2.borrow_mut();
+            s["sort_col"] = serde_json::json!(col);
+            s["sort_desc"] = serde_json::json!(desc);
+            save_settings(&cfg2, &s);
+        });
+        ui.on_checksum_for(|urls, sum| {
+            let urls: Vec<&str> = urls.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            if let ([u], Some(opt)) = (urls.as_slice(), checksum::aria2_option(&sum)) {
+                aria2::set_checksum(u, opt);
+            }
+        });
         let tx = tx.clone();
+        let w = ui.as_weak();
         ui.on_files_apply(move || {
+            let ui = w.unwrap();
+            if ui.get_files_pre() {
+                files_pre_done(&ui, true);
+                return;
+            }
             let (gid, idx) = FILES.with(|f| {
                 let f = f.borrow();
                 (f.0.clone(), f.1.iter().filter(|t| t.selected).map(|t| t.index).collect::<Vec<_>>())

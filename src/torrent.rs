@@ -6,6 +6,68 @@
 pub struct Torrent {
     pub name: String,
     pub magnet: String,
+    /// The files inside (path inside the torrent, size), in aria2's order
+    /// (its file index is position + 1).
+    pub files: Vec<(String, u64)>,
+}
+
+/// Files picked before adding a .torrent: (1-based indexes, their file
+/// names in lowercase), by the .torrent's path. Used once when it is added.
+static PICKED: std::sync::Mutex<Vec<(String, Vec<usize>, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+
+fn key(path: &std::path::Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+pub fn set_selection(path: &std::path::Path, idx: Vec<usize>, names: Vec<String>) {
+    if let Ok(mut p) = PICKED.lock() {
+        let k = key(path);
+        p.retain(|(x, _, _)| *x != k);
+        p.push((k, idx, names.into_iter().map(|n| n.to_lowercase()).collect()));
+    }
+}
+
+/// The picked files for this .torrent, once.
+pub fn take_selection(path: &std::path::Path) -> Option<(Vec<usize>, Vec<String>)> {
+    let mut p = PICKED.lock().ok()?;
+    let k = key(path);
+    let i = p.iter().position(|(x, _, _)| *x == k)?;
+    let (_, idx, names) = p.remove(i);
+    Some((idx, names))
+}
+
+/// The files listed in the info dictionary that starts at `is`.
+fn files_of(data: &[u8], is: usize, name: &str) -> Vec<(String, u64)> {
+    let Some(info) = dict(data, is) else { return vec![] };
+    let int_at = |v: usize| -> Option<u64> {
+        let end = v + data.get(v..)?.iter().position(|&c| c == b'e')?;
+        std::str::from_utf8(data.get(v + 1..end)?).ok()?.parse().ok()
+    };
+    if let Some(&(_, fv, fe)) = info.iter().find(|(k, _, _)| *k == b"files") {
+        let mut out = vec![];
+        let mut j = fv + 1;
+        while j < fe - 1 {
+            let Some(end) = skip(data, j) else { break };
+            if let Some(f) = dict(data, j) {
+                let len = f.iter().find(|(k, _, _)| *k == b"length").and_then(|&(_, v, _)| int_at(v)).unwrap_or(0);
+                let mut parts = vec![];
+                if let Some(&(_, pv, pe)) = f.iter().find(|(k, _, _)| *k == b"path") {
+                    let mut t = pv + 1;
+                    while t < pe - 1 {
+                        let Some((s, next)) = bytes(data, t) else { break };
+                        parts.push(String::from_utf8_lossy(s).to_string());
+                        t = next;
+                    }
+                }
+                out.push((parts.join("\\"), len));
+            }
+            j = end;
+        }
+        out
+    } else {
+        let len = info.iter().find(|(k, _, _)| *k == b"length").and_then(|&(_, v, _)| int_at(v)).unwrap_or(0);
+        vec![(name.to_string(), len)]
+    }
 }
 
 /// Skips one bencoded value starting at `i`; returns the index after it.
@@ -97,7 +159,8 @@ pub fn parse(data: &[u8]) -> Option<Torrent> {
     for t in trackers.iter().take(20) {
         magnet.push_str(&format!("&tr={}", enc(t)));
     }
-    Some(Torrent { name, magnet })
+    let files = files_of(data, is, &name);
+    Some(Torrent { name, magnet, files })
 }
 
 #[cfg(windows)]
@@ -138,6 +201,10 @@ mod tests {
         // sha1 of the info dictionary
         let info = b"d6:lengthi5e4:name5:a.txt12:piece lengthi16384e6:pieces0:e";
         assert_eq!(r.magnet, format!("magnet:?xt=urn:btih:{}&dn=a.txt&tr=udp%3A%2F%2Ft%2Fa", sha1_hex(info).unwrap()));
+        assert_eq!(r.files, vec![("a.txt".to_string(), 5)]);
+        let multi = b"d4:infod5:filesld6:lengthi3e4:pathl3:sub5:a.srteed6:lengthi7e4:pathl5:b.mp4eee4:name1:x12:piece lengthi16384e6:pieces0:ee";
+        let m = parse(multi).unwrap();
+        assert_eq!(m.files, vec![("sub\\a.srt".to_string(), 3), ("b.mp4".to_string(), 7)]);
         assert!(is_file(r"C:\x\My.Torrent"));
         assert!(!is_file("https://x/y.torrent"));
     }

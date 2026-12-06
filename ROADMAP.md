@@ -26,7 +26,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   - Los ajustes van en `%APPDATA%\Ferry\settings.json`.
   - El historial de completadas, en un JSON ligero (más adelante SQLite si hace falta).
 - **Sin transparencias en ventanas:** ventanas sólidas con las esquinas y la sombra nativas de Windows 11. Así evitamos el tipo de bug que tiene Rayburst con WebView2.
-- **Comunicación entre la interfaz y el motor:** un hilo en segundo plano consulta a aria2 cada 1 s (`tellActive`, `tellWaiting`, `tellStopped`, `getGlobalStat`) y manda los resultados al hilo de la interfaz con `slint::invoke_from_event_loop`. Cuando la ventana está minimizada en la bandeja, la consulta baja a cada 5 s o se pausa.
+- **Comunicación entre la interfaz y el motor:** un hilo en segundo plano consulta a aria2 cada 1 s (`tellActive`, `tellWaiting`, `tellStopped`, `getGlobalStat`) y manda los resultados al hilo de la interfaz con `slint::invoke_from_event_loop`. Cuando la ventana está oculta en la bandeja y no hay ninguna ventana emergente abierta, la consulta baja a cada 5 s; al volver a mostrarla se consulta al momento.
 
 ## Interfaz (Ferry v2, inspirada en los mockups FlowDown y Undertow)
 
@@ -127,14 +127,14 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Botón **Reintentar** para las descargas con error: las vuelve a añadir con la misma URL, carpeta, nombre y conexiones.
 - [x] Columna **«Añadida»**: hora si es de hoy, día y hora si es de este año, fecha si es más antigua.
 - [x] Recordar la última carpeta usada (`settings.json`).
-- [ ] Carpetas recientes en el diálogo.
+- [x] Carpetas recientes en el diálogo: botón junto a «Examinar…» en Nueva descarga y en la ventana del navegador, con las últimas 6 carpetas usadas.
 - [x] **Menú contextual** propio con el tema de la app (clic derecho en una fila): Abrir · Abrir carpeta · Copiar enlace · Reanudar · Pausar · Reintentar · Quitar de la lista · Quitar y borrar archivo… Las opciones se desactivan según el estado. Si haces clic derecho fuera de la selección, actúa solo sobre esa fila; si no, sobre todas las seleccionadas.
 - [x] «Quitar y borrar archivo» pide confirmación y manda el archivo (y su `.aria2`) a la **papelera**, no lo borra para siempre.
 - [x] **Atajos:** Supr = quitar (con aviso) · Ctrl+N = nueva · Ctrl+A = seleccionar todo · Espacio = pausar/reanudar · Enter = abrir · Esc = cerrar el diálogo. El diálogo pone el cursor en el campo de enlaces al abrirse.
 - [x] Icono propio de la app: flecha-barco sobre una ola, en la barra lateral, la ventana, la barra de tareas y el exe.
-- [ ] Ordenar por columnas.
+- [x] Ordenar por columnas: clic en el encabezado (nombre, estado, velocidad, restante, añadida); otro clic invierte el orden y un tercero vuelve al normal. Se recuerda.
 - [x] Ajustes: idioma, carpeta por defecto, conexiones por defecto y descargas simultáneas.
-- [ ] Ajustes: iniciar con Windows.
+- [x] Ajustes: iniciar con Windows (Ajustes → General). Usa el mismo valor `Run` del registro que el instalador, así que los dos coinciden.
 - [x] **Enlace ya descargado:** pregunta qué hacer, como ABDM:
   - Descargar de nuevo con otro nombre.
   - Reemplazar el archivo existente.
@@ -180,7 +180,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).
-- [x] Selección de archivos dentro del torrent: «Elegir archivos…» en el menú de clic derecho (cuando ya se conocen los archivos). Ferry pausa, cambia `select-file` y reanuda; lo que no elegiste se borra al terminar (`bt-remove-unselected-file`).
+- [x] Selección de archivos dentro del torrent: «Elegir archivos…» en el menú de clic derecho (cuando ya se conocen los archivos). Ferry pausa, cambia `select-file` y reanuda; lo que no elegiste se borra al terminar (`bt-remove-unselected-file`). Al abrir un `.torrent` con varios archivos, Ferry pregunta antes qué archivos bajar (los magnets no pueden: sus archivos no se conocen hasta tener los metadatos).
 - [ ] Panel de detalles: peers, trackers, ratio, subida.
 - [ ] Ajustes: DHT, PEX, cifrado, límite de ratio, sembrar hasta X.
 
@@ -188,14 +188,14 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Límite de velocidad global y por descarga. El general, al hacer clic en la tarjeta de velocidad o desde el menú de la bandeja (sin límite, 1, 5, 10, 25 MB/s o personalizado); el de cada descarga, desde el menú de clic derecho. Los dos se guardan (el de cada descarga, también en la sesión de aria2) y se ven en la tarjeta y en los detalles.
 - [x] Horario: descargar solo entre dos horas (Ajustes → Descargas, también cruzando la medianoche). Fuera de ese horario pausa lo que esté descargando y lo reanuda al llegar la hora; la tarjeta de velocidad dice «En pausa hasta las HH:MM».
 - [x] Al terminar todo: suspender o apagar el equipo (Ajustes → Descargas o menú de la bandeja), una sola vez, con un aviso de 60 s para cancelar.
-- [ ] Horario por días de la semana.
+- [x] Horario por días de la semana (Lun–Dom). Si la ventana cruza la medianoche, la madrugada cuenta como parte del día en que empezó. La tarjeta dice «En pausa hasta el lun 01:00» si no abre hoy.
 - [x] Categorías automáticas por extensión, con una carpeta por categoría.
 - [ ] Colas múltiples con prioridad.
 - [x] Proxy HTTP para las descargas (Ajustes → Descargas, `all-proxy` de aria2).
-- [ ] Proxy SOCKS y detección del proxy del sistema.
+- [x] Proxy SOCKS5 (`socks5://host:puerto`) y «Usar el proxy de Windows»: lee el proxy manual de Windows (Configuración → Red → Proxy). Los scripts automáticos (PAC) no se pueden usar con aria2.
 - [x] Reintentos automáticos: aria2 reintenta cada conexión (`--max-tries=5 --retry-wait=3`) y, si la descarga falla por la red, Ferry la vuelve a lanzar sola hasta N veces (3 por defecto, configurable) tras 5, 10, 20 s… sin avisar del error hasta el último intento.
-- [x] «Comprobar SHA-256…» en el menú de una descarga completada: calcula el hash (por partes, sin cargar el archivo en memoria) y lo compara con el que pegues.
-- [ ] MD5 / SHA-1 y checksum indicado al añadir.
+- [x] «Comprobar checksum…» en el menú de una descarga completada: calcula el hash (por partes, sin cargar el archivo en memoria) y lo compara con el que pegues. SHA-256, SHA-1 o MD5 según la longitud de lo que pegues.
+- [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
 
 ### Fase 5 — Pulido y distribución
@@ -216,6 +216,8 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - CPU en reposo con la ventana abierta: **~0 %** (sin redibujos si nada cambia).
 - Ejecutable: **< 12 MB** (sin contar aria2).
 - Arranque: **< 300 ms** hasta ver la ventana.
+
+Medido el 5 de diciembre de 2026 (3000 descargas en el historial): memoria privada de Ferry + aria2 ~24 MB en reposo; CPU ~0,01 % oculto en la bandeja y ~0,4–0,7 % con la ventana abierta; arranque 70–210 ms.
 
 ## Cómo compilar
 

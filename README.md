@@ -83,13 +83,13 @@ It lives in the tray, runs as a single instance and opens instantly. In English 
 <td valign="top">
 
 ### ⏰ On your terms
-Speed limits for everything or one file, downloads only between the hours you pick, and sleep or shut down the PC when everything is done. An HTTP proxy if you need one.
+Speed limits for everything or one file, downloads only on the days and hours you pick, and sleep or shut down the PC when everything is done. An HTTP or SOCKS5 proxy, or the one set in Windows.
 
 </td>
 <td valign="top">
 
 ### 🛡️ Know it's intact
-Check a finished file's SHA-256 against the one the site gives you, right from the menu. A sound and a Windows notification tell you when something finishes or fails.
+Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished file against it from the menu. A sound and a Windows notification tell you when something finishes or fails.
 
 </td>
 </tr>

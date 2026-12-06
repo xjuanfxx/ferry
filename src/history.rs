@@ -31,6 +31,8 @@ pub struct Rec {
     /// (Unix seconds, 0 = none).
     pub tries: u32,
     pub retry_at: u64,
+    /// A torrent's picked files ("1,3", aria2's indexes), empty = all.
+    pub select: String,
 }
 
 impl Rec {
@@ -77,6 +79,7 @@ fn rec_from(v: &Value) -> Option<Rec> {
         held: v.get("held").and_then(|x| x.as_bool()).unwrap_or(false),
         tries: n("tries") as u32,
         retry_at: n("retry_at"),
+        select: s("select"),
     })
 }
 
@@ -85,7 +88,7 @@ fn rec_to(r: &Rec) -> Value {
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
         "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
-        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at,
+        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at, "select": r.select,
     })
 }
 

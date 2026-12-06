@@ -56,6 +56,7 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
     win.set_url(url.into());
     win.set_filename(name.into());
     win.set_folder(dir.into());
+    win.set_recent_dirs(crate::recent_dirs_model());
     win.set_use_category(sort);
     win.set_size_text(if size > 0 { human(size) } else { crate::tr("Unknown size", "Tamaño desconocido") }.into());
     win.on_kind_of(|n| kind_of(n.as_str()));
@@ -260,6 +261,11 @@ pub fn update(items: &[Item]) {
 }
 
 /// Is a progress popup on screen for this download?
+/// Any popup open (or about to open)? Then the list must keep updating every second.
+pub fn any_open() -> bool {
+    OPEN.with(|o| !o.borrow().is_empty()) || ASKING.with(|a| !a.borrow().is_empty()) || EXPECT.with(|e| !e.borrow().is_empty())
+}
+
 pub fn showing(gid: &str) -> bool {
     OPEN.with(|o| o.borrow().iter().any(|p| p.gid == gid && !p.win.window().is_minimized()))
 }

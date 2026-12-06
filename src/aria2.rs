@@ -76,6 +76,8 @@ pub enum Cmd {
     Files(String, Sender<Vec<TFile>>),
     /// Download only these files of a torrent (1-based indexes, as aria2 counts).
     SelectFiles(String, Vec<usize>),
+    /// Nothing to do: just poll now (the window was shown again).
+    Wake,
     /// A new aria2-next was put in place (engine.rs): restart it once
     /// nothing is downloading. Downloads resume from the saved session.
     RestartEngine,
@@ -94,6 +96,26 @@ pub struct TFile {
 /// How many times a download that failed for a network reason is tried
 /// again on its own (Settings → Downloads).
 static RETRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(3);
+
+/// The main window is hidden and no popup is open: poll every 5 s instead of
+/// every second (commands still wake the worker at once).
+pub static SLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Checksums typed in New download, by link: (link, aria2 option "sha-256=…").
+static CHECKSUMS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn set_checksum(url: &str, opt: String) {
+    if let Ok(mut c) = CHECKSUMS.lock() {
+        c.retain(|(u, _)| u != url);
+        c.push((url.to_string(), opt));
+    }
+}
+
+fn take_checksum(url: &str, origin: &str) -> Option<String> {
+    let mut c = CHECKSUMS.lock().ok()?;
+    let i = c.iter().position(|(u, _)| u == url || (!origin.is_empty() && u == origin))?;
+    Some(c.remove(i).1)
+}
 
 pub fn set_retries(n: u32) {
     RETRIES.store(n.min(10), std::sync::atomic::Ordering::Relaxed);
@@ -425,6 +447,19 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
     if paused {
         opts["pause"] = json!("true");
     }
+    // A checksum typed in New download: aria2 checks the file when it ends.
+    if let Some(c) = take_checksum(url, origin) {
+        opts["checksum"] = json!(c);
+        // With a checksum aria2 checks an existing file of that name and
+        // writes into it instead of saving as name.1.ext, so pick the free
+        // name here when the old file must be kept.
+        if !overwrite {
+            let name = if out.is_empty() { name_from_url(url) } else { out.to_string() };
+            if let Some(free) = free_name(dir, &name) {
+                opts["out"] = json!(free);
+            }
+        }
+    }
     // Sent by the browser extension: the browser's cookies, page and user agent.
     if let Some(x) = crate::browser::take_extra(url) {
         if !x.cookie.is_empty() {
@@ -461,6 +496,12 @@ fn add_torrent(a: &Aria2, hist: &mut History, path: &Path, dir: &str, conns: u32
     if paused {
         opts["pause"] = json!("true");
     }
+    // Files picked before adding it; the rest are not downloaded.
+    let select = crate::torrent::take_selection(path).map(|(idx, _)| idx.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")).unwrap_or_default();
+    if !select.is_empty() {
+        opts["select-file"] = json!(select);
+        opts["bt-remove-unselected-file"] = json!("true");
+    }
     let name = crate::torrent::parse(&data).map(|t| t.name).unwrap_or_default();
     let gid = a.call("aria2.addTorrent", vec![json!(crate::net::b64(&data)), json!([]), opts])?;
     let gid = gid.as_str().ok_or("no gid")?.to_string();
@@ -472,6 +513,7 @@ fn add_torrent(a: &Aria2, hist: &mut History, path: &Path, dir: &str, conns: u32
         added: now(),
         name,
         status: "waiting".into(),
+        select,
         ..Default::default()
     });
     Ok(())
@@ -578,7 +620,17 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, "");
                     }
                 },
-                Outcome::Links(links) => {
+                Outcome::Links(mut links) => {
+                    // A .torrent with only some files picked: keep those links
+                    // (matched by file name; all of them if none match).
+                    if let Some((_, names)) = job.torrent.as_deref().and_then(crate::torrent::take_selection) {
+                        let base = |n: &str| n.rsplit(['/', '\\']).next().unwrap_or(n).to_lowercase();
+                        let wanted: Vec<String> = names.iter().map(|n| base(n)).collect();
+                        let kept: Vec<_> = links.iter().filter(|l| wanted.contains(&base(&l.name))).cloned().collect();
+                        if !kept.is_empty() {
+                            links = kept;
+                        }
+                    }
                     // The name typed in the Add window wins over the service's,
                     // unless it was only guessed from the hoster link.
                     let typed = !job.out.is_empty() && job.out != crate::guess_name(&job.url);
@@ -715,6 +767,11 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 }
                 hist.remove(&g);
                 if crate::torrent::is_file(&r.url) {
+                    // The same files as before.
+                    if !r.select.is_empty() {
+                        let idx = r.select.split(',').filter_map(|x| x.parse().ok()).collect();
+                        crate::torrent::set_selection(&crate::torrent::path_of(&r.url), idx, vec![]);
+                    }
                     handle(a, hist, status, me, Cmd::Add { urls: vec![r.url.clone()], name: None, conns: r.conns, dir: r.dir.clone(), overwrite: false, paused: false, sort_base: None });
                     continue;
                 }
@@ -792,7 +849,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 let _ = a.call("aria2.unpause", vec![json!(gid)]);
             }
         }
-        Cmd::RestartEngine | Cmd::Quit => {}
+        Cmd::Wake | Cmd::RestartEngine | Cmd::Quit => {}
     }
 }
 
@@ -890,6 +947,24 @@ fn name_from_url(url: &str) -> String {
     if last.is_empty() { url.to_string() } else { last.to_string() }
 }
 
+/// "name.1.ext", "name.2.ext"… like aria2's own renaming, if `name` is taken
+/// in `dir`. None when the name is free (or not a usable file name).
+fn free_name(dir: &str, name: &str) -> Option<String> {
+    if name.is_empty() || name.contains(['/', '\\', ':', '?', '*', '"', '<', '>', '|']) {
+        return None;
+    }
+    let d = std::path::Path::new(dir);
+    let taken = |n: &str| d.join(n).exists() || d.join(format!("{n}.aria2")).exists();
+    if !taken(name) {
+        return None;
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    (1..10000).map(|i| format!("{stem}.{i}{ext}")).find(|n| !taken(n))
+}
+
 /// Moves finished downloads out of aria2 into our history and returns the
 /// list the UI shows: live downloads first, then finished ones (newest first).
 fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
@@ -977,7 +1052,13 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
                     error: it.error.clone(),
                 });
             }
-            rec.error = if again { "retry".into() } else { it.error.clone() };
+            rec.error = if again {
+                "retry".into()
+            } else if it.code == "32" {
+                "checksum".into()
+            } else {
+                it.error.clone()
+            };
             rec.finished = t;
             finished.push(it.gid.clone());
         } else {
@@ -1076,7 +1157,8 @@ pub fn run_worker(
     let mut restart = false;
     'outer: loop {
         // Poll right away on start so the list (and history) shows immediately.
-        let wait = if first { Duration::ZERO } else { Duration::from_millis(1000) };
+        let slow = SLOW.load(std::sync::atomic::Ordering::Relaxed);
+        let wait = if first { Duration::ZERO } else { Duration::from_millis(if slow { 5000 } else { 1000 }) };
         first = false;
         match rx.recv_timeout(wait) {
             Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
@@ -1146,4 +1228,25 @@ pub fn run_worker(
     }
     hist.save();
     a.shutdown();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_names() {
+        let d = std::env::temp_dir().join("ferry-free-name-test");
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let dir = d.to_string_lossy().to_string();
+        assert_eq!(free_name(&dir, "a.bin"), None);
+        std::fs::write(d.join("a.bin"), b"x").unwrap();
+        assert_eq!(free_name(&dir, "a.bin").as_deref(), Some("a.1.bin"));
+        std::fs::write(d.join("a.1.bin"), b"x").unwrap();
+        assert_eq!(free_name(&dir, "a.bin").as_deref(), Some("a.2.bin"));
+        std::fs::write(d.join("noext"), b"x").unwrap();
+        assert_eq!(free_name(&dir, "noext").as_deref(), Some("noext.1"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
