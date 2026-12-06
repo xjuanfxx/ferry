@@ -1713,6 +1713,56 @@ struct PrePick {
 
 thread_local! {
     static PRE_PICK: RefCell<VecDeque<PrePick>> = const { RefCell::new(VecDeque::new()) };
+    /// Magnets paused after their metadata, waiting for their files to be
+    /// picked: (gid, name). The front one is in the dialog while PICKING is set.
+    static MAGNET_PICK: RefCell<VecDeque<(String, String)>> = const { RefCell::new(VecDeque::new()) };
+    static PICKING: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn app_tx() -> Option<Sender<Cmd>> {
+    APP_CTX.with(|a| a.borrow().as_ref().map(|(_, tx)| (**tx).clone()))
+}
+
+/// Shows the file list of the next magnet waiting for its files, unless
+/// another file list is open.
+fn next_magnet_pick(ui: &AppWindow) {
+    if ui.get_show_files() || PICKING.with(|p| p.borrow().is_some()) || PRE_PICK.with(|q| !q.borrow().is_empty()) {
+        return;
+    }
+    let Some((gid, name)) = MAGNET_PICK.with(|q| q.borrow().front().cloned()) else { return };
+    let Some(tx) = app_tx() else { return };
+    PICKING.with(|p| *p.borrow_mut() = Some(gid.clone()));
+    open_files(ui, gid, tx);
+    if !name.is_empty() {
+        ui.set_files_name(name.into());
+    }
+    ui.set_files_pre(true);
+}
+
+/// The magnet's file list was answered: start it with the picked files. On
+/// Cancel (or a click outside) it stays paused in the list, where Choose
+/// files… and Resume still work.
+fn magnet_pick_done(ui: &AppWindow, start: bool) {
+    let Some(gid) = PICKING.with(|p| p.borrow_mut().take()) else { return };
+    MAGNET_PICK.with(|q| q.borrow_mut().retain(|(g, _)| *g != gid));
+    let (idx, all) = FILES.with(|f| {
+        let f = f.borrow();
+        (f.1.iter().filter(|t| t.selected).map(|t| t.index).collect::<Vec<_>>(), f.1.iter().all(|t| t.selected))
+    });
+    if let Some(tx) = app_tx() {
+        if start && !idx.is_empty() {
+            let _ = tx.send(Cmd::StartPicked(gid, if all { vec![] } else { idx }));
+        }
+    }
+    ui.set_files_pre(false);
+    FILES.with(|f| f.borrow_mut().1.clear());
+    let w = ui.as_weak();
+    // Let the dialog close before the next one opens.
+    slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
+        if let Some(ui) = w.upgrade() {
+            next_magnet_pick(&ui);
+        }
+    });
 }
 
 /// Shows the file list of the next .torrent waiting to be added.
@@ -1770,6 +1820,13 @@ fn files_pre_done(ui: &AppWindow, add: bool) {
         slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
             if let Some(ui) = w.upgrade() {
                 next_pre_pick(&ui);
+            }
+        });
+    } else {
+        let w = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
+            if let Some(ui) = w.upgrade() {
+                next_magnet_pick(&ui);
             }
         });
     }
@@ -1995,11 +2052,18 @@ fn main() {
                         ui.set_down_speed(format!("{}/s", human(snap.down)).into());
                         browser::ACTIVE.store(snap.items.iter().filter(|i| i.status == "active").count() as u32, Ordering::Relaxed);
                         browser::SPEED.store(snap.down, Ordering::Relaxed);
+                        let pick = snap.pick;
                         ST.with(|s| {
                             if let Some(s) = s.borrow_mut().as_mut() {
                                 s.items = snap.items;
                             }
                         });
+                        if !pick.is_empty() {
+                            // A magnet's metadata arrived: ask which files.
+                            MAGNET_PICK.with(|q| q.borrow_mut().extend(pick));
+                            show_window(&ui);
+                            next_magnet_pick(&ui);
+                        }
                         push_speed(&ui, snap.down, snap.up);
                         refresh(&ui);
                         check_done(&ui);
@@ -2902,7 +2966,9 @@ fn main() {
         let w = ui.as_weak();
         ui.on_files_cancel(move || {
             let ui = w.unwrap();
-            if ui.get_files_pre() {
+            if PICKING.with(|p| p.borrow().is_some()) {
+                magnet_pick_done(&ui, false);
+            } else if ui.get_files_pre() {
                 files_pre_done(&ui, false);
             }
         });
@@ -2936,6 +3002,10 @@ fn main() {
         let w = ui.as_weak();
         ui.on_files_apply(move || {
             let ui = w.unwrap();
+            if PICKING.with(|p| p.borrow().is_some()) {
+                magnet_pick_done(&ui, true);
+                return;
+            }
             if ui.get_files_pre() {
                 files_pre_done(&ui, true);
                 return;

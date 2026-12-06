@@ -39,6 +39,8 @@ pub struct Item {
     pub code: String,
     /// Peer to peer (a torrent or magnet).
     pub torrent: bool,
+    /// A torrent's info hash ("" otherwise).
+    pub info_hash: String,
 }
 
 #[derive(Default)]
@@ -47,6 +49,9 @@ pub struct Snapshot {
     pub down: u64,
     pub up: u64,
     pub error: Option<String>,
+    /// Magnets whose metadata just arrived, paused until their files are
+    /// picked (gid, name). Each one is sent once.
+    pub pick: Vec<(String, String)>,
 }
 
 pub enum Cmd {
@@ -76,6 +81,9 @@ pub enum Cmd {
     Files(String, Sender<Vec<TFile>>),
     /// Download only these files of a torrent (1-based indexes, as aria2 counts).
     SelectFiles(String, Vec<usize>),
+    /// A magnet paused after its metadata: download these files (all if
+    /// empty) and start it.
+    StartPicked(String, Vec<usize>),
     /// Nothing to do: just poll now (the window was shown again).
     Wake,
     /// A new aria2-next was put in place (engine.rs): restart it once
@@ -100,6 +108,9 @@ static RETRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 /// The main window is hidden and no popup is open: poll every 5 s instead of
 /// every second (commands still wake the worker at once).
 pub static SLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Magnets added with pause-metadata whose files haven't been asked yet (gids).
+static META: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Checksums typed in New download, by link: (link, aria2 option "sha-256=…").
 static CHECKSUMS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
@@ -242,12 +253,13 @@ fn parse_item(v: &Value) -> Item {
         limit: 0,
         code: s("errorCode"),
         torrent: v.get("bittorrent").is_some(),
+        info_hash: s("infoHash"),
     }
 }
 
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "gid", "status", "totalLength", "completedLength", "downloadSpeed",
-    "files", "dir", "errorMessage", "bittorrent", "errorCode", "connections", "followedBy",
+    "files", "dir", "errorMessage", "bittorrent", "errorCode", "connections", "followedBy", "infoHash",
 ];
 
 impl Aria2 {
@@ -408,6 +420,7 @@ impl Aria2 {
             down: num(&stat["downloadSpeed"]),
             up: num(&stat["uploadSpeed"]),
             error: None,
+            pick: vec![],
         })
     }
 
@@ -446,6 +459,9 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
     }
     if paused {
         opts["pause"] = json!("true");
+    } else if url.starts_with("magnet:") {
+        // Stop once the metadata is in, so the files can be picked first.
+        opts["pause-metadata"] = json!("true");
     }
     // A checksum typed in New download: aria2 checks the file when it ends.
     if let Some(c) = take_checksum(url, origin) {
@@ -472,7 +488,13 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
             opts["user-agent"] = json!(x.user_agent);
         }
     }
+    let meta = opts.get("pause-metadata").is_some();
     if let Ok(Value::String(gid)) = a.call("aria2.addUri", vec![json!([url]), opts]) {
+        if meta {
+            if let Ok(mut m) = META.lock() {
+                m.push(gid.clone());
+            }
+        }
         hist.insert(Rec {
             gid: gid.clone(),
             url: url.to_string(),
@@ -500,7 +522,6 @@ fn add_torrent(a: &Aria2, hist: &mut History, path: &Path, dir: &str, conns: u32
     let select = crate::torrent::take_selection(path).map(|(idx, _)| idx.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")).unwrap_or_default();
     if !select.is_empty() {
         opts["select-file"] = json!(select);
-        opts["bt-remove-unselected-file"] = json!("true");
     }
     let name = crate::torrent::parse(&data).map(|t| t.name).unwrap_or_default();
     let gid = a.call("aria2.addTorrent", vec![json!(crate::net::b64(&data)), json!([]), opts])?;
@@ -843,11 +864,19 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 }
             }
             let list = idx.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
-            // Files left out are deleted when it finishes (no half-downloaded leftovers).
-            let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list, "bt-remove-unselected-file": "true"})]);
+            // aria2-next keeps the pieces of files left out in a hidden
+            // .<hash>.parts file, removed when it finishes (see merge).
+            let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list})]);
             if running {
                 let _ = a.call("aria2.unpause", vec![json!(gid)]);
             }
+        }
+        Cmd::StartPicked(gid, idx) => {
+            if !idx.is_empty() {
+                let list = idx.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+                let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"select-file": list})]);
+            }
+            let _ = a.call("aria2.unpause", vec![json!(gid)]);
         }
         Cmd::Wake | Cmd::RestartEngine | Cmd::Quit => {}
     }
@@ -986,14 +1015,46 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         }
     });
     let mut handed: Vec<String> = vec![];
+    let mut pick: Vec<(String, String)> = vec![];
     for it in &items {
         if let (Some(next), "complete") = (&it.followed_by, it.status.as_str()) {
             if let Some(rec) = hist.get_mut(&it.gid) {
                 rec.gid = next.clone();
                 rec.status = "waiting".into();
             }
+            if let Ok(mut m) = META.lock() {
+                for g in m.iter_mut().filter(|g| **g == it.gid) {
+                    *g = next.clone();
+                }
+            }
             handed.push(it.gid.clone());
         }
+    }
+    // Magnets added with pause-metadata: once paused with the real files in
+    // (not just the metadata), ask which files when there are several,
+    // otherwise go on.
+    if let Ok(mut m) = META.lock() {
+        m.retain(|g| {
+            let Some(it) = items.iter().find(|i| &i.gid == g && !handed.contains(&i.gid)) else { return true };
+            match it.status.as_str() {
+                "paused" => {
+                    let Ok(v) = a.call("aria2.tellStatus", vec![json!(g), json!(["files", "bittorrent"])]) else { return true };
+                    let files: Vec<&str> = v.get("files").and_then(Value::as_array).map(|f| f.iter().filter_map(|x| x.get("path").and_then(Value::as_str)).collect()).unwrap_or_default();
+                    if files.is_empty() || files.iter().any(|p| p.starts_with("[METADATA]")) {
+                        return true; // paused by the user while getting the metadata
+                    }
+                    if files.len() > 1 {
+                        let name = v.pointer("/bittorrent/info/name").and_then(Value::as_str).unwrap_or(&it.name).to_string();
+                        pick.push((g.clone(), name));
+                    } else {
+                        let _ = a.call("aria2.unpause", vec![json!(g)]);
+                    }
+                    false
+                }
+                "active" | "waiting" => true,
+                _ => false,
+            }
+        });
     }
     if !handed.is_empty() {
         hist.touch();
@@ -1030,6 +1091,14 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         }
         let was_final = rec.is_final();
         rec.status = it.status.clone();
+        // A finished torrent: aria2-next's hidden file with the pieces of
+        // the files left out is no longer needed (nothing is seeded).
+        if it.status == "complete" && !was_final && it.torrent && !it.info_hash.is_empty() {
+            let parts = Path::new(&it.dir).join(format!(".{}.parts", it.info_hash));
+            if parts.is_file() {
+                let _ = std::fs::remove_file(parts);
+            }
+        }
         if it.status == "complete" || it.status == "error" {
             // A network failure on a plain link: try again on its own a few
             // times (5 s, 10 s, 20 s…) before telling anyone it failed.
@@ -1123,8 +1192,9 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         followed_by: None,
         code: String::new(),
         torrent: crate::torrent::is_file(&r.url) || r.url.starts_with("magnet:") || r.origin.starts_with("magnet:"),
+        info_hash: String::new(),
     }));
-    Snapshot { items, down, up, error: None }
+    Snapshot { items, down, up, error: None, pick }
 }
 
 /// Background loop: applies commands and pushes a snapshot about once per second.

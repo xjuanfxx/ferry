@@ -180,7 +180,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).
-- [x] Selección de archivos dentro del torrent: «Elegir archivos…» en el menú de clic derecho (cuando ya se conocen los archivos). Ferry pausa, cambia `select-file` y reanuda; lo que no elegiste se borra al terminar (`bt-remove-unselected-file`). Al abrir un `.torrent` con varios archivos, Ferry pregunta antes qué archivos bajar (los magnets no pueden: sus archivos no se conocen hasta tener los metadatos).
+- [x] Selección de archivos dentro del torrent: «Elegir archivos…» en el menú de clic derecho (cuando ya se conocen los archivos). Ferry pausa, cambia `select-file` y reanuda. aria2-next guarda los trozos de lo que no elegiste en un archivo oculto `.<hash>.parts`, que Ferry borra al terminar. Al abrir un `.torrent` con varios archivos, Ferry pregunta antes qué archivos bajar. Con un magnet pregunta en cuanto llegan los metadatos (`--pause-metadata`): la descarga espera en pausa hasta que eliges; si se cancela, se queda en pausa en la lista.
 - [ ] Panel de detalles: peers, trackers, ratio, subida.
 - [ ] Ajustes: DHT, PEX, cifrado, límite de ratio, sembrar hasta X.
 
