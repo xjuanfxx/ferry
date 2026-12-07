@@ -170,9 +170,18 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   await sendToFerry([url], "", info.pageUrl || tab?.url || "");
 });
 
-// Say hello when the browser starts or the extension is loaded, so Ferry's
-// Settings → Browser can show that the extension is there.
+// Say hello so Ferry's Settings → Browser shows the extension is there.
+// Chrome only wakes this script for an event, so code at the top alone ran
+// when the popup opened: hello again when the browser starts, and every
+// minute (also covers Ferry opening after the browser).
 call("/ping");
+api.runtime.onStartup.addListener(() => call("/ping"));
+if (api.alarms) {
+  api.alarms.create("ferry-hello", { periodInMinutes: 1 });
+  api.alarms.onAlarm.addListener((a) => {
+    if (a.name === "ferry-hello") call("/ping");
+  });
+}
 
 // The popup's "Open Ferry" button: start Ferry if needed, then show it.
 api.runtime.onMessage.addListener((msg, _sender, reply) => {

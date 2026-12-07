@@ -169,6 +169,10 @@ mod tests {
         assert!(is_newer("v0.10", "0.9.9"));
         assert!(!is_newer("v0.2.0", "0.2.0"));
         assert!(!is_newer("nightly", "0.2.0"));
+        // A light fix release: tag v0.1.7.1, built as 0.1.7+1.
+        assert!(is_newer("v0.1.7.1", "0.1.7"));
+        assert!(!is_newer("v0.1.7.1", "0.1.7+1"));
+        assert!(is_newer("v0.1.8", "0.1.7+1"));
     }
 
     #[test]

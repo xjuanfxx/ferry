@@ -185,6 +185,8 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] «Comprobar checksum» ya no sale en un torrent agrupado (es para un solo archivo).
 - [x] Arreglado: Suprimir y luego Enter abría el archivo en vez de confirmar la eliminación.
 - [x] Arreglado: reintentar un archivo de debrid dentro de una carpeta del torrent la anidaba dos veces.
+- [x] Detalles en una ventana baja: si no cabe todo, se esconden la gráfica y la línea de pico/promedio, el nombre queda en dos líneas y las filas se juntan, para que Carpeta y Enlace sigan a la vista.
+- [x] La extensión saluda a Ferry al abrir el navegador y cada minuto, así Ajustes → Navegador la marca conectada sin abrir su ventana (antes, en Chrome, solo al abrirla).
 - [ ] Controles por archivo dentro de un torrent agrupado (pausar, reanudar o quitar uno solo).
 - [ ] Extraer automáticamente (7-Zip incluido): solo con todas las partes descargadas, en una carpeta con el nombre del archivo, opcional borrar los comprimidos al terminar bien.
 - [ ] Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.

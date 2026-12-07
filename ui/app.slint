@@ -2176,7 +2176,9 @@ component InfoRow inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
     in property <bool> mono;
-    height: 25px;
+    // Short of room: closer rows.
+    in property <bool> dense;
+    height: root.dense ? 20px : 25px;
     spacing: 10px;
     Text { text: root.label; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
     Text {
@@ -2331,7 +2333,17 @@ component Inspector inherits Rectangle {
         }
 
         // ----- Task details (one download) -----
-        if root.d.mode == 1 : VerticalLayout {
+        if root.d.mode == 1 : m1 := VerticalLayout {
+            // What it all takes at full size; in a short window the graph,
+            // the peak/average line and the name's third line go first, so
+            // the details below stay in view.
+            property <length> natural: 34px + max(34px, min(nm.preferred-height, 57px) + 3px + st.preferred-height) + 14px + 34px
+                + (root.d.state <= 2 ? 34px : 0px) + 20px + 10px
+                + (root.d.state != 3 ? 24px + (root.d.eta != "" ? 20px : 0px) : 60px)
+                + 19px + (root.d.via != "" ? 7 : 6) * 25px;
+            // Room above the buttons: the panel minus its padding (28px) and
+            // the actions under it (divider, button and icons, 89px).
+            property <bool> tight: root.avail-height - 117px < self.natural;
             spacing: 0px;
             HorizontalLayout {
                 spacing: 10px;
@@ -2340,14 +2352,14 @@ component Inspector inherits Rectangle {
                     spacing: 3px;
                     horizontal-stretch: 1;
                     min-width: 0px;
-                    // Three lines at most.
-                    Text { text: root.d.name; font-size: 14px; font-weight: 600; color: Theme.bright; wrap: word-wrap; height: min(self.preferred-height, 57px); overflow: elide; }
-                    Text { text: root.d.status; font-size: 12px; color: Theme.state-color(root.d.state); overflow: elide; }
+                    // Three lines at most (two when short of room).
+                    nm := Text { text: root.d.name; font-size: 14px; font-weight: 600; color: Theme.bright; wrap: word-wrap; height: min(self.preferred-height, m1.tight ? 38px : 57px); overflow: elide; }
+                    st := Text { text: root.d.status; font-size: 12px; color: Theme.state-color(root.d.state); overflow: elide; }
                 }
             }
-            Rectangle { height: 14px; }
+            Rectangle { height: m1.tight ? 8px : 14px; }
             HorizontalLayout {
-                height: 34px;
+                height: m1.tight ? 30px : 34px;
                 spacing: 6px;
                 alignment: start;
                 Text { text: root.d.speed; font-size: 26px; font-weight: 600; color: Theme.bright; vertical-alignment: bottom; overflow: elide; }
@@ -2357,9 +2369,9 @@ component Inspector inherits Rectangle {
                     Text { text: root.d.unit; font-family: Theme.mono; font-size: 12px; color: root.d.state == 0 ? Theme.accent : Theme.dim; }
                 }
             }
-            if root.d.state <= 2 : Spark { height: 34px; line: root.spark-line; area: root.spark-area; }
-            Text { height: 20px; text: root.d.sub; font-family: Theme.mono; font-size: 10px; letter-spacing: 0.3px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; }
-            Rectangle { height: 10px; }
+            if root.d.state <= 2 && !m1.tight : Spark { height: 34px; line: root.spark-line; area: root.spark-area; }
+            if !m1.tight : Text { height: 20px; text: root.d.sub; font-family: Theme.mono; font-size: 10px; letter-spacing: 0.3px; color: Theme.faint; overflow: elide; vertical-alignment: bottom; }
+            Rectangle { height: m1.tight ? 12px : 10px; }
             if root.d.state != 3 : VerticalLayout {
                 spacing: 6px;
                 Bar { height: 4px; value: root.d.progress; tint: Theme.state-color(root.d.state); }
@@ -2381,16 +2393,16 @@ component Inspector inherits Rectangle {
                     Text { text: root.d.error; font-size: 12px; color: #f0a8ae; wrap: word-wrap; horizontal-stretch: 1; }
                 }
             }
-            Rectangle { height: 12px; }
+            Rectangle { height: m1.tight ? 8px : 12px; }
             Divider { }
-            Rectangle { height: 6px; }
-            InfoRow { label: @tr("Size"); value: root.d.size; mono: true; }
-            InfoRow { label: @tr("Type"); value: root.d.type; }
-            if root.d.via != "" : InfoRow { label: @tr("Source"); value: root.d.via; }
-            InfoRow { label: root.d.state == 4 ? @tr("Finished") : @tr("Connections"); value: root.d.state == 4 ? root.d.finished : root.d.conns; }
-            InfoRow { label: @tr("Added"); value: root.d.added; }
-            InfoRow { label: @tr("Folder"); value: root.d.folder; mono: true; }
-            InfoRow { label: @tr("Link"); value: root.d.url; mono: true; }
+            Rectangle { height: m1.tight ? 4px : 6px; }
+            InfoRow { label: @tr("Size"); value: root.d.size; mono: true; dense: m1.tight; }
+            InfoRow { label: @tr("Type"); value: root.d.type; dense: m1.tight; }
+            if root.d.via != "" : InfoRow { label: @tr("Source"); value: root.d.via; dense: m1.tight; }
+            InfoRow { label: root.d.state == 4 ? @tr("Finished") : @tr("Connections"); value: root.d.state == 4 ? root.d.finished : root.d.conns; dense: m1.tight; }
+            InfoRow { label: @tr("Added"); value: root.d.added; dense: m1.tight; }
+            InfoRow { label: @tr("Folder"); value: root.d.folder; mono: true; dense: m1.tight; }
+            InfoRow { label: @tr("Link"); value: root.d.url; mono: true; dense: m1.tight; }
         }
 
         // ----- Several selected -----
