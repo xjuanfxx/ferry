@@ -13,6 +13,11 @@ slint::include_modules!();
 include!(concat!(env!("OUT_DIR"), "/payload.rs"));
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// "0.1.7+1" (Cargo has no fourth number) shows as 0.1.7.1.
+fn shown_version() -> String {
+    VERSION.replace('+', ".")
+}
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ferry";
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const HOST_NAME: &str = "com.ferry.app";
@@ -303,7 +308,7 @@ fn install(o: &Opts, es: bool, report: &Report) -> Result<String, String> {
     let exe = dir.join("ferry.exe");
     let size_kb = (total as u64 + std::fs::metadata(&uninstaller).map(|m| m.len()).unwrap_or(0)) / 1024;
     reg_add(UNINSTALL_KEY, "DisplayName", "REG_SZ", "Ferry");
-    reg_add(UNINSTALL_KEY, "DisplayVersion", "REG_SZ", VERSION);
+    reg_add(UNINSTALL_KEY, "DisplayVersion", "REG_SZ", &shown_version());
     reg_add(UNINSTALL_KEY, "Publisher", "REG_SZ", "xjuanfxx");
     reg_add(UNINSTALL_KEY, "DisplayIcon", "REG_SZ", &exe.display().to_string());
     reg_add(UNINSTALL_KEY, "InstallLocation", "REG_SZ", &dir.display().to_string());
@@ -404,7 +409,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.global::<L>().set_es(es);
     ui.set_uninstall(uninstall_mode);
     ui.set_quick(update_mode);
-    ui.set_version(VERSION.into());
+    ui.set_version(shown_version().into());
     ui.set_install_dir(install_dir().display().to_string().into());
     let installed = install_dir().join("ferry.exe").is_file();
     ui.set_updating(!uninstall_mode && installed);

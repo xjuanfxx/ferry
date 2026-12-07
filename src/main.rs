@@ -2356,7 +2356,8 @@ fn main() {
         ui.set_sort_desc(s.get("sort_desc").and_then(|v| v.as_bool()).unwrap_or(false));
         aria2::set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as u32);
     }
-    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    // "0.1.7+1" (Cargo has no fourth number) shows as 0.1.7.1.
+    ui.set_app_version(env!("CARGO_PKG_VERSION").replace('+', ".").into());
     {
         let w = ui.as_weak();
         std::thread::spawn(move || {
