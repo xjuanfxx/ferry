@@ -41,6 +41,12 @@ pub struct Item {
     pub torrent: bool,
     /// A torrent's info hash ("" otherwise).
     pub info_hash: String,
+    /// The debrid service that gave the link (its id), empty = none.
+    pub via: String,
+    /// The torrent it came with (see Rec::group), empty = none.
+    pub group: String,
+    /// A torrent row: how many of its files (finished, all).
+    pub files: (u32, u32),
 }
 
 #[derive(Default)]
@@ -52,6 +58,8 @@ pub struct Snapshot {
     /// Magnets whose metadata just arrived, paused until their files are
     /// picked (gid, name). Each one is sent once.
     pub pick: Vec<(String, String)>,
+    /// The files behind each torrent row ("g:…" gid), for its Details.
+    pub members: HashMap<String, Vec<Item>>,
 }
 
 pub enum Cmd {
@@ -194,6 +202,13 @@ pub struct Job {
     pub torrent: Option<PathBuf>,
     /// Only these files of what the service gives (name, size; 0 = any size).
     pub want: Vec<(String, u64)>,
+    /// The debrid service whose links these are (its id), empty = none.
+    pub via: String,
+    /// The same torrent packed in one archive by another service: downloaded
+    /// instead when every file is picked (one file instead of many).
+    pub packed: Option<(Vec<crate::debrid::Link>, crate::debrid::Svc)>,
+    /// The torrent row its files go under (id, name), see Rec::group.
+    pub group: Option<(String, String)>,
 }
 
 pub struct Aria2 {
@@ -299,6 +314,9 @@ fn parse_item(v: &Value) -> Item {
         code: s("errorCode"),
         torrent: v.get("bittorrent").is_some(),
         info_hash: s("infoHash"),
+        via: String::new(),
+        group: String::new(),
+        files: (0, 0),
     }
 }
 
@@ -466,6 +484,7 @@ impl Aria2 {
             up: num(&stat["uploadSpeed"]),
             error: None,
             pick: vec![],
+            members: HashMap::new(),
         })
     }
 
@@ -623,6 +642,8 @@ fn start_resolve(hist: &mut History, me: &Sender<Cmd>, job: Job) {
         added: now(),
         name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out.clone() },
         status: "resolving".into(),
+        group: job.group.as_ref().map(|g| g.0.clone()).unwrap_or_default(),
+        group_name: job.group.as_ref().map(|g| g.1.clone()).unwrap_or_default(),
         ..Default::default()
     });
     resolve_again(me, ph, job);
@@ -641,7 +662,8 @@ fn resolve_again(me: &Sender<Cmd>, ph: String, job: Job) {
 fn job_of(r: &Rec) -> Job {
     Job {
         url: if r.origin.is_empty() { r.url.clone() } else { r.origin.clone() },
-        dir: r.dir.clone(),
+        // The service gives the torrent's folders again: start from the base.
+        dir: if r.base.is_empty() { r.dir.clone() } else { r.base.clone() },
         out: r.out.clone(),
         conns: r.conns,
         overwrite: false,
@@ -649,15 +671,57 @@ fn job_of(r: &Rec) -> Job {
         sort_base: None,
         torrent: None,
         want: vec![],
+        via: String::new(),
+        packed: None,
+        group: None,
     }
 }
 
 /// Is this link from the service one of the files wanted? Same file name,
-/// and the same size when both sizes are known.
+/// and the same size when both sizes are known. When both sides know the
+/// file's folders, those must match too (two cover.jpg in Disc 1 and Disc 2).
 fn wanted(l: &crate::debrid::Link, want: &[(String, u64)]) -> bool {
-    let base = |n: &str| n.rsplit(['/', '\\']).next().unwrap_or(n).to_lowercase();
+    let norm = |n: &str| n.replace('\\', "/").trim_matches('/').to_lowercase();
+    let base = |n: &str| norm(n).rsplit('/').next().unwrap_or("").to_string();
     let name = base(&l.name);
-    want.iter().any(|(n, size)| base(n) == name && (*size == 0 || l.size == 0 || *size == l.size))
+    let path = norm(&l.path);
+    want.iter().any(|(n, size)| {
+        let w = norm(n);
+        let same_place = !path.contains('/') || !w.contains('/') || path.ends_with(&w) || w.ends_with(&path);
+        base(n) == name && same_place && (*size == 0 || l.size == 0 || *size == l.size)
+    })
+}
+
+/// Links some of which aren't direct yet (see debrid::finish): shows `ph`
+/// as "Getting link…" while the service makes them direct, then they come
+/// back as Resolved, wanting just these files (so nothing is asked again).
+fn finish_links(hist: &mut History, me: &Sender<Cmd>, ph: String, mut job: Job, links: Vec<crate::debrid::Link>, name: String, added: u64) {
+    hist.insert(Rec {
+        gid: ph.clone(),
+        url: job.url.clone(),
+        origin: job.url.clone(),
+        dir: job.dir.clone(),
+        out: job.out.clone(),
+        conns: job.conns,
+        added,
+        name,
+        status: "resolving".into(),
+        via: job.via.clone(),
+        ..Default::default()
+    });
+    job.want = links.iter().map(|l| (if l.path.is_empty() { l.name.clone() } else { l.path.clone() }, l.size)).collect();
+    job.torrent = None;
+    let me = me.clone();
+    let svc = links.iter().find_map(|l| l.svc).or_else(|| crate::debrid::Svc::from_id(&job.via));
+    std::thread::spawn(move || {
+        let outcome = match (crate::debrid::finish(links), svc) {
+            (Ok(v), Some(svc)) if !v.is_empty() => crate::debrid::Outcome::Links(v, svc, None),
+            (Ok(v), None) if !v.is_empty() => crate::debrid::Outcome::Failed(crate::tr("no service", "sin servicio")),
+            (Ok(_), _) => crate::debrid::Outcome::Failed(crate::tr("no files", "sin archivos")),
+            (Err(e), _) => crate::debrid::Outcome::Failed(e),
+        };
+        let _ = me.send(Cmd::Resolved { ph, job, outcome });
+    });
 }
 
 /// Hands the service's links to aria2.
@@ -672,12 +736,50 @@ fn add_links(a: &Aria2, hist: &mut History, job: &Job, links: Vec<crate::debrid:
             Some(base) if !out.is_empty() => crate::target_dir(base, &out, true),
             _ => job.dir.clone(),
         };
+        // Files of a torrent go in its folders, as peer to peer.
+        let base = dir.clone();
+        let dir = match folder_of(&l.path) {
+            Some(sub) => std::path::Path::new(&dir).join(sub).to_string_lossy().to_string(),
+            None => dir,
+        };
         add_one(a, hist, &l.url, &dir, &out, job.conns, job.overwrite, job.paused, &job.url);
         // Size from the service, so the list shows it before aria2 knows.
-        if let Some(r) = hist.recs.last_mut().filter(|r| r.url == l.url && r.total == 0) {
-            r.total = l.size;
+        if let Some(r) = hist.recs.last_mut().filter(|r| r.url == l.url) {
+            if r.total == 0 {
+                r.total = l.size;
+            }
+            r.via = job.via.clone();
+            if base != dir {
+                r.base = base.clone();
+            }
+            if let Some((id, name)) = &job.group {
+                r.group = id.clone();
+                r.group_name = name.clone();
+            }
         }
     }
+}
+
+/// Several files of one torrent: they go under one row in the list.
+fn group_job(job: &mut Job, ph: &str, name: &str, links: usize) {
+    if job.group.is_none() && links > 1 {
+        job.group = Some((format!("{ph}-{:x}", now()), name.to_string()));
+    }
+}
+
+/// The folders of a file's path inside a torrent ("Pack/Disc 1/a.jpg" ->
+/// "Pack\Disc 1"), safe to join to the download folder: no "..", no
+/// drive, no characters Windows refuses.
+fn folder_of(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = path.split(['/', '\\']).collect();
+    parts.pop();
+    let clean: Vec<String> = parts
+        .into_iter()
+        .map(|p| p.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).collect::<String>())
+        .map(|p| p.trim().trim_end_matches('.').to_string())
+        .filter(|p| !p.is_empty() && p != "." && p != "..")
+        .collect();
+    (!clean.is_empty()).then(|| clean.join("\\"))
 }
 
 /// Keeps a cached magnet's links in the list as "choosing" (shown paused)
@@ -696,6 +798,7 @@ fn offer(hist: &mut History, ph: String, job: Job, links: Vec<crate::debrid::Lin
         total: links.iter().map(|l| l.size).sum(),
         status: "choosing".into(),
         ask,
+        via: job.via.clone(),
         ..Default::default()
     });
     if ask {
@@ -722,26 +825,54 @@ fn offer_files(gid: &str) -> Vec<TFile> {
     o.unwrap_or_default()
         .into_iter()
         .enumerate()
-        .map(|(i, l)| TFile { index: i + 1, path: l.name, size: l.size, selected: true })
+        .map(|(i, l)| TFile { index: i + 1, path: if l.path.is_empty() { l.name } else { l.path }, size: l.size, selected: true })
         .collect()
+}
+
+/// The torrent packed in one archive, for when every file is picked: one
+/// download instead of many. Its service becomes the job's.
+fn take_packed(job: &mut Job) -> Option<Vec<crate::debrid::Link>> {
+    let (links, svc) = job.packed.take()?;
+    job.via = svc.id().to_string();
+    Some(links)
 }
 
 /// Downloads the picked files of an offer (all if `idx` is empty). False
 /// when `gid` isn't an offer.
-fn start_offered(a: &Aria2, hist: &mut History, gid: &str, idx: &[usize]) -> bool {
-    let Some((job, links)) = take_offer(gid) else { return false };
-    let links: Vec<_> = if idx.is_empty() {
+fn start_offered(a: &Aria2, hist: &mut History, me: &Sender<Cmd>, gid: &str, idx: &[usize]) -> bool {
+    let Some((mut job, links)) = take_offer(gid) else { return false };
+    let all = idx.is_empty() || (1..=links.len()).all(|i| idx.contains(&i));
+    let packed = if all && links.len() > 1 { take_packed(&mut job) } else { None };
+    let links: Vec<_> = if let Some(p) = packed {
+        p
+    } else if idx.is_empty() {
         links
     } else {
         links.into_iter().enumerate().filter(|(i, _)| idx.contains(&(i + 1))).map(|(_, l)| l).collect()
     };
+    let old = hist.get(gid).cloned().unwrap_or_default();
     hist.remove(gid);
-    add_links(a, hist, &job, links);
+    if crate::debrid::unfinished(&links) {
+        finish_links(hist, me, gid.to_string(), job, links, old.name, old.added);
+    } else {
+        group_job(&mut job, gid, &old.name, links.len());
+        add_links(a, hist, &job, links);
+    }
     true
 }
 
 fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &Sender<Cmd>, cmd: Cmd) {
     let st = |g: &String| status.get(g).map(|s| s.as_str()).unwrap_or("");
+    // A torrent row acts on all its files.
+    let cmd = match cmd {
+        Cmd::Pause(g) => Cmd::Pause(expand(hist, g)),
+        Cmd::Resume(g) => Cmd::Resume(expand(hist, g)),
+        Cmd::Remove(g, files) => Cmd::Remove(expand(hist, g), files),
+        Cmd::Retry(g) => Cmd::Retry(expand(hist, g)),
+        Cmd::Cancel(g) => Cmd::Cancel(expand(hist, g)),
+        Cmd::LimitItems(g, l) => Cmd::LimitItems(expand(hist, g), l),
+        c => c,
+    };
     match cmd {
         Cmd::Add { urls, name, conns, dir, overwrite, paused, sort_base } => {
             let single = urls.len() == 1;
@@ -754,7 +885,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     let parsed = std::fs::read(&path).ok().and_then(|d| crate::torrent::parse(&d));
                     match parsed {
                         Some(t) if crate::debrid::active() && crate::debrid::torrents() => {
-                            let job = Job { url: t.magnet, dir: dir.clone(), out: String::new(), conns, overwrite, paused, sort_base: sort_base.clone(), torrent: Some(path), want: vec![] };
+                            let job = Job { url: t.magnet, dir: dir.clone(), out: String::new(), conns, overwrite, paused, sort_base: sort_base.clone(), torrent: Some(path), want: vec![], via: String::new(), packed: None, group: None };
                             start_resolve(hist, me, job);
                             if let Some(r) = hist.recs.last_mut() {
                                 r.name = t.name;
@@ -769,7 +900,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         }
                     }
                 } else if debrid_candidate(&u) {
-                    let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone(), torrent: None, want: vec![] };
+                    let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone(), torrent: None, want: vec![], via: String::new(), packed: None, group: None };
                     start_resolve(hist, me, job);
                 } else {
                     add_one(a, hist, &u, &dir, &out, conns, overwrite, paused, "");
@@ -793,7 +924,10 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, "");
                     }
                 },
-                Outcome::Links(mut links) => {
+                Outcome::Links(mut links, svc, packed) => {
+                    let mut job = job;
+                    job.via = svc.id().to_string();
+                    job.packed = packed;
                     // Only some files wanted (picked in a .torrent, or the one
                     // being tried again): keep those, all of them if none match.
                     let mut want = job.want.clone();
@@ -802,7 +936,12 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     }
                     if !want.is_empty() {
                         let kept: Vec<_> = links.iter().filter(|l| wanted(l, &want)).cloned().collect();
-                        if !kept.is_empty() {
+                        if kept.len() == links.len() && links.len() > 1 {
+                            // Every file of a .torrent picked: its archive, if a service packed one.
+                            if let Some(p) = take_packed(&mut job) {
+                                links = p;
+                            }
+                        } else if !kept.is_empty() {
                             links = kept;
                         }
                     }
@@ -813,7 +952,11 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         // A question dismissed before a restart stays dismissed.
                         let ask = old.status == "resolving" || old.ask;
                         offer(hist, ph, job, links, &old, ask);
+                    } else if crate::debrid::unfinished(&links) {
+                        finish_links(hist, me, ph, job, links, old.name.clone(), old.added);
                     } else {
+                        let name = if old.name.is_empty() { name_from_url(&job.url) } else { old.name.clone() };
+                        group_job(&mut job, &ph, &name, links.len());
                         add_links(a, hist, &job, links);
                     }
                 }
@@ -898,6 +1041,12 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             } else {
                 vec![]
             };
+            // The torrent's own folders, emptied once its files are gone.
+            let folders: Vec<(String, String)> = if delete_files {
+                gids.iter().filter_map(|g| hist.get(g)).filter(|r| !r.base.is_empty() && r.base != r.dir).map(|r| (r.dir.clone(), r.base.clone())).collect()
+            } else {
+                vec![]
+            };
             forget_removed(&gids);
             let calls: Vec<_> = gids
                 .iter()
@@ -915,7 +1064,10 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 take_offer(g);
             }
             if !files.is_empty() {
-                std::thread::spawn(move || trash_files(files));
+                std::thread::spawn(move || {
+                    trash_files(files);
+                    drop_empty(folders);
+                });
             }
         }
         Cmd::Cancel(gids) => {
@@ -976,10 +1128,15 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 if !r.origin.is_empty() && debrid_candidate(&r.origin) {
                     let one = r.origin.to_ascii_lowercase().starts_with("magnet:") && !r.name.is_empty();
                     let want = if one { vec![(r.name.clone(), r.total)] } else { vec![] };
-                    let job = Job { want, ..job_of(&r) };
+                    let group = (!r.group.is_empty()).then(|| (r.group.clone(), r.group_name.clone()));
+                    let job = Job { want, group, ..job_of(&r) };
                     start_resolve(hist, me, job);
-                } else {
-                    add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin);
+                } else if let Some(gid) = add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin) {
+                    if let Some(n) = hist.get_mut(&gid) {
+                        n.group = r.group.clone();
+                        n.group_name = r.group_name.clone();
+                        n.base = r.base.clone();
+                    }
                 }
             }
         }
@@ -1031,7 +1188,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             let _ = reply.send(files);
         }
         Cmd::SelectFiles(gid, idx) => {
-            if idx.is_empty() || start_offered(a, hist, &gid, &idx) {
+            if idx.is_empty() || start_offered(a, hist, me, &gid, &idx) {
                 return;
             }
             // aria2 only takes a new file choice while the download is paused.
@@ -1059,7 +1216,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
         }
         Cmd::StartPicked(gid, idx) => {
-            if start_offered(a, hist, &gid, &idx) {
+            if start_offered(a, hist, me, &gid, &idx) {
                 return;
             }
             if idx.is_empty() {
@@ -1172,6 +1329,30 @@ fn trash_files(files: Vec<String>) {
                 std::thread::sleep(Duration::from_millis(200));
             }
         }
+    }
+}
+
+/// Removes the torrent's folders left empty after its files went to the
+/// Recycle Bin, from the deepest up, never the download folder itself.
+/// `remove_dir` only removes empty folders, so nothing else is lost.
+fn drop_empty(folders: Vec<(String, String)>) {
+    let mut dirs: Vec<std::path::PathBuf> = vec![];
+    for (dir, base) in folders {
+        let base = Path::new(&base);
+        let mut d = Path::new(&dir).to_path_buf();
+        while d.starts_with(base) && d != base {
+            if !dirs.contains(&d) {
+                dirs.push(d.clone());
+            }
+            if !d.pop() {
+                break;
+            }
+        }
+    }
+    // Deepest first, so a parent is empty by the time its turn comes.
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    for d in dirs {
+        let _ = std::fs::remove_dir(&d);
     }
 }
 
@@ -1379,10 +1560,12 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             it.added = rec.added;
             it.conns = rec.conns;
             it.limit = rec.limit;
+            it.via = via_of(rec);
+            it.group = rec.group.clone();
             live.push(it);
         }
     }
-    crate::notify::finished(ended);
+    crate::notify::finished(group_notices(ended, hist));
     if !finished.is_empty() {
         hist.touch();
         let _ = a.multicall(finished.iter().map(|g| ("aria2.removeDownloadResult", vec![json!(g)])).collect());
@@ -1414,6 +1597,8 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         dir: r.dir.clone(),
         error: "resolving".into(),
         url: r.origin.clone(),
+        via: r.via.clone(),
+        group: r.group.clone(),
         added: r.added,
         conns: r.conns,
         ..Default::default()
@@ -1429,6 +1614,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         added: r.added,
         conns: r.conns,
         torrent: true,
+        via: r.via.clone(),
         ..Default::default()
     }));
     items.extend(done.into_iter().map(|r| Item {
@@ -1451,11 +1637,150 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         code: String::new(),
         torrent: crate::torrent::is_file(&r.url) || r.url.starts_with("magnet:") || r.origin.starts_with("magnet:"),
         info_hash: String::new(),
+        via: via_of(r),
+        group: r.group.clone(),
+        files: (0, 0),
     }));
     if let Ok(mut q) = ASK_NEXT.lock() {
         pick.append(&mut q);
     }
-    Snapshot { items, down, up, error: None, pick }
+    let (items, members) = group_items(items, hist);
+    Snapshot { items, down, up, error: None, pick, members }
+}
+
+/// The service a download came from; "debrid" for ones saved before
+/// Ferry kept track of it.
+fn via_of(r: &Rec) -> String {
+    if r.via.is_empty() && !r.origin.is_empty() { "debrid".into() } else { r.via.clone() }
+}
+
+/// The folder every one of these folders is in ("" if none is shared).
+fn common_dir<'a>(dirs: impl Iterator<Item = &'a str>) -> String {
+    let mut common: Option<Vec<String>> = None;
+    for d in dirs {
+        let parts: Vec<String> = d.replace('/', "\\").split('\\').filter(|p| !p.is_empty()).map(str::to_string).collect();
+        common = Some(match common {
+            None => parts,
+            Some(c) => c.into_iter().zip(parts).take_while(|(x, y)| x.eq_ignore_ascii_case(y)).map(|(x, _)| x).collect(),
+        });
+    }
+    common.unwrap_or_default().join("\\")
+}
+
+/// The files of one torrent, as one row: summed sizes and speed, and the
+/// state that matters most (downloading, then waiting, paused, failed, done).
+fn group_row(key: &str, m: &[Item], hist: &History) -> Item {
+    let id = &key[2..];
+    let name = hist.recs.iter().find(|r| r.group == id).map(|r| r.group_name.clone()).unwrap_or_default();
+    let has = |s: &str| m.iter().any(|i| i.status == s);
+    let status = if has("active") {
+        "active"
+    } else if has("waiting") {
+        "waiting"
+    } else if has("paused") {
+        "paused"
+    } else if has("error") {
+        "error"
+    } else {
+        "complete"
+    };
+    let error = match status {
+        "error" => m.iter().find(|i| i.status == "error").map(|i| i.error.clone()).unwrap_or_default(),
+        "waiting" if m.iter().filter(|i| i.status == "waiting").all(|i| i.error == "resolving") => "resolving".into(),
+        _ => String::new(),
+    };
+    let dir = common_dir(m.iter().map(|i| i.dir.as_str()));
+    Item {
+        gid: key.to_string(),
+        name: if name.is_empty() { m[0].name.clone() } else { name },
+        status: status.into(),
+        total: m.iter().map(|i| i.total).sum(),
+        done: m.iter().map(|i| i.done).sum(),
+        speed: m.iter().map(|i| i.speed).sum(),
+        path: dir.clone(),
+        dir,
+        error,
+        url: m[0].url.clone(),
+        added: m.iter().map(|i| i.added).filter(|a| *a > 0).min().unwrap_or(0),
+        finished: if status == "complete" { m.iter().map(|i| i.finished).max().unwrap_or(0) } else { 0 },
+        conns: m.iter().map(|i| i.conns).max().unwrap_or(0),
+        limit: m[0].limit,
+        connections: m.iter().map(|i| i.connections).sum(),
+        via: m.iter().map(|i| i.via.clone()).find(|v| !v.is_empty()).unwrap_or_default(),
+        group: id.to_string(),
+        files: (m.iter().filter(|i| i.status == "complete").count() as u32, m.len() as u32),
+        ..Default::default()
+    }
+}
+
+/// Puts the files of each torrent under one row (gid "g:<group>"), where
+/// its first file was; the files themselves go to `members`.
+fn group_items(items: Vec<Item>, hist: &History) -> (Vec<Item>, HashMap<String, Vec<Item>>) {
+    let mut members: HashMap<String, Vec<Item>> = HashMap::new();
+    let mut slots: Vec<Result<Item, String>> = vec![];
+    for it in items {
+        if it.group.is_empty() {
+            slots.push(Ok(it));
+            continue;
+        }
+        let key = format!("g:{}", it.group);
+        if !members.contains_key(&key) {
+            slots.push(Err(key.clone()));
+        }
+        members.entry(key).or_default().push(it);
+    }
+    let out = slots
+        .into_iter()
+        .map(|s| match s {
+            Ok(it) => it,
+            Err(key) => group_row(&key, &members[&key], hist),
+        })
+        .collect();
+    (out, members)
+}
+
+/// One notice per torrent, once all its files are done (instead of one per
+/// file).
+fn group_notices(ended: Vec<crate::notify::Notice>, hist: &History) -> Vec<crate::notify::Notice> {
+    let mut out = vec![];
+    let mut groups: Vec<String> = vec![];
+    for n in ended {
+        match hist.get(&n.gid).filter(|r| !r.group.is_empty()) {
+            Some(r) => {
+                if !groups.contains(&r.group) {
+                    groups.push(r.group.clone());
+                }
+            }
+            None => out.push(n),
+        }
+    }
+    for g in groups {
+        let m: Vec<&Rec> = hist.recs.iter().filter(|r| r.group == g).collect();
+        if m.iter().any(|r| !r.is_final() || r.error == "retry") {
+            continue;
+        }
+        let bad = m.iter().find(|r| r.status == "error");
+        out.push(crate::notify::Notice {
+            gid: format!("g:{g}"),
+            name: m.first().map(|r| r.group_name.clone()).unwrap_or_default(),
+            path: common_dir(m.iter().map(|r| r.dir.as_str())),
+            ok: bad.is_none(),
+            error: bad.map(|r| r.error.clone()).unwrap_or_default(),
+        });
+    }
+    out
+}
+
+/// The downloads behind these gids: a torrent row ("g:…") stands for all its files.
+fn expand(hist: &History, gids: Vec<String>) -> Vec<String> {
+    let mut out = vec![];
+    for g in gids {
+        match g.strip_prefix("g:") {
+            Some(id) => out.extend(hist.recs.iter().filter(|r| r.group == id).map(|r| r.gid.clone())),
+            None => out.push(g),
+        }
+    }
+    out
 }
 
 /// Background loop: applies commands and pushes a snapshot about once per second.
@@ -1601,13 +1926,44 @@ mod tests {
 
     #[test]
     fn wanted_files() {
-        let link = |name: &str, size| crate::debrid::Link { url: String::new(), name: name.into(), size };
+        let link = |name: &str, size| crate::debrid::Link { url: String::new(), name: name.into(), size, svc: None, path: String::new() };
         let want = vec![("Disc 1/Cover.jpg".to_string(), 100), ("movie.mkv".to_string(), 0)];
         assert!(wanted(&link("cover.jpg", 100), &want));
         assert!(!wanted(&link("cover.jpg", 200), &want)); // Disc 2's cover
         assert!(wanted(&link("cover.jpg", 0), &want)); // size unknown
         assert!(wanted(&link("Movie.mkv", 5), &want));
         assert!(!wanted(&link("sample.mkv", 100), &want));
+        // Same name and size, told apart by folder.
+        let at = |path: &str| crate::debrid::Link { url: String::new(), name: "cover.jpg".into(), size: 100, svc: None, path: path.into() };
+        let want = vec![("Pack/Disc 1/Cover.jpg".to_string(), 100)];
+        assert!(wanted(&at("Disc 1/cover.jpg"), &want));
+        assert!(!wanted(&at("Pack/Disc 2/cover.jpg"), &want));
+        assert!(wanted(&at(""), &want)); // service gave no folders
+    }
+
+    #[test]
+    fn empty_folders_go() {
+        let base = std::env::temp_dir().join(format!("ferry-drop-{}", std::process::id()));
+        let deep = base.join("Album").join("Disc 1").join("Extras");
+        let kept = base.join("Album").join("Disc 2");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::write(kept.join("left.txt"), b"x").unwrap();
+        let b = base.to_string_lossy().to_string();
+        drop_empty(vec![(deep.to_string_lossy().to_string(), b.clone()), (kept.to_string_lossy().to_string(), b.clone())]);
+        assert!(!base.join("Album").join("Disc 1").exists());
+        assert!(kept.join("left.txt").exists());
+        assert!(base.exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn torrent_folders() {
+        assert_eq!(folder_of("Pack/Disc 1/a.jpg").as_deref(), Some("Pack\\Disc 1"));
+        assert_eq!(folder_of("a.jpg"), None);
+        assert_eq!(folder_of("../../x/a.jpg").as_deref(), Some("x"));
+        assert_eq!(folder_of("C:/Windows/a.dll").as_deref(), Some("C_\\Windows"));
+        assert_eq!(folder_of("Bad: name?/ end. /a").as_deref(), Some("Bad_ name_\\end"));
     }
 
     #[test]

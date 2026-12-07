@@ -35,6 +35,15 @@ pub struct Rec {
     pub select: String,
     /// A magnet whose files haven't been picked yet (asked again after a restart).
     pub ask: bool,
+    /// The debrid service that gave the link (its id), empty = none.
+    pub via: String,
+    /// The torrent this file came with (one debrid torrent gives several
+    /// downloads, shown as one row), and that torrent's name. Empty = none.
+    pub group: String,
+    pub group_name: String,
+    /// The download folder before the torrent's own folders were added
+    /// ("D:\Music" for "D:\Music\Album\Disc 1"). Empty = same as `dir`.
+    pub base: String,
 }
 
 impl Rec {
@@ -83,6 +92,10 @@ fn rec_from(v: &Value) -> Option<Rec> {
         retry_at: n("retry_at"),
         select: s("select"),
         ask: v.get("ask").and_then(|x| x.as_bool()).unwrap_or(false),
+        via: s("via"),
+        group: s("group"),
+        group_name: s("group_name"),
+        base: s("base"),
     })
 }
 
@@ -91,7 +104,7 @@ fn rec_to(r: &Rec) -> Value {
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
         "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
-        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask,
+        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask, "via": r.via, "group": r.group, "group_name": r.group_name, "base": r.base,
     })
 }
 

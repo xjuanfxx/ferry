@@ -73,6 +73,8 @@ struct UiState {
     speeds: VecDeque<u64>,
     /// Speed of each live download, last minute.
     item_speeds: HashMap<String, VecDeque<u64>>,
+    /// The files behind each torrent row ("g:…").
+    members: HashMap<String, Vec<Item>>,
 }
 
 thread_local! {
@@ -282,10 +284,15 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
     } else {
         (String::new(), String::new())
     };
+    let url = if i.files.1 > 0 {
+        format!("{} {} {} {}", i.files.0, tr("of", "de"), i.files.1, tr("files", "archivos"))
+    } else {
+        short_url(&i.url)
+    };
     TaskData {
         gid: i.gid.clone().into(),
         name: i.name.clone().into(),
-        url: short_url(&i.url).into(),
+        url: url.into(),
         status: status.into(),
         pct: format!("{}%", (progress * 100.0).floor() as u32).into(),
         size: if i.total > 0 { human(i.total) } else { "—".into() }.into(),
@@ -294,9 +301,23 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
         eta: left.into(),
         added: added_text(i.added).into(),
         state: st,
-        kind: kind_of(&i.name),
+        kind: if i.files.1 > 0 { 8 } else { kind_of(&i.name) },
         selected,
         torrent: i.torrent,
+        via: source_of(i).into(),
+        open: false,
+        files: ModelRc::default(),
+    }
+}
+
+/// Where a download comes from: its debrid service, P2P for a torrent,
+/// nothing for a plain link.
+fn source_of(i: &Item) -> String {
+    match crate::debrid::Svc::from_id(&i.via) {
+        Some(s) => s.name().to_string(),
+        None if !i.via.is_empty() => "Debrid".into(),
+        None if i.torrent => "P2P".into(),
+        None => String::new(),
     }
 }
 
@@ -360,7 +381,7 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             .into();
             d.name = i.name.clone().into();
             d.url = short_url(&i.url).into();
-            d.kind = kind_of(&i.name);
+            d.kind = if i.files.1 > 0 { 8 } else { kind_of(&i.name) };
             d.state = st;
             d.progress = p;
             match st {
@@ -398,10 +419,25 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
                 tr("Size unknown", "Tamaño desconocido")
             }
             .into();
-            d.size = if i.total > 0 { human(i.total) } else { String::new() }.into();
+            d.size = if i.files.1 > 0 {
+                format!("{} · {} {}", human(i.total), i.files.1, tr("files", "archivos"))
+            } else if i.total > 0 {
+                human(i.total)
+            } else {
+                String::new()
+            }
+            .into();
             let ext = i.name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
-            d.r#type = if ext.is_empty() { kind_name(d.kind) } else { format!("{} (.{ext})", kind_name(d.kind)) }.into();
+            d.r#type = if i.files.1 > 0 {
+                format!("Torrent · {} {}", i.files.1, tr("files", "archivos"))
+            } else if ext.is_empty() {
+                kind_name(d.kind)
+            } else {
+                format!("{} (.{ext})", kind_name(d.kind))
+            }
+            .into();
             d.folder = i.dir.replace('/', "\\").into();
+            d.via = source_of(i).into();
             d.added = long_date(i.added).into();
             d.finished = long_date(i.finished).into();
             let conns = if st == 0 {
@@ -530,7 +566,8 @@ fn refresh(ui: &AppWindow) {
             .filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
             .collect();
         sort_items(&mut vis, ui.get_sort_col(), ui.get_sort_desc());
-        let rows: Vec<TaskData> = vis.iter().map(|i| to_row(i, s.selected.contains(&i.gid))).collect();
+        let mut rows: Vec<TaskData> = vis.iter().map(|i| to_row(i, s.selected.contains(&i.gid))).collect();
+        open_trees(s, &mut rows);
         let new_visible: Vec<String> = vis.iter().map(|i| i.gid.clone()).collect();
 
         // Update in place when the list shape is unchanged so the scroll position is kept.
@@ -1659,13 +1696,279 @@ fn start_power(ui: &AppWindow) {
 thread_local! {
     static FILES: RefCell<(String, Vec<aria2::TFile>)> = const { RefCell::new((String::new(), Vec::new())) };
     static FILE_ROWS: Rc<VecModel<FileRow>> = Rc::new(VecModel::default());
+    /// What each row of the file list is, the folder its paths are under,
+    /// and the folders folded away.
+    static FILE_VIEW: RefCell<Vec<FRow>> = const { RefCell::new(Vec::new()) };
+    static FILE_DIR: RefCell<String> = const { RefCell::new(String::new()) };
+    static FOLDED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
-fn file_row(f: &aria2::TFile, dir: &str) -> FileRow {
+/// A row of the file list: a folder (its path, "Pack\\Disc 1") or a file
+/// (its place in FILES).
+#[derive(Clone)]
+enum FRow {
+    Folder(String, usize),
+    File(usize, usize),
+}
+
+/// A file's path inside the torrent, with "\\" between folders.
+fn rel_path(f: &aria2::TFile, dir: &str) -> String {
     let p = f.path.replace('/', "\\");
     let d = dir.replace('/', "\\");
-    let name = p.strip_prefix(&d).map(|x| x.trim_start_matches('\\').to_string()).unwrap_or(p);
-    FileRow { name: name.into(), size: human(f.size).into(), on: f.selected }
+    let p = p.strip_prefix(&d).map(|x| x.trim_start_matches('\\').to_string()).unwrap_or(p);
+    p.trim_start_matches('\\').to_string()
+}
+
+#[derive(Default)]
+struct Folder {
+    key: String,
+    folders: Vec<Folder>,
+    files: Vec<usize>,
+}
+
+/// The folder tree of a file list, folders before files, each in the
+/// torrent's own order.
+fn file_tree(list: &[aria2::TFile], dir: &str) -> Folder {
+    let mut root = Folder::default();
+    for (i, f) in list.iter().enumerate() {
+        let rel = rel_path(f, dir);
+        let parts: Vec<&str> = rel.split('\\').filter(|p| !p.is_empty()).collect();
+        let mut node = &mut root;
+        for p in parts.iter().take(parts.len().saturating_sub(1)) {
+            let key = if node.key.is_empty() { p.to_string() } else { format!("{}\\{p}", node.key) };
+            let at = match node.folders.iter().position(|x| x.key == key) {
+                Some(at) => at,
+                None => {
+                    node.folders.push(Folder { key, ..Default::default() });
+                    node.folders.len() - 1
+                }
+            };
+            node = &mut node.folders[at];
+        }
+        node.files.push(i);
+    }
+    root
+}
+
+fn flatten(node: &Folder, depth: usize, folded: &HashSet<String>, out: &mut Vec<FRow>) {
+    for sub in &node.folders {
+        out.push(FRow::Folder(sub.key.clone(), depth));
+        if !folded.contains(&sub.key) {
+            flatten(sub, depth + 1, folded, out);
+        }
+    }
+    for i in &node.files {
+        out.push(FRow::File(*i, depth));
+    }
+}
+
+/// Is this file inside that folder (at any depth)?
+fn under(f: &aria2::TFile, dir: &str, key: &str) -> bool {
+    rel_path(f, dir).starts_with(&format!("{key}\\"))
+}
+
+thread_local! {
+    /// Folders folded away in the file trees of torrent rows (row gid + folder).
+    static DETAIL_FOLDED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
+
+/// A torrent row's files as a folder tree with how each one is doing:
+/// the tree's shape (to fold by index) and the rows to show.
+fn tree_of(s: &UiState, gid: &str) -> Option<(Vec<FRow>, Vec<DetailFile>)> {
+    let members = s.members.get(gid)?;
+    let dir = s.items.iter().find(|i| i.gid == gid).map(|i| i.dir.clone()).unwrap_or_default();
+    // In folder order, whatever order they finished in.
+    let mut members: Vec<&Item> = members.iter().collect();
+    members.sort_by_key(|i| i.path.to_lowercase());
+    let list: Vec<aria2::TFile> = members
+        .iter()
+        .enumerate()
+        .map(|(n, i)| {
+            let path = if i.path.is_empty() { format!("{}\\{}", i.dir, i.name) } else { i.path.clone() };
+            aria2::TFile { index: n + 1, path, size: i.total, selected: false }
+        })
+        .collect();
+    let view = DETAIL_FOLDED.with(|f| {
+        let f = f.borrow();
+        let folded: HashSet<String> = f.iter().filter_map(|k| k.strip_prefix(&format!("{gid}|")).map(str::to_string)).collect();
+        let mut v = vec![];
+        flatten(&file_tree(&list, &dir), 0, &folded, &mut v);
+        v
+    });
+    let rows: Vec<DetailFile> = view
+        .iter()
+        .map(|r| match r {
+            FRow::Folder(key, depth) => {
+                let inside: Vec<&Item> = (0..list.len()).filter(|n| under(&list[*n], &dir, key)).map(|n| members[n]).collect();
+                let done = inside.iter().filter(|i| state_of(i) == 4).count();
+                let total: u64 = inside.iter().map(|i| i.total).sum();
+                let got: u64 = inside.iter().map(|i| if state_of(i) == 4 { i.total } else { i.done }).sum();
+                let open = DETAIL_FOLDED.with(|f| !f.borrow().contains(&format!("{gid}|{key}")));
+                DetailFile {
+                    name: key.rsplit('\\').next().unwrap_or(key).into(),
+                    info: format!("{done}/{}", inside.len()).into(),
+                    state: if done == inside.len() { 4 } else if inside.iter().any(|i| state_of(i) == 0) { 0 } else { 1 },
+                    folder: true,
+                    open,
+                    depth: *depth as i32,
+                    progress: if total > 0 { got as f32 / total as f32 } else { 0.0 },
+                }
+            }
+            FRow::File(n, depth) => {
+                let i = members[*n];
+                let st = state_of(i);
+                let info = match st {
+                    0 => format!("{}%", (progress_of(i) * 100.0).floor() as u32),
+                    1 if i.error == "resolving" => tr("link…", "enlace…"),
+                    1 => tr("queued", "en cola"),
+                    2 => tr("paused", "en pausa"),
+                    3 => tr("failed", "error"),
+                    _ => human(i.total),
+                };
+                let rel = rel_path(&list[*n], &dir);
+                DetailFile {
+                    name: rel.rsplit('\\').next().unwrap_or(&rel).into(),
+                    info: info.into(),
+                    state: st,
+                    folder: false,
+                    open: false,
+                    depth: *depth as i32,
+                    progress: progress_of(i),
+                }
+            }
+        })
+        .collect();
+    Some((view, rows))
+}
+
+/// Puts rows in a model, in place when the count is the same.
+fn fill<T: Clone + PartialEq + 'static>(m: &VecModel<T>, rows: Vec<T>) {
+    if m.row_count() == rows.len() {
+        for (n, r) in rows.into_iter().enumerate() {
+            if m.row_data(n).as_ref() != Some(&r) {
+                m.set_row_data(n, r);
+            }
+        }
+    } else {
+        m.set_vec(rows);
+    }
+}
+
+thread_local! {
+    /// Torrent rows opened in the list, with their tree's shape and rows.
+    static ROW_TREES: RefCell<HashMap<String, (Vec<FRow>, Rc<VecModel<DetailFile>>)>> = RefCell::new(HashMap::new());
+}
+
+/// Opens or closes a torrent row's file tree in the list.
+fn row_expand(gid: &str) {
+    ROW_TREES.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.remove(gid).is_none() {
+            t.insert(gid.to_string(), (vec![], Rc::new(VecModel::default())));
+        }
+    });
+}
+
+/// Folds or unfolds a folder of a row's tree in the list.
+fn row_fold(gid: &str, i: usize) {
+    let key = ROW_TREES.with(|t| match t.borrow().get(gid).and_then(|(v, _)| v.get(i).cloned()) {
+        Some(FRow::Folder(key, _)) => Some(key),
+        _ => None,
+    });
+    if let Some(key) = key {
+        let k = format!("{gid}|{key}");
+        DETAIL_FOLDED.with(|f| {
+            let mut f = f.borrow_mut();
+            if !f.remove(&k) {
+                f.insert(k);
+            }
+        });
+    }
+}
+
+/// Fills the open torrent rows with their file trees.
+fn open_trees(s: &UiState, rows: &mut [TaskData]) {
+    ROW_TREES.with(|t| {
+        let mut t = t.borrow_mut();
+        t.retain(|g, _| s.members.contains_key(g));
+        for r in rows.iter_mut() {
+            let Some((view, model)) = t.get_mut(r.gid.as_str()) else { continue };
+            let Some((v, rows)) = tree_of(s, r.gid.as_str()) else { continue };
+            *view = v;
+            fill(model, rows);
+            r.open = true;
+            r.files = ModelRc::from(model.clone());
+        }
+    });
+}
+
+/// Shows FILES as a folder tree in the file list.
+fn render_files() {
+    let dir = FILE_DIR.with(|d| d.borrow().clone());
+    let rows: Vec<FileRow> = FILES.with(|f| {
+        let list = &f.borrow().1;
+        let view = FOLDED.with(|fo| {
+            let mut v = vec![];
+            flatten(&file_tree(list, &dir), 0, &fo.borrow(), &mut v);
+            v
+        });
+        let rows = view
+            .iter()
+            .map(|r| match r {
+                FRow::Folder(key, depth) => {
+                    let inside: Vec<&aria2::TFile> = list.iter().filter(|f| under(f, &dir, key)).collect();
+                    let on = inside.iter().filter(|f| f.selected).count();
+                    FileRow {
+                        name: key.rsplit('\\').next().unwrap_or(key).into(),
+                        size: human(inside.iter().map(|f| f.size).sum()).into(),
+                        on: on > 0 && on == inside.len(),
+                        part: on > 0 && on < inside.len(),
+                        folder: true,
+                        open: FOLDED.with(|fo| !fo.borrow().contains(key)),
+                        depth: *depth as i32,
+                    }
+                }
+                FRow::File(i, depth) => {
+                    let f = &list[*i];
+                    let rel = rel_path(f, &dir);
+                    FileRow {
+                        name: rel.rsplit('\\').next().unwrap_or(&rel).into(),
+                        size: human(f.size).into(),
+                        on: f.selected,
+                        part: false,
+                        folder: false,
+                        open: false,
+                        depth: *depth as i32,
+                    }
+                }
+            })
+            .collect();
+        FILE_VIEW.with(|v| *v.borrow_mut() = view);
+        rows
+    });
+    FILE_ROWS.with(|m| {
+        if m.row_count() == rows.len() {
+            for (n, r) in rows.into_iter().enumerate() {
+                if m.row_data(n).as_ref() != Some(&r) {
+                    m.set_row_data(n, r);
+                }
+            }
+        } else {
+            m.set_vec(rows);
+        }
+    });
+}
+
+/// A new file list: everything unfolded, paths shown under `dir`.
+fn show_files(list: Vec<aria2::TFile>, dir: &str) {
+    FILE_DIR.with(|d| *d.borrow_mut() = dir.to_string());
+    FOLDED.with(|f| f.borrow_mut().clear());
+    FILES.with(|f| f.borrow_mut().1 = list);
+    render_files();
+}
+
+fn has_folders() -> bool {
+    FILE_VIEW.with(|v| v.borrow().iter().any(|r| matches!(r, FRow::Folder(..))))
 }
 
 fn open_files(ui: &AppWindow, gid: String, tx: Sender<Cmd>) {
@@ -1677,6 +1980,7 @@ fn open_files(ui: &AppWindow, gid: String, tx: Sender<Cmd>) {
         ui.set_files(ModelRc::from(m.clone()));
     });
     FILES.with(|f| *f.borrow_mut() = (gid.clone(), vec![]));
+    ui.set_files_folders(false);
     ui.set_files_name(name.into());
     ui.set_files_loading(true);
     ui.set_show_files(true);
@@ -1690,28 +1994,74 @@ fn open_files(ui: &AppWindow, gid: String, tx: Sender<Cmd>) {
             if FILES.with(|f| f.borrow().0 != gid) {
                 return;
             }
-            FILE_ROWS.with(|m| m.set_vec(list.iter().map(|f| file_row(f, &dir)).collect::<Vec<_>>()));
-            FILES.with(|f| f.borrow_mut().1 = list);
+            show_files(list, &dir);
+            ui.set_files_folders(has_folders());
             ui.set_files_loading(false);
         });
     });
 }
 
+/// Ticks or unticks row `i` (a folder: everything in it), or every file.
 fn files_set(i: Option<usize>, on: Option<bool>) {
+    let row = i.and_then(|i| FILE_VIEW.with(|v| v.borrow().get(i).cloned()));
+    let dir = FILE_DIR.with(|d| d.borrow().clone());
     FILES.with(|f| {
-        let mut f = f.borrow_mut();
-        FILE_ROWS.with(|m| {
-            for (n, t) in f.1.iter_mut().enumerate() {
-                if i.is_none() || i == Some(n) {
+        let list = &mut f.borrow_mut().1;
+        match row {
+            Some(FRow::File(n, _)) => {
+                if let Some(t) = list.get_mut(n) {
                     t.selected = on.unwrap_or(!t.selected);
-                    if let Some(mut r) = m.row_data(n) {
-                        r.on = t.selected;
-                        m.set_row_data(n, r);
-                    }
                 }
             }
-        });
+            Some(FRow::Folder(key, _)) => {
+                let all = list.iter().filter(|t| under(t, &dir, &key)).all(|t| t.selected);
+                for t in list.iter_mut().filter(|t| under(t, &dir, &key)) {
+                    t.selected = on.unwrap_or(!all);
+                }
+            }
+            None if i.is_none() => list.iter_mut().for_each(|t| t.selected = on.unwrap_or(!t.selected)),
+            None => {}
+        }
     });
+    render_files();
+}
+
+/// Folds or unfolds folder row `i`, or every folder.
+fn files_fold(i: Option<usize>, open: bool) {
+    match i {
+        Some(i) => {
+            let Some(FRow::Folder(key, _)) = FILE_VIEW.with(|v| v.borrow().get(i).cloned()) else { return };
+            FOLDED.with(|f| {
+                let mut f = f.borrow_mut();
+                if !f.remove(&key) {
+                    f.insert(key);
+                }
+            });
+        }
+        None => {
+            let dir = FILE_DIR.with(|d| d.borrow().clone());
+            let keys: Vec<String> = FILES.with(|f| {
+                let list = &f.borrow().1;
+                let mut keys = vec![];
+                fn walk(n: &Folder, out: &mut Vec<String>) {
+                    for s in &n.folders {
+                        out.push(s.key.clone());
+                        walk(s, out);
+                    }
+                }
+                walk(&file_tree(list, &dir), &mut keys);
+                keys
+            });
+            FOLDED.with(|f| {
+                let mut f = f.borrow_mut();
+                f.clear();
+                if !open {
+                    f.extend(keys);
+                }
+            });
+        }
+    }
+    render_files();
 }
 
 /// A .torrent waiting for its files to be picked before it is added.
@@ -1789,17 +2139,18 @@ fn next_pre_pick(ui: &AppWindow) {
         files_pre_done(ui, true);
         return;
     };
+    // Several files sit in the torrent's own folder, as they will on disk.
+    let root = if t.files.len() > 1 && !t.name.is_empty() { format!("{}\\", t.name) } else { String::new() };
     let list: Vec<aria2::TFile> = t
         .files
         .iter()
         .enumerate()
-        .map(|(i, (p, size))| aria2::TFile { index: i + 1, path: p.clone(), size: *size, selected: true })
+        .map(|(i, (p, size))| aria2::TFile { index: i + 1, path: format!("{root}{p}"), size: *size, selected: true })
         .collect();
-    FILE_ROWS.with(|m| {
-        m.set_vec(list.iter().map(|f| file_row(f, "")).collect::<Vec<_>>());
-        ui.set_files(ModelRc::from(m.clone()));
-    });
-    FILES.with(|f| *f.borrow_mut() = (String::new(), list));
+    FILE_ROWS.with(|m| ui.set_files(ModelRc::from(m.clone())));
+    FILES.with(|f| f.borrow_mut().0 = String::new());
+    show_files(list, "");
+    ui.set_files_folders(has_folders());
     ui.set_files_name(t.name.into());
     ui.set_files_loading(false);
     ui.set_files_pre(true);
@@ -2040,6 +2391,7 @@ fn main() {
             disk: None,
             speeds: VecDeque::new(),
             item_speeds: HashMap::new(),
+            members: HashMap::new(),
         })
     });
     push_speed(&ui, 0, 0);
@@ -2070,6 +2422,7 @@ fn main() {
                         ST.with(|s| {
                             if let Some(s) = s.borrow_mut().as_mut() {
                                 s.items = snap.items;
+                                s.members = snap.members;
                             }
                         });
                         if !pick.is_empty() {
@@ -2994,6 +3347,18 @@ fn main() {
         });
         ui.on_files_toggle(|i| files_set(Some(i as usize), None));
         ui.on_files_all(|on| files_set(None, Some(on)));
+        ui.on_files_fold(|i| files_fold(Some(i as usize), false));
+        ui.on_files_fold_all(|open| files_fold(None, open));
+        let w = ui.as_weak();
+        ui.on_row_expand(move |gid| {
+            row_expand(&gid);
+            refresh(&w.unwrap());
+        });
+        let w = ui.as_weak();
+        ui.on_row_fold(move |gid, i| {
+            row_fold(&gid, i as usize);
+            refresh(&w.unwrap());
+        });
         let w = ui.as_weak();
         ui.on_files_cancel(move || {
             let ui = w.unwrap();

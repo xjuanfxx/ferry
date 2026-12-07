@@ -6,6 +6,18 @@ import { ListView } from "std-widgets.slint";
 
 // state: 0 downloading, 1 queued, 2 paused, 3 failed, 4 completed
 // kind: 0 other, 1 video, 2 audio, 3 archive, 4 document, 5 program, 6 image, 7 disk image
+// One row of a torrent's file tree in Details: a folder (info = files
+// done / all) or a file (info = size, % or state).
+export struct DetailFile {
+    name: string,
+    info: string,
+    state: int,
+    folder: bool,
+    open: bool,
+    depth: int,
+    progress: float,
+}
+
 export struct TaskData {
     gid: string,
     name: string,
@@ -21,13 +33,23 @@ export struct TaskData {
     kind: int,
     selected: bool,
     torrent: bool,
+    // Where it comes from: P2P, a debrid service, or "" for a plain link.
+    via: string,
+    // A torrent row with its files shown under it (files: that tree).
+    open: bool,
+    files: [DetailFile],
 }
 
-// One file inside a torrent (Choose files).
+// One row of a torrent's file list (Choose files): a file, or a folder
+// with everything in it (on = all ticked, part = some).
 export struct FileRow {
     name: string,
     size: string,
     on: bool,
+    part: bool,
+    folder: bool,
+    open: bool,
+    depth: int,
 }
 
 // One debrid service in Settings.
@@ -75,6 +97,7 @@ export struct Details {
     conns: string,
     error: string,
     count: int,
+    via: string,
 }
 
 global Hit {
@@ -126,6 +149,7 @@ global Kinds {
         if (k == 5) { return "\u{ECAA}"; }
         if (k == 6) { return "\u{EB9F}"; }
         if (k == 7) { return "\u{E958}"; }
+        if (k == 8) { return "\u{E8B7}"; }
         return "\u{E7C3}";
     }
     public pure function tint(k: int) -> color {
@@ -136,6 +160,7 @@ global Kinds {
         if (k == 5) { return #86c6a2; }
         if (k == 6) { return #df9d7e; }
         if (k == 7) { return #9aabb8; }
+        if (k == 8) { return #e8b26a; }
         return #8f8f98;
     }
     public pure function label(k: int) -> string {
@@ -572,6 +597,47 @@ component RowAct inherits Rectangle {
     Glyph { text: root.icon; font-size: 14px; color: ta.has-hover ? Theme.accent : Theme.dim; animate color { duration: 100ms; } }
 }
 
+// Small tag with where a download comes from (P2P or a debrid service).
+component SourceTag inherits Rectangle {
+    in property <string> text;
+    property <color> tint: root.text == "P2P" ? #7fb2e6 : Theme.accent;
+    width: t.preferred-width + 10px;
+    height: 16px;
+    border-radius: 4px;
+    background: root.tint.transparentize(86%);
+    border-width: 1px;
+    border-color: root.tint.transparentize(70%);
+    t := Text {
+        text: root.text;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: root.tint;
+        vertical-alignment: center;
+    }
+}
+
+// "3 of 12 files" on a torrent row: opens its files under it.
+component FilesPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    callback clicked();
+    height: 20px;
+    width: lay.preferred-width;
+    border-radius: 10px;
+    background: open ? Theme.accent.transparentize(80%) : pta.has-hover ? Theme.hover : Theme.bg;
+    animate background { duration: 110ms; }
+    border-width: 1px;
+    border-color: open ? Theme.accent.transparentize(55%) : Theme.border;
+    pta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    lay := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+        Glyph { text: open ? "\u{E70D}" : "\u{E76C}"; font-size: 8px; color: open ? Theme.accent : Theme.dim; }
+        Text { text: root.text; font-size: 11.5px; font-family: Theme.mono; color: open ? Theme.accent : Theme.dim; vertical-alignment: center; }
+    }
+}
+
 component TaskRow inherits Rectangle {
     in property <TaskData> task;
     in property <bool> compact;
@@ -585,8 +651,14 @@ component TaskRow inherits Rectangle {
     callback context(length, length);
     callback quick(string);
     callback more(length, length);
+    // A torrent row: show or hide its files, fold a folder of them.
+    callback expand();
+    callback fold(int);
     property <bool> show-actions: ta.has-hover || a1.hovered || a2.hovered || a3.hovered;
-    height: 56px;
+    property <length> tree-h: task.open ? task.files.length * 28px + 12px : 0px;
+    // Not animated: the list measures its rows to know how far it scrolls.
+    height: 56px + root.tree-h;
+    clip: true;
     background: task.selected ? Theme.sel : ta.has-hover ? Theme.hover : transparent;
     animate background { duration: 110ms; }
     ta := TouchArea {
@@ -602,16 +674,29 @@ component TaskRow inherits Rectangle {
     }
     if task.selected : Rectangle { x: 0; width: 2px; background: Theme.accent; }
     HorizontalLayout {
+        y: 0px;
+        height: 56px;
         padding-left: 16px;
         padding-right: 14px;
         spacing: 12px;
-        FileTile { kind: task.kind; y: (parent.height - self.height) / 2; }
+        FileTile {
+            kind: task.kind;
+            y: (parent.height - self.height) / 2;
+            if task.kind == 8 : TouchArea { mouse-cursor: pointer; clicked => { root.expand(); } }
+        }
         VerticalLayout {
             alignment: center;
             spacing: 3px;
             horizontal-stretch: 1;
             Text { text: task.name; font-size: 15px; color: Theme.text; overflow: elide; }
-            if !root.stacked : Text { text: task.size == "—" ? task.url : task.size + "  ·  " + task.url; font-size: 12px; font-family: Theme.mono; color: Theme.faint; overflow: elide; }
+            if !root.stacked : HorizontalLayout {
+                spacing: 7px;
+                if task.via != "" : SourceTag { text: task.via; y: (parent.height - self.height) / 2; }
+                if task.kind != 8 : Text { text: task.size == "—" ? task.url : task.size + "  ·  " + task.url; font-size: 12px; font-family: Theme.mono; color: Theme.faint; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                if task.kind == 8 && task.size != "—" : Text { text: task.size; font-size: 12px; font-family: Theme.mono; color: Theme.faint; vertical-alignment: center; }
+                if task.kind == 8 : FilesPill { text: task.url; open: task.open; y: (parent.height - self.height) / 2; clicked => { root.expand(); } }
+                if task.kind == 8 : Rectangle { horizontal-stretch: 1; }
+            }
             if root.stacked : HorizontalLayout {
                 height: 17px;
                 spacing: 7px;
@@ -630,8 +715,11 @@ component TaskRow inherits Rectangle {
                     color: task.state == 3 ? Theme.bad : task.state == 0 ? Theme.text : Theme.dim;
                     overflow: elide;
                     vertical-alignment: center;
-                    horizontal-stretch: task.state == 3 ? 1 : 0;
+                    horizontal-stretch: task.state == 3 && task.via == "" ? 1 : 0;
                 }
+                if task.via != "" : SourceTag { text: task.via; y: (parent.height - self.height) / 2; }
+                if task.kind == 8 : FilesPill { text: task.url; open: task.open; y: (parent.height - self.height) / 2; clicked => { root.expand(); } }
+                if task.state == 3 && task.via != "" : Rectangle { horizontal-stretch: 1; }
                 if root.meta != "" : Text {
                     text: root.meta;
                     font-family: Theme.mono;
@@ -711,8 +799,64 @@ component TaskRow inherits Rectangle {
             }
         }
     }
+    // The torrent's files, under the row.
+    if task.open : Rectangle {
+        x: 62px;
+        y: 54px;
+        width: parent.width - 62px - 14px;
+        height: task.files.length * 28px + 4px;
+        border-radius: 8px;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        VerticalLayout {
+            padding-top: 2px;
+            padding-bottom: 2px;
+            for f[i] in task.files : Rectangle {
+                height: 28px;
+                background: fta.has-hover && f.folder ? Theme.hover : transparent;
+                fta := TouchArea {
+                    mouse-cursor: f.folder ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => {
+                        if (f.folder) {
+                            root.fold(i);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 10px + f.depth * 18px;
+                    padding-right: 12px;
+                    spacing: 7px;
+                    Glyph {
+                        width: 10px;
+                        text: f.folder ? (f.open ? "\u{E70D}" : "\u{E76C}") : "";
+                        font-size: 8px;
+                        color: Theme.dim;
+                    }
+                    Glyph {
+                        width: 14px;
+                        text: f.folder ? "\u{E8B7}" : f.state == 4 ? "\u{E73E}" : f.state == 3 ? "\u{E783}" : f.state == 0 ? "\u{E896}" : f.state == 2 ? "\u{E769}" : "\u{E823}";
+                        font-size: f.folder ? 13px : 11px;
+                        color: f.folder ? #e8b26a : f.state == 4 ? Theme.ok : f.state == 3 ? Theme.bad : f.state == 0 ? Theme.accent : Theme.faint;
+                    }
+                    Text {
+                        text: f.name;
+                        font-size: 12.5px;
+                        font-weight: f.folder ? 600 : 400;
+                        color: f.folder || f.state == 4 || f.state == 0 ? Theme.text : Theme.dim;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if f.state < 3 : Bar { width: 90px; y: (parent.height - self.height) / 2; value: f.progress; tint: Theme.state-color(f.state); }
+                    Text { width: 64px; text: f.info; font-family: Theme.mono; font-size: 11.5px; color: f.state == 0 ? Theme.accent : Theme.faint; vertical-alignment: center; horizontal-alignment: right; }
+                }
+            }
+        }
+    }
     Rectangle { x: 16px; y: parent.height - 1px; width: parent.width - 16px; height: 1px; background: Theme.line; }
 }
+
 
 
 // A column header you can click to sort by it (again to flip, a third time
@@ -804,6 +948,8 @@ component MenuSep inherits Rectangle {
 component RowMenu inherits Rectangle {
     in property <int> state;
     in property <bool> torrent;
+    // A torrent's files in one row: no checksum (that's for one file).
+    in property <bool> group;
     in property <length> px;
     in property <length> py;
     callback pick(string);
@@ -839,7 +985,7 @@ component RowMenu inherits Rectangle {
             MenuRow { icon: "\u{E72C}"; text: @tr("Retry"); enabled: root.state == 3; clicked => { root.pick("retry"); } }
             MenuRow { icon: "\u{EC4A}"; text: @tr("Speed limit…"); enabled: root.state <= 2; clicked => { root.pick("limit"); } }
             if root.torrent : MenuRow { icon: "\u{E8FD}"; text: @tr("Choose files…"); enabled: root.state <= 2; clicked => { root.pick("files"); } }
-            MenuRow { icon: "\u{E73E}"; text: @tr("Check checksum…"); enabled: root.state == 4; clicked => { root.pick("hash"); } }
+            if !root.group : MenuRow { icon: "\u{E73E}"; text: @tr("Check checksum…"); enabled: root.state == 4; clicked => { root.pick("hash"); } }
             MenuSep { }
             MenuRow { icon: "\u{E711}"; text: @tr("Remove from list"); clicked => { root.pick("remove"); } }
             MenuRow { icon: "\u{E74D}"; text: @tr("Delete file…"); keys: "Del"; danger: true; clicked => { root.pick("delete"); } }
@@ -850,16 +996,29 @@ component RowMenu inherits Rectangle {
 component Modal inherits Rectangle {
     in property <length> card-width: 440px;
     in property <length> card-height: 200px;
+    in property <color> card: #121214;
+    // Takes the keyboard when it opens (dialogs without a text field), so
+    // keys meant for it don't reach the list behind it (Enter opened the file).
+    in property <bool> grab-focus;
+    // Enter does the dialog's main action.
+    in property <bool> enter-ok;
     callback dismiss();
+    callback confirm();
     background: #000000b0;
     opacity: 0;
-    init => { self.opacity = 1; }
+    init => {
+        self.opacity = 1;
+        if (root.grab-focus) {
+            fs.focus();
+        }
+    }
     animate opacity { duration: 140ms; easing: ease-out; }
-    FocusScope {
+    fs := FocusScope {
         width: parent.width;
         height: parent.height;
         key-pressed(e) => {
             if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            if (e.text == Key.Return && root.enter-ok) { root.confirm(); return accept; }
             reject
         }
         // Clicking the dimmed area closes the dialog. It has to sit inside the
@@ -870,7 +1029,7 @@ component Modal inherits Rectangle {
             height: root.card-height;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            background: #121214;
+            background: root.card;
             border-radius: 12px;
             border-width: 1px;
             border-color: Theme.border;
@@ -912,7 +1071,10 @@ component ConfirmDialog inherits Modal {
     callback no();
     card-width: 500px;
     card-height: root.check-text != "" ? 200px : 166px;
+    grab-focus: true;
+    enter-ok: true;
     dismiss => { root.no(); }
+    confirm => { root.yes(root.checked); }
     VerticalLayout {
         padding: 20px;
         spacing: 12px;
@@ -976,6 +1138,7 @@ component LimitDialog inherits Modal {
 
 // First click on X (until the user picks one for good).
 component CloseDialog inherits Modal {
+    grab-focus: true;
     in-out property <bool> remember: true;
     callback pick(bool, bool); // (quit, remember)
     callback cancel();
@@ -1089,6 +1252,7 @@ component NewDialog inherits Modal {
 
 // Shown when a link was already downloaded or its file already exists.
 component DupDialog inherits Modal {
+    grab-focus: true;
     in property <string> message;
     in property <bool> has-existing;
     in property <bool> many;
@@ -1161,6 +1325,7 @@ component Logo inherits Rectangle {
 // A new version on GitHub: what's new and a button to install it.
 // "When downloads finish": a minute to change your mind.
 component PowerDialog inherits Modal {
+    grab-focus: true;
     in property <int> what; // 1 sleep · 2 shut down
     in property <int> left;
     callback cancel();
@@ -1190,12 +1355,17 @@ component PowerDialog inherits Modal {
 
 // Pick which files of a torrent to download.
 component FilesDialog inherits Modal {
+    grab-focus: true;
     // Before adding a .torrent (instead of changing a running one).
     in property <bool> pre;
     in property <string> name;
     in property <[FileRow]> files;
     in property <bool> loading;
+    // Some files sit in folders: offer to fold them all.
+    in property <bool> folders;
     callback toggle(int);
+    callback fold(int);
+    callback fold-all(bool);
     callback all(bool);
     callback apply();
     callback cancel();
@@ -1225,25 +1395,59 @@ component FilesDialog inherits Modal {
             }
             ListView {
                 for f[i] in root.files : Rectangle {
-                    height: 34px;
+                    height: 30px;
                     background: fta.has-hover ? Theme.hover : transparent;
-                    fta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(i); } }
+                    // A folder's row folds it; its box ticks what's inside.
+                    fta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (f.folder) {
+                                root.fold(i);
+                            } else {
+                                root.toggle(i);
+                            }
+                        }
+                    }
                     HorizontalLayout {
-                        padding-left: 12px;
+                        padding-left: 10px + f.depth * 20px;
                         padding-right: 12px;
-                        spacing: 10px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 12px;
+                            if f.folder : Glyph {
+                                text: f.open ? "\u{E70D}" : "\u{E76C}";
+                                font-size: 9px;
+                                color: Theme.dim;
+                            }
+                        }
                         Rectangle {
                             width: 18px;
                             height: 18px;
                             y: (parent.height - self.height) / 2;
                             border-radius: 4px;
-                            background: f.on ? Theme.accent : Theme.input;
-                            border-width: f.on ? 0px : 1px;
+                            background: f.on || f.part ? Theme.accent : Theme.input;
+                            border-width: f.on || f.part ? 0px : 1px;
                             border-color: Theme.border;
                             if f.on : Glyph { text: "\u{E73E}"; font-size: 11.5px; color: Theme.on-accent; }
+                            if f.part : Glyph { text: "\u{E738}"; font-size: 11.5px; color: Theme.on-accent; }
+                            if f.folder : TouchArea { mouse-cursor: pointer; clicked => { root.toggle(i); } }
                         }
-                        Text { text: f.name; font-size: 13px; color: f.on ? Theme.text : Theme.dim; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
-                        Text { text: f.size; font-family: Theme.mono; font-size: 11.5px; color: Theme.faint; vertical-alignment: center; }
+                        Glyph {
+                            width: 16px;
+                            text: f.folder ? (f.open ? "\u{E838}" : "\u{E8B7}") : "\u{E7C3}";
+                            font-size: 14px;
+                            color: f.folder ? Theme.accent : Theme.faint;
+                        }
+                        Text {
+                            text: f.name;
+                            font-size: 13px;
+                            font-weight: f.folder ? 600 : 400;
+                            color: f.on || f.part ? Theme.text : Theme.dim;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Text { text: f.size; font-family: Theme.mono; font-size: 11.5px; color: f.folder ? Theme.dim : Theme.faint; vertical-alignment: center; }
                     }
                 }
             }
@@ -1252,6 +1456,9 @@ component FilesDialog inherits Modal {
             spacing: 4px;
             TextBtn { text: @tr("All"); clicked => { root.all(true); } }
             TextBtn { text: @tr("None"); clicked => { root.all(false); } }
+            if root.folders : Rectangle { width: 1px; height: 16px; y: (parent.height - self.height) / 2; background: Theme.line; }
+            if root.folders : TextBtn { text: @tr("Collapse all"); clicked => { root.fold-all(false); } }
+            if root.folders : TextBtn { text: @tr("Expand all"); clicked => { root.fold-all(true); } }
             Rectangle { horizontal-stretch: 1; }
             Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
             Btn { icon: root.pre ? "\u{E896}" : ""; text: root.pre ? @tr("Download") : @tr("Apply"); primary: true; enabled: !root.loading; clicked => { root.apply(); } }
@@ -1327,6 +1534,7 @@ component HashDialog inherits Modal {
 }
 
 component UpdateDialog inherits Modal {
+    grab-focus: true;
     in property <string> version;
     in property <string> current;
     in property <[string]> notes;
@@ -1379,6 +1587,7 @@ component UpdateDialog inherits Modal {
 }
 
 component SettingsDialog inherits Modal {
+    card: Theme.bg;
     in-out property <int> lang;
     in-out property <string> folder;
     in-out property <int> conns;
@@ -1438,8 +1647,8 @@ component SettingsDialog inherits Modal {
     // How much of the tab is hidden, and how far down it is scrolled (0…1).
     property <length> hidden: max(0px, body.preferred-height - fl.height);
     property <bool> scrolls: root.hidden > 1px;
-    property <float> scrolled: root.scrolls ? clamp(-fl.viewport-y / root.hidden, 0, 1) : 0;
-    changed tab => { fl.viewport-y = 0; }
+    property <float> scrolled: root.scrolls ? clamp(-fl.content-y / root.hidden, 0, 1) : 0;
+    changed tab => { fl.content-y = 0; }
     VerticalLayout {
         padding: 16px;
         spacing: 12px;
@@ -1456,8 +1665,8 @@ component SettingsDialog inherits Modal {
             fl := Flickable {
                 width: parent.width;
                 height: parent.height;
-                viewport-height: max(self.height, body.preferred-height);
-                animate viewport-y { duration: 200ms; easing: ease-out; }
+                content-height: max(self.height, body.preferred-height);
+                animate content-y { duration: 200ms; easing: ease-out; }
                 body := VerticalLayout {
                     alignment: start;
                     width: parent.width;
@@ -1807,6 +2016,7 @@ component SettingsDialog inherits Modal {
                 }
             }
             Rectangle {
+                y: 0;
                 height: 18px;
                 background: @linear-gradient(180deg, #121214 0%, #12121400 100%);
                 opacity: root.scrolled > 0.01 ? 1 : 0;
@@ -1878,9 +2088,9 @@ component SettingsDialog inherits Modal {
                     mouse-cursor: root.scrolls ? MouseCursor.pointer : MouseCursor.default;
                     clicked => {
                         if (pillbox.end) {
-                            fl.viewport-y = 0;
+                            fl.content-y = 0;
                         } else {
-                            fl.viewport-y = max(-root.hidden, fl.viewport-y - fl.height * 0.8);
+                            fl.content-y = max(-root.hidden, fl.content-y - fl.height * 0.8);
                         }
                     }
                 }
@@ -2011,9 +2221,16 @@ component Inspector inherits Rectangle {
         padding: 14px;
         padding-top: 14px;
         spacing: 0px;
-      VerticalLayout {
-        alignment: start;
+      // Clipped, so a long name or a short window never pushes the
+      // buttons or the rest of the window out of view.
+      Rectangle {
         vertical-stretch: 1;
+        min-height: 0px;
+        clip: true;
+      VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: start;
         spacing: 0px;
         // Header
         HorizontalLayout {
@@ -2123,7 +2340,8 @@ component Inspector inherits Rectangle {
                     spacing: 3px;
                     horizontal-stretch: 1;
                     min-width: 0px;
-                    Text { text: root.d.name; font-size: 14px; font-weight: 600; color: Theme.bright; wrap: word-wrap; max-height: 56px; overflow: elide; }
+                    // Three lines at most.
+                    Text { text: root.d.name; font-size: 14px; font-weight: 600; color: Theme.bright; wrap: word-wrap; height: min(self.preferred-height, 57px); overflow: elide; }
                     Text { text: root.d.status; font-size: 12px; color: Theme.state-color(root.d.state); overflow: elide; }
                 }
             }
@@ -2168,6 +2386,7 @@ component Inspector inherits Rectangle {
             Rectangle { height: 6px; }
             InfoRow { label: @tr("Size"); value: root.d.size; mono: true; }
             InfoRow { label: @tr("Type"); value: root.d.type; }
+            if root.d.via != "" : InfoRow { label: @tr("Source"); value: root.d.via; }
             InfoRow { label: root.d.state == 4 ? @tr("Finished") : @tr("Connections"); value: root.d.state == 4 ? root.d.finished : root.d.conns; }
             InfoRow { label: @tr("Added"); value: root.d.added; }
             InfoRow { label: @tr("Folder"); value: root.d.folder; mono: true; }
@@ -2195,6 +2414,7 @@ component Inspector inherits Rectangle {
             InfoRow { label: @tr("Total size"); value: root.d.size; mono: true; }
             Text { text: root.d.status; font-size: 12px; color: Theme.dim; wrap: word-wrap; }
         }
+      }
       }
 
         // Actions
@@ -2294,6 +2514,7 @@ export component AppWindow inherits Window {
     property <string> menu-gid;
     property <int> menu-state;
     property <bool> menu-torrent;
+    property <bool> menu-group;
     property <length> menu-x;
     property <length> menu-y;
 
@@ -2386,7 +2607,12 @@ export component AppWindow inherits Window {
     in property <string> files-name;
     in property <[FileRow]> files;
     in property <bool> files-loading;
+    in property <bool> files-folders;
+    callback row-expand(string);
+    callback row-fold(string, int);
     callback files-toggle(int);
+    callback files-fold(int);
+    callback files-fold-all(bool);
     callback files-all(bool);
     callback files-apply();
     callback files-cancel();
@@ -2441,9 +2667,10 @@ export component AppWindow inherits Window {
         root.filter = f;
         root.set-filter(f);
     }
-    function open-menu(gid: string, state: int, torrent: bool, x: length, y: length) {
+    function open-menu(gid: string, state: int, torrent: bool, group: bool, x: length, y: length) {
         root.row-context(gid);
         root.menu-gid = gid;
+        root.menu-group = group;
         root.menu-state = state;
         root.menu-torrent = torrent;
         root.menu-x = x;
@@ -2772,9 +2999,11 @@ export component AppWindow inherits Window {
                                 stacked: root.stacked;
                                 pressed(ctrl, shift) => { root.row-pressed(r.gid, ctrl, shift); }
                                 activated => { root.row-activated(r.gid); }
-                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, x, y); }
+                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, x, y); }
                                 quick(a) => { root.row-quick(r.gid, a); }
-                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, x, y); }
+                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, x, y); }
+                                expand => { root.row-expand(r.gid); }
+                                fold(i) => { root.row-fold(r.gid, i); }
                             }
                         }
                         if root.rows.length == 0 : VerticalLayout {
@@ -2893,7 +3122,10 @@ export component AppWindow inherits Window {
         name: root.files-name;
         files: root.files;
         loading: root.files-loading;
+        folders: root.files-folders;
         toggle(i) => { root.files-toggle(i); }
+        fold(i) => { root.files-fold(i); }
+        fold-all(b) => { root.files-fold-all(b); }
         all(b) => { root.files-all(b); }
         apply => { root.show-files = false; root.files-apply(); keys.focus(); }
         cancel => { root.show-files = false; root.files-cancel(); keys.focus(); }
@@ -2932,6 +3164,7 @@ export component AppWindow inherits Window {
         x: 0; y: 0; width: root.width; height: root.height;
         state: root.menu-state;
         torrent: root.menu-torrent;
+        group: root.menu-group;
         px: root.menu-x;
         py: root.menu-y;
         close => { root.show-menu = false; }

@@ -78,12 +78,22 @@ pub struct Link {
     pub url: String,
     pub name: String,
     pub size: u64,
+    /// Not direct yet: the service's own link for this file, made direct
+    /// with `finish` only once the file is picked (saves one call per file
+    /// left out).
+    pub svc: Option<Svc>,
+    /// Where the file sits inside the torrent ("Disc 1/cover.jpg"), so files
+    /// of the same name in different folders can be told apart. Empty when
+    /// the service doesn't say.
+    pub path: String,
 }
 
 pub enum Outcome {
     /// No enabled service handles this link: download it as it is.
     NotHandled,
-    Links(Vec<Link>),
+    /// The links, the service that gave them, and the torrent packed in one
+    /// archive by a service tried before (used when every file is picked).
+    Links(Vec<Link>, Svc, Option<(Vec<Link>, Svc)>),
     Failed(String),
 }
 
@@ -201,16 +211,26 @@ pub fn resolve(url: &str) -> Outcome {
     let magnet = url.to_ascii_lowercase().starts_with("magnet:");
     let host = host_of(url);
     let mut errors = vec![];
+    // A torrent a service only has packed in one archive: used if no other
+    // service has its files one by one (those can be picked).
+    let mut packed: Option<(Vec<Link>, Svc)> = None;
     for a in &accts {
         if !magnet && !matches(&host, &hosts(a)) {
             continue;
         }
-        let r = if magnet { magnet_links(a, url) } else { unrestrict(a, url) };
+        let r = if magnet { magnet_links(a, url) } else { unrestrict(a, url).map(|v| (v, false)) };
         match r {
-            Ok(v) if !v.is_empty() => return Outcome::Links(v),
+            Ok((v, true)) if !v.is_empty() => {
+                errors.push(format!("{}: {}", a.svc.name(), crate::tr("packed in one archive", "empaquetado en un solo archivo")));
+                packed.get_or_insert((v, a.svc));
+            }
+            Ok((v, _)) if !v.is_empty() => return Outcome::Links(v, a.svc, packed),
             Ok(_) => errors.push(format!("{}: no files", a.svc.name())),
             Err(e) => errors.push(format!("{}: {e}", a.svc.name())),
         }
+    }
+    if let Some((v, svc)) = packed {
+        return Outcome::Links(v, svc, None);
     }
     if errors.is_empty() || magnet {
         if magnet && !errors.is_empty() {
@@ -220,6 +240,39 @@ pub fn resolve(url: &str) -> Outcome {
     } else {
         Outcome::Failed(errors.join(" · "))
     }
+}
+
+/// Are some of these links not direct yet (see Link::svc)?
+pub fn unfinished(links: &[Link]) -> bool {
+    links.iter().any(|l| l.svc.is_some())
+}
+
+/// Makes every link direct, asking its service for the ones that aren't
+/// yet. Blocking: call it off the UI thread.
+pub fn finish(links: Vec<Link>) -> Result<Vec<Link>, String> {
+    let accts = enabled();
+    let mut out = vec![];
+    for l in links {
+        let Some(svc) = l.svc else {
+            out.push(l);
+            continue;
+        };
+        let a = accts
+            .iter()
+            .find(|a| a.svc == svc)
+            .ok_or_else(|| format!("{}: {}", svc.name(), crate::tr("not set up", "sin configurar")))?;
+        for mut d in unrestrict(a, &l.url).map_err(|e| format!("{}: {e}", svc.name()))? {
+            if d.name.is_empty() {
+                d.name = l.name.clone();
+            }
+            if d.size == 0 {
+                d.size = l.size;
+            }
+            d.path = l.path.clone();
+            out.push(d);
+        }
+    }
+    Ok(out)
 }
 
 /// Account summary for Settings, e.g. "user · until 2027-01-03".
@@ -307,7 +360,7 @@ fn unrestrict(a: &Account, url: &str) -> Result<Vec<Link>, String> {
     match a.svc {
         Svc::RealDebrid => {
             let v = call(a, "POST", "/unrestrict/link", Some(&form(&[("link", url)])))?;
-            Ok(vec![Link { url: s(&v, "download"), name: s(&v, "filename"), size: n(&v, "filesize") }])
+            Ok(vec![Link { url: s(&v, "download"), name: s(&v, "filename"), size: n(&v, "filesize"), svc: None, path: String::new() }])
         }
         Svc::AllDebrid => alldebrid_unlock(a, url),
         Svc::Premiumize => premiumize_directdl(a, url),
@@ -319,7 +372,9 @@ fn unrestrict(a: &Account, url: &str) -> Result<Vec<Link>, String> {
     }
 }
 
-fn magnet_links(a: &Account, magnet: &str) -> Result<Vec<Link>, String> {
+/// The files of a cached magnet. `true` with them: the service gave one
+/// archive (.rar) for a torrent of several files, so they can't be picked.
+fn magnet_links(a: &Account, magnet: &str) -> Result<(Vec<Link>, bool), String> {
     match a.svc {
         Svc::RealDebrid => {
             let v = call(a, "POST", "/torrents/addMagnet", Some(&form(&[("magnet", magnet)])))?;
@@ -342,11 +397,45 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<Vec<Link>, String> {
                             .and_then(Value::as_array)
                             .map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect())
                             .unwrap_or_default();
-                        let mut out = vec![];
-                        for l in links {
-                            out.extend(unrestrict(a, &l)?);
+                        // One link per kept file, in the same order: name and
+                        // size come from the file list, and the link is made
+                        // direct only if the file is picked (see finish).
+                        let files: Vec<(String, u64, String)> = info
+                            .get("files")
+                            .and_then(Value::as_array)
+                            .map(|f| {
+                                f.iter()
+                                    .filter(|x| x.get("selected").and_then(Value::as_i64) == Some(1))
+                                    .map(|x| {
+                                        let path = s(x, "path").trim_start_matches('/').to_string();
+                                        (path.rsplit('/').next().unwrap_or(&path).to_string(), n(x, "bytes"), path)
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        // Real-Debrid's paths leave out the torrent's own folder
+                        // (other services and P2P keep it): put it back.
+                        let root = s(&info, "filename");
+                        let files: Vec<_> = if files.len() > 1 && !root.is_empty() {
+                            files.into_iter().map(|(n, b, p)| (n, b, format!("{root}/{p}"))).collect()
+                        } else {
+                            files
+                        };
+                        if !links.is_empty() && files.len() == links.len() && files.iter().all(|f| !f.0.is_empty()) {
+                            let out = links
+                                .into_iter()
+                                .zip(files)
+                                .map(|(url, (name, size, path))| Link { url, name, size, svc: Some(a.svc), path })
+                                .collect();
+                            return Ok((out, false));
                         }
-                        return Ok(out);
+                        // Fewer links than files: Real-Debrid packed them in
+                        // one .rar. Made direct now, kept as a last resort.
+                        let mut out = vec![];
+                        for l in &links {
+                            out.extend(unrestrict(a, l)?);
+                        }
+                        return Ok((out, files.len() > links.len()));
                     }
                     st @ ("magnet_error" | "error" | "virus" | "dead") => return Err(format!("torrent {st}")),
                     _ => {}
@@ -378,19 +467,22 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<Vec<Link>, String> {
             let mut found = vec![];
             collect_links(&files, &mut found);
             let mut out = vec![];
-            for (l, name, size) in found {
+            for (l, name, size, path) in found {
                 match alldebrid_unlock(a, &l) {
-                    Ok(v) => out.extend(v),
-                    Err(_) => out.push(Link { url: l, name, size }),
+                    Ok(v) => out.extend(v.into_iter().map(|mut x| {
+                        x.path = path.clone();
+                        x
+                    })),
+                    Err(_) => out.push(Link { url: l, name, size, svc: None, path: path.clone() }),
                 }
             }
-            Ok(out)
+            Ok((out, false))
         }
-        Svc::Premiumize => premiumize_directdl(a, magnet),
+        Svc::Premiumize => premiumize_directdl(a, magnet).map(|v| (v, false)),
         Svc::TorBox => {
             let v = call(a, "POST", "/torrents/createtorrent", Some(&form(&[("magnet", magnet), ("add_only_if_cached", "true")])))?;
             let id = v.pointer("/data/torrent_id").and_then(Value::as_i64).ok_or("no torrent id")?;
-            torbox_files(a, "torrents", "torrent_id", id)
+            torbox_files(a, "torrents", "torrent_id", id).map(|v| (v, false))
         }
     }
 }
@@ -421,21 +513,29 @@ fn alldebrid_unlock(a: &Account, url: &str) -> Result<Vec<Link>, String> {
             }
         }
     }
-    Ok(vec![Link { url: link, name, size }])
+    Ok(vec![Link { url: link, name, size, svc: None, path: String::new() }])
 }
 
-/// AllDebrid file trees: nodes with `n` (name), `s` (size), `l` (link), `e` (children).
-fn collect_links(v: &Value, out: &mut Vec<(String, String, u64)>) {
+/// AllDebrid file trees: nodes with `n` (name), `s` (size), `l` (link), `e`
+/// (children). Gives (link, name, size, path inside the torrent).
+fn collect_links(v: &Value, out: &mut Vec<(String, String, u64, String)>) {
+    walk_links(v, "", out);
+}
+
+fn walk_links(v: &Value, dir: &str, out: &mut Vec<(String, String, u64, String)>) {
     match v {
         Value::Object(m) => {
+            let name = s(v, "n");
             if let Some(l) = m.get("l").and_then(Value::as_str) {
-                out.push((l.to_string(), s(v, "n"), n(v, "s")));
+                out.push((l.to_string(), name.clone(), n(v, "s"), format!("{dir}{name}")));
             }
+            // A folder: its children sit under its name.
+            let sub = if m.contains_key("e") && !name.is_empty() { format!("{dir}{name}/") } else { dir.to_string() };
             for x in m.values() {
-                collect_links(x, out);
+                walk_links(x, &sub, out);
             }
         }
-        Value::Array(a) => a.iter().for_each(|x| collect_links(x, out)),
+        Value::Array(a) => a.iter().for_each(|x| walk_links(x, dir, out)),
         _ => {}
     }
 }
@@ -447,9 +547,9 @@ fn premiumize_directdl(a: &Account, src: &str) -> Result<Vec<Link>, String> {
         .map(|c| {
             c.iter()
                 .map(|f| {
-                    let path = s(f, "path");
+                    let path = s(f, "path").trim_start_matches('/').to_string();
                     let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-                    Link { url: s(f, "link"), name, size: n(f, "size") }
+                    Link { url: s(f, "link"), name, size: n(f, "size"), svc: None, path }
                 })
                 .filter(|l| !l.url.is_empty())
                 .collect()
@@ -489,7 +589,7 @@ fn torbox_files(a: &Account, kind: &str, id_param: &str, id: i64) -> Result<Vec<
         let v = call(a, "GET", &q, None)?;
         let url = v.get("data").and_then(Value::as_str).unwrap_or("").to_string();
         if !url.is_empty() {
-            out.push(Link { url, name, size: n(&f, "size") });
+            out.push(Link { url, name, size: n(&f, "size"), svc: None, path: s(&f, "name") });
         }
     }
     Ok(out)

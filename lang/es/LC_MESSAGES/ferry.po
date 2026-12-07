@@ -298,6 +298,15 @@ msgstr "Completas"
 msgid "Type"
 msgstr "Tipo"
 
+msgid "Source"
+msgstr "Origen"
+
+msgid "Collapse all"
+msgstr "Contraer todo"
+
+msgid "Expand all"
+msgstr "Expandir todo"
+
 msgid "Finished"
 msgstr "Terminada"
 
