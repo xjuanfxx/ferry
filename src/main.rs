@@ -1811,7 +1811,7 @@ fn next_pre_pick(ui: &AppWindow) {
 fn files_pre_done(ui: &AppWindow, add: bool) {
     let Some(p) = PRE_PICK.with(|q| q.borrow_mut().pop_front()) else { return };
     if add {
-        let picked: Vec<(usize, String)> = FILES.with(|f| f.borrow().1.iter().filter(|t| t.selected).map(|t| (t.index, t.path.clone())).collect());
+        let picked: Vec<(usize, (String, u64))> = FILES.with(|f| f.borrow().1.iter().filter(|t| t.selected).map(|t| (t.index, (t.path.clone(), t.size))).collect());
         let all = FILES.with(|f| f.borrow().1.iter().all(|t| t.selected));
         if picked.is_empty() {
             // Nothing picked is the same as skipping it.
@@ -2777,7 +2777,7 @@ fn main() {
     });
 
     // ----- settings -----
-    // Debrid accounts being edited in Settings (saved with "Save").
+    // Debrid accounts being edited in Settings (saved when Settings closes).
     let debrid_draft: Rc<RefCell<Vec<debrid::Account>>> = Rc::new(RefCell::new(vec![]));
     let debrid_rows: Rc<VecModel<DebridRow>> = Rc::new(VecModel::default());
     ui.set_debrid_rows(ModelRc::from(debrid_rows.clone()));

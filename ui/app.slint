@@ -1419,7 +1419,6 @@ component SettingsDialog inherits Modal {
     in property <string> eng-text;
     in-out property <int> tab: 0;
     callback save();
-    callback cancel();
     callback browse(string) -> string;
     callback debrid-key(int, string);
     callback debrid-on(int, bool);
@@ -1431,365 +1430,463 @@ component SettingsDialog inherits Modal {
     callback open-update();
     callback engine-update();
     card-width: 640px;
-    card-height: 490px;
-    dismiss => { root.cancel(); }
+    // One size for every tab (General fits exactly); a longer tab, or a
+    // small window, scrolls and the buttons stay put.
+    card-height: min(self.height - 32px, 472px);
+    // Changes apply when the dialog closes, however it closes.
+    dismiss => { root.save(); }
+    // How much of the tab is hidden, and how far down it is scrolled (0…1).
+    property <length> hidden: max(0px, body.preferred-height - fl.height);
+    property <bool> scrolls: root.hidden > 1px;
+    property <float> scrolled: root.scrolls ? clamp(-fl.viewport-y / root.hidden, 0, 1) : 0;
+    changed tab => { fl.viewport-y = 0; }
     VerticalLayout {
-        padding: 20px;
-        spacing: 16px;
-        HorizontalLayout {
+        padding: 16px;
+        spacing: 12px;
+        head := HorizontalLayout {
             DialogTitle { icon: "\u{E713}"; text: @tr("Settings"); }
             Rectangle { horizontal-stretch: 1; }
             Segment { options: [@tr("General"), @tr("Downloads"), @tr("Browser"), "Debrid", @tr("Updates")]; current <=> root.tab; }
         }
-        if root.tab == 2 : VerticalLayout {
-            spacing: 12px;
-            // Is the extension talking to Ferry?
-            Rectangle {
-                height: 52px;
-                border-radius: 9px;
-                background: root.ext-ok ? #74c08f14 : #121215;
-                border-width: 1px;
-                border-color: root.ext-ok ? #74c08f40 : Theme.line;
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 12px;
-                    Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        y: (parent.height - 8px) / 2;
-                        border-radius: 4px;
-                        background: root.ext-ok ? Theme.ok : #4a4a53;
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        Text { text: root.ext-ok ? @tr("Extension connected") : @tr("Extension not detected yet"); font-size: 14px; font-weight: 600; color: Theme.text; }
-                        Text { text: root.ext-status; font-size: 12px; color: Theme.dim; overflow: elide; }
-                    }
-                }
-            }
-            Text {
-                text: @tr("Downloads you start in the browser go to Ferry, with the site's cookies. Pick your browser:");
-                wrap: word-wrap;
-                font-size: 12.5px;
-                color: Theme.dim;
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                for b[i] in ["Chrome", "Edge", "Brave / Vivaldi", "Firefox"] : Btn {
-                    text: b;
-                    icon: "\u{E896}";
-                    primary: root.ext-browser == i;
-                    clicked => { root.ext-install(i); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-            }
-            if root.ext-browser >= 0 : Rectangle {
-                border-radius: 9px;
-                background: #121215;
-                border-width: 1px;
-                border-color: Theme.line;
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 8px;
-                    Text {
-                        text: root.ext-browser == 3
-                            ? @tr("Firefox opened its debugging page. Click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until Firefox closes):")
-                            : @tr("The browser opened its extensions page. Turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):");
-                        wrap: word-wrap;
-                        font-size: 13px;
-                        color: Theme.text;
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
+        // No scroll bar: the edges fade where there is more, and the pill
+        // next to the buttons shows how far down you are (see below).
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            fl := Flickable {
+                width: parent.width;
+                height: parent.height;
+                viewport-height: max(self.height, body.preferred-height);
+                animate viewport-y { duration: 200ms; easing: ease-out; }
+                body := VerticalLayout {
+                    alignment: start;
+                    width: parent.width;
+                    if root.tab == 2 : VerticalLayout {
+                        spacing: 10px;
+                        // Is the extension talking to Ferry?
                         Rectangle {
-                            height: 32px;
-                            horizontal-stretch: 1;
-                            border-radius: 6px;
-                            background: Theme.input;
+                            height: 52px;
+                            border-radius: 9px;
+                            background: root.ext-ok ? #74c08f14 : #121215;
                             border-width: 1px;
-                            border-color: Theme.border;
-                            Text {
-                                x: 10px;
-                                width: parent.width - 20px;
-                                text: root.ext-path;
-                                font-family: Theme.mono;
-                                font-size: 11.5px;
-                                color: Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
+                            border-color: root.ext-ok ? #74c08f40 : Theme.line;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 12px;
+                                Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    y: (parent.height - 8px) / 2;
+                                    border-radius: 4px;
+                                    background: root.ext-ok ? Theme.ok : #4a4a53;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text { text: root.ext-ok ? @tr("Extension connected") : @tr("Extension not detected yet"); font-size: 14px; font-weight: 600; color: Theme.text; }
+                                    Text { text: root.ext-status; font-size: 12px; color: Theme.dim; overflow: elide; }
+                                }
                             }
                         }
-                        TextBtn { text: @tr("Copy"); icon: "\u{E8C8}"; clicked => { root.ext-copy(); } }
-                        TextBtn { text: @tr("Show"); icon: "\u{E838}"; clicked => { root.ext-folder(); } }
-                    }
-                }
-            }
-        }
-        if root.tab == 4 : VerticalLayout {
-            spacing: 14px;
-            Rectangle {
-                height: 64px;
-                border-radius: 9px;
-                background: #121215;
-                border-width: 1px;
-                border-color: root.upd-state == 2 ? #e8b26a40 : Theme.line;
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 12px;
-                    VerticalLayout { alignment: center; Logo { size: 34px; } }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        horizontal-stretch: 1;
-                        Text { text: "Ferry " + root.version; font-size: 15px; font-weight: 600; color: Theme.bright; }
                         Text {
-                            text: root.upd-busy ? @tr("Checking…") : root.upd-text;
-                            font-size: 12px;
-                            overflow: elide;
-                            color: root.upd-state == 1 ? #7fcf9a : root.upd-state == 2 ? Theme.accent : root.upd-state == 3 ? Theme.bad : Theme.dim;
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        if root.upd-state == 2 : Btn { text: @tr("Update"); primary: true; clicked => { root.open-update(); } }
-                        if root.upd-state != 2 : Btn { text: @tr("Check now"); icon: "\u{E72C}"; enabled: !root.upd-busy; clicked => { root.check-updates(); } }
-                    }
-                }
-            }
-            Rectangle {
-                height: 52px;
-                border-radius: 9px;
-                background: #121215;
-                border-width: 1px;
-                border-color: root.eng-state == 2 ? #e8b26a40 : Theme.line;
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 12px;
-                    VerticalLayout {
-                        alignment: center;
-                        Text { text: "\u{E896}"; font-family: Theme.icons; font-size: 18px; color: Theme.dim; width: 34px; horizontal-alignment: center; }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 1px;
-                        horizontal-stretch: 1;
-                        Text { text: "aria2-next " + root.eng-version + "  ·  " + @tr("download engine"); font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
-                        Text {
-                            text: root.eng-text;
-                            visible: root.eng-text != "";
-                            font-size: 11.5px;
-                            overflow: elide;
-                            color: root.eng-state == 1 || root.eng-state == 5 ? #7fcf9a : root.eng-state == 2 || root.eng-state == 4 ? Theme.accent : root.eng-state == 3 ? Theme.bad : Theme.dim;
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        if root.eng-state == 2 : Btn { text: @tr("Update"); primary: true; clicked => { root.engine-update(); } }
-                    }
-                }
-            }
-            Check { text: @tr("Check for new versions automatically"); checked <=> root.auto-update; }
-            Text {
-                text: @tr("Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums.");
-                wrap: word-wrap;
-                font-size: 12.5px;
-                color: Theme.faint;
-            }
-        }
-        if root.tab == 3 : VerticalLayout {
-            spacing: 10px;
-            Text {
-                text: @tr("Hoster links you paste or send with the right-click menu download through your premium account: the first service that supports the host, then the next one if it fails. Downloads caught from the browser go direct. Keys are stored encrypted on this PC.");
-                wrap: word-wrap;
-                font-size: 12.5px;
-                color: Theme.dim;
-            }
-            for row[i] in root.debrid : Rectangle {
-                height: 58px;
-                border-radius: 9px;
-                background: #121215;
-                border-width: 1px;
-                border-color: row.on && row.state == 2 ? #e8b26a33 : Theme.line;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 10px;
-                    VerticalLayout {
-                        width: 168px;
-                        alignment: center;
-                        spacing: 3px;
-                        Text { text: row.name; font-size: 14px; font-weight: 600; color: Theme.text; }
-                        Text {
-                            text: row.status != "" ? row.status : @tr("Not set up");
-                            font-size: 11.5px;
-                            overflow: elide;
-                            color: row.state == 2 ? #7fcf9a : row.state == 3 ? #e5737b : Theme.faint;
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Field {
-                            height: 32px;
+                            text: @tr("Downloads you start in the browser go to Ferry, with the site's cookies. Pick your browser:");
+                            wrap: word-wrap;
                             font-size: 12.5px;
-                            input-type: InputType.password;
-                            placeholder: @tr("API key");
-                            text: row.key;
-                            edited => { root.debrid-key(i, self.text); }
+                            color: Theme.dim;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for b[i] in ["Chrome", "Edge", "Brave / Vivaldi", "Firefox"] : Btn {
+                                text: b;
+                                icon: "\u{E896}";
+                                primary: root.ext-browser == i;
+                                clicked => { root.ext-install(i); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if root.ext-browser >= 0 : Rectangle {
+                            border-radius: 9px;
+                            background: #121215;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Text {
+                                    text: root.ext-browser == 3
+                                        ? @tr("Firefox opened its debugging page. Click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until Firefox closes):")
+                                        : @tr("The browser opened its extensions page. Turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):");
+                                    wrap: word-wrap;
+                                    font-size: 13px;
+                                    color: Theme.text;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Rectangle {
+                                        height: 32px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 6px;
+                                        background: Theme.input;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        Text {
+                                            x: 10px;
+                                            width: parent.width - 20px;
+                                            text: root.ext-path;
+                                            font-family: Theme.mono;
+                                            font-size: 11.5px;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                    TextBtn { text: @tr("Copy"); icon: "\u{E8C8}"; clicked => { root.ext-copy(); } }
+                                    TextBtn { text: @tr("Show"); icon: "\u{E838}"; clicked => { root.ext-folder(); } }
+                                }
+                            }
                         }
                     }
-                    VerticalLayout { alignment: center; TextBtn { text: @tr("Get key"); icon: "\u{E8A7}"; clicked => { root.debrid-page(i); } } }
-                    VerticalLayout { alignment: center; Check { width: 22px; checked: row.on; toggled(v) => { root.debrid-on(i, v); } } }
-                }
-            }
-            HorizontalLayout {
-                spacing: 10px;
-                padding-top: 4px;
-                VerticalLayout { alignment: center; width: 168px; Text { text: @tr("Never use for"); font-size: 13px; color: Theme.dim; } }
-                Field {
-                    height: 32px;
-                    font-size: 12.5px;
-                    placeholder: @tr("hosts, e.g. bzzhr.to, gofile.io");
-                    text <=> root.debrid-skip;
-                }
-            }
-            Check { text: @tr("Torrents and magnets too (cached ones download from the service, the rest peer to peer)"); checked <=> root.debrid-torrents; }
-        }
-        if root.tab == 1 : GridLayout {
-            spacing-horizontal: 12px;
-            spacing-vertical: 12px;
-            Row {
-                Text { text: @tr("Schedule"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 196px; }
-                HorizontalLayout {
-                    spacing: 9px;
-                    Check { text: @tr("Only download between"); checked <=> root.sched-on; }
-                    Field { width: 66px; text <=> root.sched-from; placeholder: "01:00"; font-size: 13px; }
-                    Text { text: @tr("and"); font-size: 14px; color: Theme.text; vertical-alignment: center; }
-                    Field { width: 66px; text <=> root.sched-to; placeholder: "07:00"; font-size: 13px; }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-            }
-            Row {
-                Rectangle { }
-                HorizontalLayout {
-                    spacing: 4px;
-                    for d[i] in [@tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat"), @tr("Sun")] : Rectangle {
-                        property <bool> on: Math.mod(Math.floor(root.sched-days / Math.pow(2, i)), 2) == 1;
-                        width: 46px;
-                        height: 28px;
-                        border-radius: 6px;
-                        background: self.on ? Theme.accent.transparentize(80%) : dta.has-hover ? Theme.hover : Theme.input;
-                        border-width: 1px;
-                        border-color: self.on ? Theme.accent.transparentize(50%) : Theme.border;
-                        opacity: root.sched-on ? 1 : 0.5;
-                        dta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.sched-days = parent.on ? root.sched-days - Math.round(Math.pow(2, i)) : root.sched-days + Math.round(Math.pow(2, i)); }
+                    if root.tab == 4 : VerticalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            height: 64px;
+                            border-radius: 9px;
+                            background: #121215;
+                            border-width: 1px;
+                            border-color: root.upd-state == 2 ? #e8b26a40 : Theme.line;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                VerticalLayout { alignment: center; Logo { size: 34px; } }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    horizontal-stretch: 1;
+                                    Text { text: "Ferry " + root.version; font-size: 15px; font-weight: 600; color: Theme.bright; }
+                                    Text {
+                                        text: root.upd-busy ? @tr("Checking…") : root.upd-text;
+                                        font-size: 12px;
+                                        overflow: elide;
+                                        color: root.upd-state == 1 ? #7fcf9a : root.upd-state == 2 ? Theme.accent : root.upd-state == 3 ? Theme.bad : Theme.dim;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    if root.upd-state == 2 : Btn { text: @tr("Update"); primary: true; clicked => { root.open-update(); } }
+                                    if root.upd-state != 2 : Btn { text: @tr("Check now"); icon: "\u{E72C}"; enabled: !root.upd-busy; clicked => { root.check-updates(); } }
+                                }
+                            }
                         }
-                        Text { text: d; font-size: 12.5px; color: parent.on ? Theme.accent : Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                        Rectangle {
+                            height: 52px;
+                            border-radius: 9px;
+                            background: #121215;
+                            border-width: 1px;
+                            border-color: root.eng-state == 2 ? #e8b26a40 : Theme.line;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text { text: "\u{E896}"; font-family: Theme.icons; font-size: 18px; color: Theme.dim; width: 34px; horizontal-alignment: center; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 1px;
+                                    horizontal-stretch: 1;
+                                    Text { text: "aria2-next " + root.eng-version + "  ·  " + @tr("download engine"); font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
+                                    Text {
+                                        text: root.eng-text;
+                                        visible: root.eng-text != "";
+                                        font-size: 11.5px;
+                                        overflow: elide;
+                                        color: root.eng-state == 1 || root.eng-state == 5 ? #7fcf9a : root.eng-state == 2 || root.eng-state == 4 ? Theme.accent : root.eng-state == 3 ? Theme.bad : Theme.dim;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    if root.eng-state == 2 : Btn { text: @tr("Update"); primary: true; clicked => { root.engine-update(); } }
+                                }
+                            }
+                        }
+                        Check { text: @tr("Check for new versions automatically"); checked <=> root.auto-update; }
+                        Text {
+                            text: @tr("Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums.");
+                            wrap: word-wrap;
+                            font-size: 12.5px;
+                            color: Theme.faint;
+                        }
                     }
-                    Rectangle { horizontal-stretch: 1; }
+                    if root.tab == 3 : VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Hoster links you paste or send with the right-click menu download through your premium account: the first service that supports the host, then the next one if it fails. Downloads caught from the browser go direct. Keys are stored encrypted on this PC.");
+                            wrap: word-wrap;
+                            font-size: 12.5px;
+                            color: Theme.dim;
+                        }
+                        for row[i] in root.debrid : Rectangle {
+                            height: 52px;
+                            border-radius: 9px;
+                            background: #121215;
+                            border-width: 1px;
+                            border-color: row.on && row.state == 2 ? #e8b26a33 : Theme.line;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    width: 168px;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    Text { text: row.name; font-size: 14px; font-weight: 600; color: Theme.text; }
+                                    Text {
+                                        text: row.status != "" ? row.status : @tr("Not set up");
+                                        font-size: 11.5px;
+                                        overflow: elide;
+                                        color: row.state == 2 ? #7fcf9a : row.state == 3 ? #e5737b : Theme.faint;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Field {
+                                        height: 32px;
+                                        font-size: 12.5px;
+                                        input-type: InputType.password;
+                                        placeholder: @tr("API key");
+                                        text: row.key;
+                                        edited => { root.debrid-key(i, self.text); }
+                                    }
+                                }
+                                VerticalLayout { alignment: center; TextBtn { text: @tr("Get key"); icon: "\u{E8A7}"; clicked => { root.debrid-page(i); } } }
+                                VerticalLayout { alignment: center; Check { width: 22px; checked: row.on; toggled(v) => { root.debrid-on(i, v); } } }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            padding-top: 4px;
+                            VerticalLayout { alignment: center; width: 168px; Text { text: @tr("Never use for"); font-size: 13px; color: Theme.dim; } }
+                            Field {
+                                height: 32px;
+                                font-size: 12.5px;
+                                placeholder: @tr("hosts, e.g. bzzhr.to, gofile.io");
+                                text <=> root.debrid-skip;
+                            }
+                        }
+                        Check { text: @tr("Torrents and magnets too (cached ones download from the service, the rest peer to peer)"); checked <=> root.debrid-torrents; }
+                    }
+                    if root.tab == 1 : GridLayout {
+                        spacing-horizontal: 12px;
+                        spacing-vertical: 8px;
+                        Row {
+                            Text { text: @tr("Schedule"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 196px; }
+                            HorizontalLayout {
+                                spacing: 9px;
+                                Check { text: @tr("Only download between"); checked <=> root.sched-on; }
+                                Field { width: 66px; text <=> root.sched-from; placeholder: "01:00"; font-size: 13px; }
+                                Text { text: @tr("and"); font-size: 14px; color: Theme.text; vertical-alignment: center; }
+                                Field { width: 66px; text <=> root.sched-to; placeholder: "07:00"; font-size: 13px; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        Row {
+                            Rectangle { }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                for d[i] in [@tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat"), @tr("Sun")] : Rectangle {
+                                    property <bool> on: Math.mod(Math.floor(root.sched-days / Math.pow(2, i)), 2) == 1;
+                                    width: 46px;
+                                    height: 28px;
+                                    border-radius: 6px;
+                                    background: self.on ? Theme.accent.transparentize(80%) : dta.has-hover ? Theme.hover : Theme.input;
+                                    border-width: 1px;
+                                    border-color: self.on ? Theme.accent.transparentize(50%) : Theme.border;
+                                    opacity: root.sched-on ? 1 : 0.5;
+                                    dta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.sched-days = parent.on ? root.sched-days - Math.round(Math.pow(2, i)) : root.sched-days + Math.round(Math.pow(2, i)); }
+                                    }
+                                    Text { text: d; font-size: 12.5px; color: parent.on ? Theme.accent : Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        Row {
+                            Rectangle { }
+                            Text { text: @tr("Outside those hours Ferry pauses what is downloading and picks it up again when the time comes."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+                        }
+                        Row {
+                            Text { text: @tr("When everything finishes"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            HorizontalLayout {
+                                Segment { options: [@tr("Do nothing"), @tr("Sleep"), @tr("Shut down")]; current <=> root.when-done; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        Row {
+                            Rectangle { }
+                            Text { text: @tr("Only once: it goes back to “Do nothing” afterwards. Also in the tray menu."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+                        }
+                        Row {
+                            Text { text: @tr("Automatic retries"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Stepper { minimum: 0; maximum: 10; value <=> root.retries; }
+                                Text { text: @tr("when the connection fails"); font-size: 13px; color: Theme.faint; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        Row {
+                            Text { text: @tr("Proxy"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Field {
+                                text <=> root.proxy;
+                                placeholder: @tr("http://host:port or socks5://host:port — empty for none");
+                                font-size: 13px;
+                                opacity: root.sys-proxy ? 0.45 : 1;
+                            }
+                        }
+                        Row {
+                            Rectangle { }
+                            Check {
+                                text: root.sys-proxy-text == "" ? @tr("Use Windows' proxy (none set right now)") : @tr("Use Windows' proxy ({})", root.sys-proxy-text);
+                                checked <=> root.sys-proxy;
+                            }
+                        }
+                    }
+                    if root.tab == 0 : GridLayout {
+                        spacing-horizontal: 12px;
+                        spacing-vertical: 8px;
+                        Row {
+                            Text { text: @tr("Language"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 196px; }
+                            HorizontalLayout {
+                                colspan: 2;
+                                Segment { options: [@tr("System"), "English", "Español"]; current <=> root.lang; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        Row {
+                            Text { text: @tr("Download folder"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            f := Field { text <=> root.folder; }
+                            Btn { icon: "\u{E838}"; text: @tr("Browse…"); clicked => { root.folder = root.browse(root.folder); } }
+                        }
+                        Row {
+                            Text { text: @tr("Connections per download"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            HorizontalLayout { colspan: 2; Stepper { value <=> root.conns; } Rectangle { horizontal-stretch: 1; } }
+                        }
+                        Row {
+                            Text { text: @tr("Downloads at the same time"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            HorizontalLayout { colspan: 2; Stepper { minimum: 1; maximum: 10; value <=> root.parallel; } Rectangle { horizontal-stretch: 1; } }
+                        }
+                        Row {
+                            Text { text: @tr("Category folders"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Check { colspan: 2; text: @tr("Save each category in its own subfolder"); checked <=> root.sort; }
+                        }
+                        Row {
+                            Text { text: @tr("Sounds"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Check { colspan: 2; text: @tr("Play a sound when a download starts, finishes or fails"); checked <=> root.sounds; }
+                        }
+                        Row {
+                            Text { text: @tr("Notifications"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Check { colspan: 2; text: @tr("Tell me when a download finishes or fails"); checked <=> root.notify; }
+                        }
+                        Row {
+                            Text { text: @tr("Start with Windows"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Check { colspan: 2; text: @tr("Open Ferry in the tray when you sign in"); checked <=> root.autostart; }
+                        }
+                        Row {
+                            Text { text: @tr("Close button (X)"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            HorizontalLayout {
+                                colspan: 2;
+                                Segment { options: [@tr("Ask"), @tr("Keep in the tray"), @tr("Quit")]; current <=> root.close; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                    }
                 }
             }
-            Row {
-                Rectangle { }
-                Text { text: @tr("Outside those hours Ferry pauses what is downloading and picks it up again when the time comes."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+            Rectangle {
+                height: 18px;
+                background: @linear-gradient(180deg, #121214 0%, #12121400 100%);
+                opacity: root.scrolled > 0.01 ? 1 : 0;
+                animate opacity { duration: 150ms; }
             }
-            Row {
-                Text { text: @tr("When everything finishes"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                HorizontalLayout {
-                    Segment { options: [@tr("Do nothing"), @tr("Sleep"), @tr("Shut down")]; current <=> root.when-done; }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-            }
-            Row {
-                Rectangle { }
-                Text { text: @tr("Only once: it goes back to “Do nothing” afterwards. Also in the tray menu."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
-            }
-            Row {
-                Text { text: @tr("Automatic retries"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Stepper { minimum: 0; maximum: 10; value <=> root.retries; }
-                    Text { text: @tr("when the connection fails"); font-size: 13px; color: Theme.faint; vertical-alignment: center; }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-            }
-            Row {
-                Text { text: @tr("Proxy"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                Field {
-                    text <=> root.proxy;
-                    placeholder: @tr("http://host:port or socks5://host:port — empty for none");
-                    font-size: 13px;
-                    opacity: root.sys-proxy ? 0.45 : 1;
-                }
-            }
-            Row {
-                Rectangle { }
-                Check {
-                    text: root.sys-proxy-text == "" ? @tr("Use Windows' proxy (none set right now)") : @tr("Use Windows' proxy ({})", root.sys-proxy-text);
-                    checked <=> root.sys-proxy;
-                }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 28px;
+                background: @linear-gradient(0deg, #121214 0%, #12121400 100%);
+                opacity: root.scrolls && root.scrolled < 0.99 ? 1 : 0;
+                animate opacity { duration: 150ms; }
             }
         }
-        if root.tab == 0 : GridLayout {
-            spacing-horizontal: 12px;
-            spacing-vertical: 12px;
-            Row {
-                Text { text: @tr("Language"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 196px; }
-                HorizontalLayout {
-                    colspan: 2;
-                    Segment { options: [@tr("System"), "English", "Español"]; current <=> root.lang; }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-            }
-            Row {
-                Text { text: @tr("Download folder"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                f := Field { text <=> root.folder; }
-                Btn { icon: "\u{E838}"; text: @tr("Browse…"); clicked => { root.folder = root.browse(root.folder); } }
-            }
-            Row {
-                Text { text: @tr("Connections per download"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                HorizontalLayout { colspan: 2; Stepper { value <=> root.conns; } Rectangle { horizontal-stretch: 1; } }
-            }
-            Row {
-                Text { text: @tr("Downloads at the same time"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                HorizontalLayout { colspan: 2; Stepper { minimum: 1; maximum: 10; value <=> root.parallel; } Rectangle { horizontal-stretch: 1; } }
-            }
-            Row {
-                Text { text: @tr("Category folders"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                Check { colspan: 2; text: @tr("Save each category in its own subfolder"); checked <=> root.sort; }
-            }
-            Row {
-                Text { text: @tr("Sounds"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                Check { colspan: 2; text: @tr("Play a sound when a download starts, finishes or fails"); checked <=> root.sounds; }
-            }
-            Row {
-                Text { text: @tr("Notifications"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                Check { colspan: 2; text: @tr("Tell me when a download finishes or fails"); checked <=> root.notify; }
-            }
-            Row {
-                Text { text: @tr("Start with Windows"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                Check { colspan: 2; text: @tr("Open Ferry in the tray when you sign in"); checked <=> root.autostart; }
-            }
-            Row {
-                Text { text: @tr("Close button (X)"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
-                HorizontalLayout {
-                    colspan: 2;
-                    Segment { options: [@tr("Ask"), @tr("Keep in the tray"), @tr("Quit")]; current <=> root.close; }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-            }
-        }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            alignment: end;
+        foot := HorizontalLayout {
+            height: 34px;
             spacing: 8px;
-            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
-            Btn { text: @tr("Save"); primary: true; clicked => { root.save(); } }
+            // Only when the tab doesn't fit: a page down, or back to the top
+            // once at the end. Its bar fills as you go down. It is always in
+            // the layout (faded in, fixed size) so the dialog's size never
+            // depends on the scroll.
+            pillbox := Rectangle {
+                property <bool> end: root.scrolled > 0.99;
+                opacity: root.scrolls ? 1 : 0;
+                animate opacity { duration: 150ms; }
+                width: 168px;
+                height: 34px;
+                border-radius: 17px;
+                background: pill-ta.has-hover ? #24242a : #18181c;
+                border-width: 1px;
+                border-color: pill-ta.has-hover ? Theme.accent.transparentize(55%) : Theme.border;
+                animate background, border-color { duration: 120ms; }
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: pillbox.end ? "\u{E70E}" : "\u{E70D}";
+                        font-family: Theme.icons;
+                        font-size: 10px;
+                        color: Theme.accent;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: pillbox.end ? @tr("Back to top") : @tr("More below");
+                        font-size: 12.5px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 34px;
+                        height: 3px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 1.5px;
+                        background: #ffffff1a;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * root.scrolled;
+                            height: parent.height;
+                            border-radius: 1.5px;
+                            background: Theme.accent;
+                        }
+                    }
+                }
+                pill-ta := TouchArea {
+                    enabled: root.scrolls;
+                    mouse-cursor: root.scrolls ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => {
+                        if (pillbox.end) {
+                            fl.viewport-y = 0;
+                        } else {
+                            fl.viewport-y = max(-root.hidden, fl.viewport-y - fl.height * 0.8);
+                        }
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "OK"; primary: true; clicked => { root.save(); } }
         }
     }
 }
@@ -2920,7 +3017,6 @@ export component AppWindow inherits Window {
         debrid-key(i, k) => { root.debrid-key(i, k); }
         debrid-on(i, v) => { root.debrid-on(i, v); }
         debrid-page(i) => { root.debrid-page(i); }
-        cancel => { root.show-settings = false; keys.focus(); }
         save => { root.show-settings = false; root.save-settings(); keys.focus(); }
         browse(cur) => { return root.browse-folder(cur); }
     }

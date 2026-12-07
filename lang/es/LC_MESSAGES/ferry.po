@@ -643,3 +643,9 @@ msgstr "Iniciar con Windows"
 
 msgid "Open Ferry in the tray when you sign in"
 msgstr "Abrir Ferry en la bandeja al iniciar sesión"
+
+msgid "More below"
+msgstr "Más abajo"
+
+msgid "Back to top"
+msgstr "Volver arriba"

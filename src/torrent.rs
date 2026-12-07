@@ -11,24 +11,24 @@ pub struct Torrent {
     pub files: Vec<(String, u64)>,
 }
 
-/// Files picked before adding a .torrent: (1-based indexes, their file
-/// names in lowercase), by the .torrent's path. Used once when it is added.
-static PICKED: std::sync::Mutex<Vec<(String, Vec<usize>, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+/// Files picked before adding a .torrent: (1-based indexes, their paths
+/// and sizes), by the .torrent's path. Used once when it is added.
+static PICKED: std::sync::Mutex<Vec<(String, Vec<usize>, Vec<(String, u64)>)>> = std::sync::Mutex::new(Vec::new());
 
 fn key(path: &std::path::Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
-pub fn set_selection(path: &std::path::Path, idx: Vec<usize>, names: Vec<String>) {
+pub fn set_selection(path: &std::path::Path, idx: Vec<usize>, files: Vec<(String, u64)>) {
     if let Ok(mut p) = PICKED.lock() {
         let k = key(path);
         p.retain(|(x, _, _)| *x != k);
-        p.push((k, idx, names.into_iter().map(|n| n.to_lowercase()).collect()));
+        p.push((k, idx, files));
     }
 }
 
 /// The picked files for this .torrent, once.
-pub fn take_selection(path: &std::path::Path) -> Option<(Vec<usize>, Vec<String>)> {
+pub fn take_selection(path: &std::path::Path) -> Option<(Vec<usize>, Vec<(String, u64)>)> {
     let mut p = PICKED.lock().ok()?;
     let k = key(path);
     let i = p.iter().position(|(x, _, _)| *x == k)?;

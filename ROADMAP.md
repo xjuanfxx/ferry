@@ -176,6 +176,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Probado con un servidor falso que imita las cuatro API (`FERRY_DEBRID_TEST`). Falta probarlo con cuentas reales.
 - [x] Respaldo entre servicios: un enlace solo va a los servicios que admiten su host, en orden, y si uno falla se prueba el siguiente.
 - [x] Torrents (magnets y `.torrent`) por debrid: si un servicio ya lo tiene en caché, se baja directo de él; si no, se quita de la cuenta del servicio y Ferry lo descarga por P2P.
+- [x] Elegir archivos también con debrid: si el servicio tiene en caché un magnet con varios archivos, Ferry pregunta cuáles bajar (con los nombres y tamaños del servicio) y solo añade esos. Mientras no contestas queda en pausa en la lista; «Reanudar» o «Elegir archivos…» vuelven a preguntar. Los enlaces solo se guardan en memoria (caducan): si cierras Ferry sin contestar, al abrirlo se piden de nuevo al servicio y vuelve a preguntar. En un `.torrent`, lo elegido se reconoce por nombre y tamaño (dos `cover.jpg` de carpetas distintas ya no se confunden), y «Reintentar» un archivo de un magnet pide solo ese archivo. Lo que quedó en «Obteniendo el enlace…» al cerrar Ferry se vuelve a pedir al abrirlo.
 - [ ] Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
 - [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
 

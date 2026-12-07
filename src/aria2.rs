@@ -132,6 +132,15 @@ fn browser_extra(url: &str) -> Option<crate::browser::Extra> {
     k.iter().find(|(u, _)| u == url).map(|(_, x)| x.clone())
 }
 
+/// Magnets a debrid service had ready, with several files: the links it
+/// gave, kept while the user picks which ones (placeholder gid, job, links).
+/// Never saved: the links expire, so after a restart the service is asked
+/// again (see run_worker).
+static OFFERS: std::sync::Mutex<Vec<(String, Job, Vec<crate::debrid::Link>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Offers to ask about with the next snapshot (gid, name).
+static ASK_NEXT: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
 /// Magnets added with pause-metadata whose files haven't been asked yet (gids).
 static META: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
@@ -172,6 +181,7 @@ fn refused(error: &str) -> bool {
 }
 
 /// What to do with a link once the debrid service has answered.
+#[derive(Clone)]
 pub struct Job {
     pub url: String,
     pub dir: String,
@@ -182,6 +192,8 @@ pub struct Job {
     pub sort_base: Option<String>,
     /// A .torrent file: downloaded peer to peer if no debrid service has it.
     pub torrent: Option<PathBuf>,
+    /// Only these files of what the service gives (name, size; 0 = any size).
+    pub want: Vec<(String, u64)>,
 }
 
 pub struct Aria2 {
@@ -613,11 +625,119 @@ fn start_resolve(hist: &mut History, me: &Sender<Cmd>, job: Job) {
         status: "resolving".into(),
         ..Default::default()
     });
+    resolve_again(me, ph, job);
+}
+
+/// Asks the services in the background for the link behind `ph`.
+fn resolve_again(me: &Sender<Cmd>, ph: String, job: Job) {
     let me = me.clone();
     std::thread::spawn(move || {
         let outcome = crate::debrid::resolve(&job.url);
         let _ = me.send(Cmd::Resolved { ph, job, outcome });
     });
+}
+
+/// The job to ask the services again for a download in the list.
+fn job_of(r: &Rec) -> Job {
+    Job {
+        url: if r.origin.is_empty() { r.url.clone() } else { r.origin.clone() },
+        dir: r.dir.clone(),
+        out: r.out.clone(),
+        conns: r.conns,
+        overwrite: false,
+        paused: false,
+        sort_base: None,
+        torrent: None,
+        want: vec![],
+    }
+}
+
+/// Is this link from the service one of the files wanted? Same file name,
+/// and the same size when both sizes are known.
+fn wanted(l: &crate::debrid::Link, want: &[(String, u64)]) -> bool {
+    let base = |n: &str| n.rsplit(['/', '\\']).next().unwrap_or(n).to_lowercase();
+    let name = base(&l.name);
+    want.iter().any(|(n, size)| base(n) == name && (*size == 0 || l.size == 0 || *size == l.size))
+}
+
+/// Hands the service's links to aria2.
+fn add_links(a: &Aria2, hist: &mut History, job: &Job, links: Vec<crate::debrid::Link>) {
+    // The name typed in the Add window wins over the service's,
+    // unless it was only guessed from the hoster link.
+    let typed = !job.out.is_empty() && job.out != crate::guess_name(&job.url);
+    let single = links.len() == 1;
+    for l in links {
+        let out = if single && typed { job.out.clone() } else { l.name.clone() };
+        let dir = match &job.sort_base {
+            Some(base) if !out.is_empty() => crate::target_dir(base, &out, true),
+            _ => job.dir.clone(),
+        };
+        add_one(a, hist, &l.url, &dir, &out, job.conns, job.overwrite, job.paused, &job.url);
+        // Size from the service, so the list shows it before aria2 knows.
+        if let Some(r) = hist.recs.last_mut().filter(|r| r.url == l.url && r.total == 0) {
+            r.total = l.size;
+        }
+    }
+}
+
+/// Keeps a cached magnet's links in the list as "choosing" (shown paused)
+/// and, with `ask`, asks which files to download.
+fn offer(hist: &mut History, ph: String, job: Job, links: Vec<crate::debrid::Link>, old: &Rec, ask: bool) {
+    let name = if old.name.is_empty() { name_from_url(&job.url) } else { old.name.clone() };
+    hist.insert(Rec {
+        gid: ph.clone(),
+        url: job.url.clone(),
+        origin: job.url.clone(),
+        dir: job.dir.clone(),
+        out: job.out.clone(),
+        conns: job.conns,
+        added: if old.added > 0 { old.added } else { now() },
+        name: name.clone(),
+        total: links.iter().map(|l| l.size).sum(),
+        status: "choosing".into(),
+        ask,
+        ..Default::default()
+    });
+    if ask {
+        if let Ok(mut q) = ASK_NEXT.lock() {
+            q.push((ph.clone(), name));
+        }
+    }
+    if let Ok(mut o) = OFFERS.lock() {
+        o.retain(|x| x.0 != ph);
+        o.push((ph, job, links));
+    }
+}
+
+fn take_offer(gid: &str) -> Option<(Job, Vec<crate::debrid::Link>)> {
+    let mut o = OFFERS.lock().ok()?;
+    let i = o.iter().position(|x| x.0 == gid)?;
+    let (_, job, links) = o.remove(i);
+    Some((job, links))
+}
+
+/// The files of an offer, as the file list shows them.
+fn offer_files(gid: &str) -> Vec<TFile> {
+    let o = OFFERS.lock().map(|o| o.iter().find(|x| x.0 == gid).map(|x| x.2.clone())).ok().flatten();
+    o.unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .map(|(i, l)| TFile { index: i + 1, path: l.name, size: l.size, selected: true })
+        .collect()
+}
+
+/// Downloads the picked files of an offer (all if `idx` is empty). False
+/// when `gid` isn't an offer.
+fn start_offered(a: &Aria2, hist: &mut History, gid: &str, idx: &[usize]) -> bool {
+    let Some((job, links)) = take_offer(gid) else { return false };
+    let links: Vec<_> = if idx.is_empty() {
+        links
+    } else {
+        links.into_iter().enumerate().filter(|(i, _)| idx.contains(&(i + 1))).map(|(_, l)| l).collect()
+    };
+    hist.remove(gid);
+    add_links(a, hist, &job, links);
+    true
 }
 
 fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &Sender<Cmd>, cmd: Cmd) {
@@ -634,7 +754,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     let parsed = std::fs::read(&path).ok().and_then(|d| crate::torrent::parse(&d));
                     match parsed {
                         Some(t) if crate::debrid::active() && crate::debrid::torrents() => {
-                            let job = Job { url: t.magnet, dir: dir.clone(), out: String::new(), conns, overwrite, paused, sort_base: sort_base.clone(), torrent: Some(path) };
+                            let job = Job { url: t.magnet, dir: dir.clone(), out: String::new(), conns, overwrite, paused, sort_base: sort_base.clone(), torrent: Some(path), want: vec![] };
                             start_resolve(hist, me, job);
                             if let Some(r) = hist.recs.last_mut() {
                                 r.name = t.name;
@@ -649,7 +769,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         }
                     }
                 } else if debrid_candidate(&u) {
-                    let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone(), torrent: None };
+                    let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone(), torrent: None, want: vec![] };
                     start_resolve(hist, me, job);
                 } else {
                     add_one(a, hist, &u, &dir, &out, conns, overwrite, paused, "");
@@ -658,9 +778,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         }
         Cmd::Resolved { ph, job, outcome } => {
             // Removed from the list while we waited: forget it.
-            if hist.get(&ph).is_none() {
-                return;
-            }
+            let Some(old) = hist.get(&ph).cloned() else { return };
             hist.remove(&ph);
             use crate::debrid::Outcome;
             match outcome {
@@ -676,31 +794,27 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     }
                 },
                 Outcome::Links(mut links) => {
-                    // A .torrent with only some files picked: keep those links
-                    // (matched by file name; all of them if none match).
-                    if let Some((_, names)) = job.torrent.as_deref().and_then(crate::torrent::take_selection) {
-                        let base = |n: &str| n.rsplit(['/', '\\']).next().unwrap_or(n).to_lowercase();
-                        let wanted: Vec<String> = names.iter().map(|n| base(n)).collect();
-                        let kept: Vec<_> = links.iter().filter(|l| wanted.contains(&base(&l.name))).cloned().collect();
+                    // Only some files wanted (picked in a .torrent, or the one
+                    // being tried again): keep those, all of them if none match.
+                    let mut want = job.want.clone();
+                    if let Some((_, files)) = job.torrent.as_deref().and_then(crate::torrent::take_selection) {
+                        want.extend(files);
+                    }
+                    if !want.is_empty() {
+                        let kept: Vec<_> = links.iter().filter(|l| wanted(l, &want)).cloned().collect();
                         if !kept.is_empty() {
                             links = kept;
                         }
                     }
-                    // The name typed in the Add window wins over the service's,
-                    // unless it was only guessed from the hoster link.
-                    let typed = !job.out.is_empty() && job.out != crate::guess_name(&job.url);
-                    let single = links.len() == 1;
-                    for l in links {
-                        let out = if single && typed { job.out.clone() } else { l.name.clone() };
-                        let dir = match &job.sort_base {
-                            Some(base) if !out.is_empty() => crate::target_dir(base, &out, true),
-                            _ => job.dir.clone(),
-                        };
-                        add_one(a, hist, &l.url, &dir, &out, job.conns, job.overwrite, job.paused, &job.url);
-                        // Size from the service, so the list shows it before aria2 knows.
-                        if let Some(r) = hist.recs.last_mut().filter(|r| r.url == l.url && r.total == 0) {
-                            r.total = l.size;
-                        }
+                    let magnet = job.url.to_ascii_lowercase().starts_with("magnet:");
+                    if magnet && job.torrent.is_none() && want.is_empty() && links.len() > 1 {
+                        // A magnet the service had ready, with several files:
+                        // ask which ones first, as for one going peer to peer.
+                        // A question dismissed before a restart stays dismissed.
+                        let ask = old.status == "resolving" || old.ask;
+                        offer(hist, ph, job, links, &old, ask);
+                    } else {
+                        add_links(a, hist, &job, links);
                     }
                 }
                 Outcome::Failed(e) => {
@@ -740,6 +854,22 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
         }
         Cmd::Resume(gids) => {
+            // A cached magnet whose files weren't picked: ask now (asking the
+            // service again first if its links are gone).
+            for g in &gids {
+                let Some(r) = hist.get_mut(g).filter(|r| r.status == "choosing") else { continue };
+                r.ask = true;
+                if OFFERS.lock().is_ok_and(|o| o.iter().any(|x| &x.0 == g)) {
+                    if let Ok(mut q) = ASK_NEXT.lock() {
+                        q.push((g.clone(), r.name.clone()));
+                    }
+                } else {
+                    r.status = "resolving".into();
+                    let job = job_of(r);
+                    resolve_again(me, g.clone(), job);
+                }
+                hist.touch();
+            }
             // A magnet still stopped by pause-metadata (its question was
             // dismissed) with no files picked: see select_all.
             for g in gids.iter().filter(|g| st(g) == "paused") {
@@ -782,6 +912,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
             for g in &gids {
                 hist.remove(g);
+                take_offer(g);
             }
             if !files.is_empty() {
                 std::thread::spawn(move || trash_files(files));
@@ -789,6 +920,9 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         }
         Cmd::Cancel(gids) => {
             forget_removed(&gids);
+            for g in &gids {
+                take_offer(g);
+            }
             // Where the partial files are (aria2 knows even before our history does).
             let mut files = vec![];
             for g in &gids {
@@ -837,9 +971,12 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     handle(a, hist, status, me, Cmd::Add { urls: vec![r.url.clone()], name: None, conns: r.conns, dir: r.dir.clone(), overwrite: false, paused: false, sort_base: None });
                     continue;
                 }
-                // Debrid links expire: ask the service again for a fresh one.
+                // Debrid links expire: ask the service again for a fresh one
+                // (for one file of a magnet, only that file).
                 if !r.origin.is_empty() && debrid_candidate(&r.origin) {
-                    let job = Job { url: r.origin.clone(), dir: r.dir.clone(), out: r.out.clone(), conns: r.conns, overwrite: false, paused: false, sort_base: None, torrent: None };
+                    let one = r.origin.to_ascii_lowercase().starts_with("magnet:") && !r.name.is_empty();
+                    let want = if one { vec![(r.name.clone(), r.total)] } else { vec![] };
+                    let job = Job { want, ..job_of(&r) };
                     start_resolve(hist, me, job);
                 } else {
                     add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin);
@@ -873,6 +1010,10 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             let _ = a.call("aria2.changeGlobalOption", vec![json!({"all-proxy": p})]);
         }
         Cmd::Files(gid, reply) => {
+            if hist.get(&gid).is_some_and(|r| r.status == "choosing") {
+                let _ = reply.send(offer_files(&gid));
+                return;
+            }
             let files = a
                 .call("aria2.getFiles", vec![json!(gid)])
                 .ok()
@@ -890,7 +1031,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             let _ = reply.send(files);
         }
         Cmd::SelectFiles(gid, idx) => {
-            if idx.is_empty() {
+            if idx.is_empty() || start_offered(a, hist, &gid, &idx) {
                 return;
             }
             // aria2 only takes a new file choice while the download is paused.
@@ -918,6 +1059,9 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
         }
         Cmd::StartPicked(gid, idx) => {
+            if start_offered(a, hist, &gid, &idx) {
+                return;
+            }
             if idx.is_empty() {
                 select_all(a, &gid);
             } else {
@@ -1032,6 +1176,26 @@ fn trash_files(files: Vec<String>) {
 }
 
 fn name_from_url(url: &str) -> String {
+    // A magnet: its display name (dn=), if it has one.
+    if url.to_ascii_lowercase().starts_with("magnet:") {
+        let dn = url.split(['?', '&']).find_map(|p| p.strip_prefix("dn=")).unwrap_or("");
+        let mut out = Vec::new();
+        let b = dn.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'+' => out.push(b' '),
+                b'%' if dn.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()).is_some() => {
+                    out.push(u8::from_str_radix(&dn[i + 1..i + 3], 16).unwrap_or(b'?'));
+                    i += 2;
+                }
+                c => out.push(c),
+            }
+            i += 1;
+        }
+        let name = String::from_utf8_lossy(&out).trim().to_string();
+        return if name.is_empty() { "magnet".into() } else { name };
+    }
     let last = url.split(['?', '#']).next().unwrap_or(url);
     let last = last.trim_end_matches('/').rsplit('/').next().unwrap_or(last);
     if last.is_empty() { url.to_string() } else { last.to_string() }
@@ -1228,7 +1392,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let present: HashSet<&str> = live.iter().map(|i| i.gid.as_str()).collect();
     let mut lost = false;
     for r in hist.recs.iter_mut() {
-        if !r.is_final() && r.status != "resolving" && !present.contains(r.gid.as_str()) {
+        if !r.is_final() && r.status != "resolving" && r.status != "choosing" && !present.contains(r.gid.as_str()) {
             r.status = "error".into();
             r.error = "interrupted".into();
             r.finished = t;
@@ -1254,6 +1418,19 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         conns: r.conns,
         ..Default::default()
     }));
+    // Cached magnets waiting for their files to be picked.
+    items.extend(hist.recs.iter().filter(|r| r.status == "choosing").map(|r| Item {
+        gid: r.gid.clone(),
+        name: r.name.clone(),
+        status: "paused".into(),
+        total: r.total,
+        dir: r.dir.clone(),
+        url: r.origin.clone(),
+        added: r.added,
+        conns: r.conns,
+        torrent: true,
+        ..Default::default()
+    }));
     items.extend(done.into_iter().map(|r| Item {
         gid: r.gid.clone(),
         name: if r.name.is_empty() { name_from_url(&r.url) } else { r.name.clone() },
@@ -1275,6 +1452,9 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         torrent: crate::torrent::is_file(&r.url) || r.url.starts_with("magnet:") || r.origin.starts_with("magnet:"),
         info_hash: String::new(),
     }));
+    if let Ok(mut q) = ASK_NEXT.lock() {
+        pick.append(&mut q);
+    }
     Snapshot { items, down, up, error: None, pick }
 }
 
@@ -1302,7 +1482,12 @@ pub fn run_worker(
     let mut hist = History::load(data_dir.join("history.json"));
     // Magnets still waiting for their files from the last run: ask again.
     if let Ok(mut m) = META.lock() {
-        m.extend(hist.recs.iter().filter(|r| r.ask && !r.is_final()).map(|r| r.gid.clone()));
+        m.extend(hist.recs.iter().filter(|r| r.ask && !r.is_final() && r.status != "choosing").map(|r| r.gid.clone()));
+    }
+    // Links a debrid service was still working on, and cached magnets whose
+    // files weren't picked yet: ask the service again (its links expire).
+    for r in hist.recs.iter().filter(|r| r.status == "resolving" || r.status == "choosing") {
+        resolve_again(&me, r.gid.clone(), job_of(r));
     }
     let mut status: HashMap<String, String> = HashMap::new();
     let mut first = true;
@@ -1412,5 +1597,24 @@ mod tests {
         assert!(!refused("HTTP 429"));
         assert!(!refused("HTTP 503"));
         assert!(!refused("Timeout"));
+    }
+
+    #[test]
+    fn wanted_files() {
+        let link = |name: &str, size| crate::debrid::Link { url: String::new(), name: name.into(), size };
+        let want = vec![("Disc 1/Cover.jpg".to_string(), 100), ("movie.mkv".to_string(), 0)];
+        assert!(wanted(&link("cover.jpg", 100), &want));
+        assert!(!wanted(&link("cover.jpg", 200), &want)); // Disc 2's cover
+        assert!(wanted(&link("cover.jpg", 0), &want)); // size unknown
+        assert!(wanted(&link("Movie.mkv", 5), &want));
+        assert!(!wanted(&link("sample.mkv", 100), &want));
+    }
+
+    #[test]
+    fn magnet_names() {
+        assert_eq!(name_from_url("magnet:?xt=urn:btih:abc&dn=Test+Pack%20%C3%B1&tr=x"), "Test Pack ñ");
+        assert_eq!(name_from_url("magnet:?xt=urn:btih:abc"), "magnet");
+        assert_eq!(name_from_url("magnet:?dn=100%25"), "100%");
+        assert_eq!(name_from_url("https://x.com/a/file.zip?k=1"), "file.zip");
     }
 }
