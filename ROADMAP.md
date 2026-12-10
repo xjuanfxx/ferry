@@ -164,6 +164,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Las ventanas sin marco ya no se agrandan dos veces al pasar a un monitor con otra escala (winit y Slint reescalaban los dos).
 - [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente).
 - [ ] Ajuste: no mostrar la ventana de progreso; ignorar archivos pequeños o ciertos sitios.
+- [ ] Varias descargas seguidas desde el navegador: que cada «Añadir descarga» sea claramente una ventana independiente. Hoy ya se abre una por descarga, en cascada (28 px más abajo y a la derecha), pero todas se llaman «Ferry» y quedan encimadas en el centro. Idea: el nombre del archivo en el título (para verlas en la barra de tareas y con Alt+Tab), que la nueva no tape del todo a las anteriores y que contestar una no mueva ni cierre las demás. Probarlo con varias descargas reales.
 - [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
 - [x] Manejador del protocolo `magnet:` y asociación con archivos `.torrent` (opción del instalador: aparece en «Abrir con» y solo se queda con lo que ningún otro programa abre).
 - [x] **Ajustes → Navegador:** Ferry lleva la extensión dentro; al elegir el navegador la escribe en una carpeta, copia su ruta y abre la página de extensiones. Muestra si la extensión está conectada (y desde qué navegador). Al abrir, Ferry reescribe la carpeta de la extensión si quedó vieja tras una actualización (el navegador la carga al reiniciarse o con «Recargar»).
@@ -198,6 +199,16 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Sonidos propios al extraer (tres notas que suben, Mi-Sol#-Si) y al fallar (dos notas graves a medio tono), sintetizados como los demás.
 - [x] El difuminado arriba y abajo de Ajustes usa el color del diálogo (antes se veía una franja más clara).
 - [ ] Reanudar una extracción cortada al cerrar Ferry.
+- [ ] **Extraer gasta muchos recursos** (medido el 2026-12-10 en la PC del autor: i5-10300H, 4 núcleos / 8 hilos, NVMe). Un 7z de prueba de 573 MiB → 1 GiB, con el comando exacto de Ferry y el 7-Zip 26.06 incluido:
+
+  | 7-Zip | Tiempo | CPU media / pico | RAM pico |
+  |---|---|---|---|
+  | Como hoy (todos los hilos) | 4,1 s | 33 % / 71 % | **1,6 GB** |
+  | `-mmt2` | 5,5 s | 20 % / 25 % | 0,4 GB |
+  | `-mmt1` | 9,1 s | 11 % / 13 % | 43 MB |
+
+  Además, Ferry extrae **varios a la vez**: en el uso real, dos 7z terminaron con 2 s de diferencia y se extrajeron en paralelo, cada uno con su 7-Zip (≈3 GB de RAM juntos). Cada extracción empieza 1–2 s después de terminar la descarga (el sondeo de 1 s).
+  Ideas: una extracción a la vez (cola); `-mmt2` o la mitad de los hilos (la RAM baja 4×, ~35 % más lento); 7-Zip con prioridad baja de CPU y de disco (modo segundo plano de Windows) para que la PC no se trabe; quizá esperar a que no haya descargas activas.
 - [ ] Al quitar una descarga ya extraída, una segunda casilla en el aviso, desmarcada: «Borrar también la carpeta extraída (Nombre)». Hoy «Borrar también los archivos» solo borra lo descargado (comprimido, partes, `.aria2`), nunca la carpeta extraída, que puede tener cosas tuyas.
 - [ ] Ajustes: el difuminado al hacer scroll aún se ve raro (0.2.0): arriba el texto se corta en seco bajo las pestañas y abajo se nota el borde del área. Revisar alto del degradado, dónde empieza el recorte y que se funda con el color real de la tarjeta.
 - [ ] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar` y luego su contenido) y `.gz`, `.bz2`, `.xz` sueltos.
