@@ -193,7 +193,11 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] La extensión toma la descarga más rápido: la prueba del enlace ya confirma que Ferry está abierto (sin un /ping antes) y las cookies se leen una sola vez.
 - [ ] Controles por archivo dentro de un torrent agrupado (pausar, reanudar o quitar uno solo).
 - [x] Extraer automáticamente con el 7-Zip incluido (7z.exe + 7z.dll 26.06, del `.msi` oficial x64, comprobado por SHA-256 en el build): ZIP, RAR, 7z y TAR, también por partes (`.part1.rar`, `.r00`, `.7z.001`, `.z01`). Empieza cuando todas las partes de ese comprimido que hay en la lista están completas y está la primera; extrae en una carpeta nueva con su nombre («Nombre», «Nombre (2)»…). La fila dice «Extrayendo… 45 %», «Extraído» o por qué no se pudo (contraseña, falta una parte, sin espacio). Ajustes → Descargas: extraer (activado) y después borrar los comprimidos (desactivado). «Extraer» en el menú de una descarga la vuelve a intentar. Abrir / Mostrar en carpeta van a la carpeta extraída.
-- [ ] Contraseñas para comprimidos (preguntar o recordar una lista), y reanudar una extracción cortada al cerrar Ferry.
+- [x] Contraseñas para comprimidos: primero sin contraseña, luego las guardadas en Ajustes → Descargas → Contraseñas, en orden (cifradas con DPAPI, como las claves de debrid). Si ninguna sirve, la fila dice que tiene contraseña y el menú ofrece «Extraer con contraseña…» (con «probarla también en otros comprimidos», que la guarda). Van a 7-Zip por su entrada (`-sccUTF-8`, sirven ñ y €), nunca en la línea de comandos. En Ajustes la lista va plegada en una línea («Contraseñas guardadas (2)») y se despliega al hacer clic.
+- [x] Borrar los comprimidos solo si la extracción salió limpia: 7-Zip comprueba el CRC de cada archivo al extraer; con un error o un aviso, el comprimido se queda.
+- [x] Sonidos propios al extraer (tres notas que suben, Mi-Sol#-Si) y al fallar (dos notas graves a medio tono), sintetizados como los demás.
+- [x] El difuminado arriba y abajo de Ajustes usa el color del diálogo (antes se veía una franja más clara).
+- [ ] Reanudar una extracción cortada al cerrar Ferry.
 - [ ] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar` y luego su contenido) y `.gz`, `.bz2`, `.xz` sueltos.
 - [x] Al quitar una descarga con «Borrar también los archivos del disco», se borran para siempre en lugar de ir a la papelera (el aviso dice que no se puede deshacer). Ya no se usa la librería `trash`.
 

@@ -67,8 +67,9 @@ pub struct Snapshot {
 }
 
 pub enum Cmd {
-    /// Extract this download's archive now (a "g:" row: its files' archives).
-    Extract(String),
+    /// Extract this download's archive now (a "g:" row: its files' archives),
+    /// with this password if one was typed.
+    Extract(String, Option<String>),
     /// `paused`: put it on the list without starting it.
     /// `sort_base`: the download folder when category subfolders are on, so a
     /// name that only the debrid service knows still lands in the right one.
@@ -1037,7 +1038,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 let _ = a.multicall(calls);
             }
         }
-        Cmd::Extract(gid) => crate::extract::by_hand(hist, &gid),
+        Cmd::Extract(gid, pw) => crate::extract::by_hand(hist, &gid, pw),
         Cmd::Remove(gids, delete_files) => {
             let files: Vec<String> = if delete_files {
                 gids.iter()

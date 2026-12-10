@@ -309,6 +309,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
         open: false,
         files: ModelRc::default(),
         archive: i.archive,
+        locked: i.extract == "err:password",
     }
 }
 
@@ -1368,6 +1369,18 @@ thread_local! {
     static SETTINGS: RefCell<Option<(Rc<RefCell<serde_json::Value>>, PathBuf)>> = const { RefCell::new(None) };
     /// Folders downloads went to lately, newest first (New download, Add download).
     static RECENT_DIRS: Rc<VecModel<SharedString>> = Rc::new(VecModel::default());
+    /// Settings → Downloads → archive passwords, while the dialog is open.
+    static PW_LIST: Rc<VecModel<SharedString>> = Rc::new(VecModel::default());
+    /// The download "Extract with password…" is for.
+    static PW_GID: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The archive passwords saved in settings.json (DPAPI, like debrid keys).
+fn archive_passwords(s: &serde_json::Value) -> Vec<String> {
+    s.get("zip_passwords")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|p| p.as_str()).map(net::unprotect).filter(|p| !p.is_empty()).collect())
+        .unwrap_or_default()
 }
 
 pub(crate) fn recent_dirs_model() -> ModelRc<SharedString> {
@@ -2399,6 +2412,7 @@ fn main() {
             s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true),
             s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false),
         );
+        extract::set_passwords(archive_passwords(&s));
     }
     // "0.1.7+1" (Cargo has no fourth number) shows as 0.1.7.1.
     ui.set_app_version(env!("CARGO_PKG_VERSION").replace('+', ".").into());
@@ -2526,6 +2540,44 @@ fn main() {
         }
     }
     let tx: Rc<Sender<Cmd>> = Rc::new(tx);
+
+    // ----- archive passwords -----
+    {
+        ui.set_set_passwords(PW_LIST.with(|m| ModelRc::from(m.clone())));
+        ui.on_set_pw_add(|p: SharedString| {
+            let p = p.to_string();
+            if !p.is_empty() && !PW_LIST.with(|m| m.iter().any(|x| x.as_str() == p)) {
+                PW_LIST.with(|m| m.push(p.into()));
+            }
+        });
+        ui.on_set_pw_remove(|i: i32| {
+            PW_LIST.with(|m| {
+                if (i as usize) < m.row_count() {
+                    m.remove(i as usize);
+                }
+            });
+        });
+        let tx = tx.clone();
+        let settings = settings.clone();
+        let cfg_dir = cfg_dir.clone();
+        ui.on_pw_apply(move |p: SharedString, remember: bool| {
+            let p = p.to_string();
+            if remember {
+                let mut s = settings.borrow_mut();
+                let mut list = archive_passwords(&s);
+                if !list.contains(&p) {
+                    list.push(p.clone());
+                    s["zip_passwords"] = serde_json::json!(list.iter().map(|x| net::protect(x)).collect::<Vec<_>>());
+                    save_settings(&cfg_dir, &s);
+                    extract::set_passwords(list);
+                }
+            }
+            let gid = PW_GID.with(|g| g.borrow().clone());
+            if !gid.is_empty() {
+                let _ = tx.send(Cmd::Extract(gid, Some(p)));
+            }
+        });
+    }
 
     // ----- speed limit -----
     {
@@ -2917,7 +2969,17 @@ fn main() {
                 "open" => open_item(&gid),
                 "folder" => open_folder(&gid),
                 "extract" => {
-                    let _ = tx.send(Cmd::Extract(gid.clone()));
+                    let _ = tx.send(Cmd::Extract(gid.clone(), None));
+                }
+                "extract-pw" => {
+                    let ui = w.unwrap();
+                    let name = ST.with(|s| {
+                        s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.gid == gid).map(|i| i.name.clone())).unwrap_or_default()
+                    });
+                    PW_GID.with(|g| *g.borrow_mut() = gid.clone());
+                    ui.set_pw_target(name.into());
+                    ui.set_pw_value("".into());
+                    ui.set_show_pw(true);
                 }
                 "copy" => {
                     let urls = selected_urls();
@@ -3273,6 +3335,7 @@ fn main() {
                 ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
                 ui.set_set_extract(s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_extract_delete(s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false));
+                PW_LIST.with(|m| m.set_vec(archive_passwords(&s).into_iter().map(SharedString::from).collect::<Vec<_>>()));
                 ui.set_set_proxy(s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").into());
                 ui.set_set_when_done(power::get());
                 ui.set_set_sched_days(s.get("sched_days").and_then(|v| v.as_u64()).unwrap_or(schedule::ALL_DAYS as u64) as i32);
@@ -3321,6 +3384,8 @@ fn main() {
             aria2::set_retries(retries as u32);
             let (extract_on, extract_delete) = (ui.get_set_extract(), ui.get_set_extract_delete());
             extract::set(extract_on, extract_delete);
+            let passwords: Vec<String> = PW_LIST.with(|m| m.iter().map(|p| p.to_string()).collect());
+            extract::set_passwords(passwords.clone());
             power::set(ui.get_set_when_done());
             let mut proxy = ui.get_set_proxy().trim().to_string();
             if !proxy.is_empty() && !proxy.contains("://") {
@@ -3349,6 +3414,7 @@ fn main() {
                 s["retries"] = serde_json::json!(retries);
                 s["extract"] = serde_json::json!(extract_on);
                 s["extract_delete"] = serde_json::json!(extract_delete);
+                s["zip_passwords"] = serde_json::json!(passwords.iter().map(|p| net::protect(p)).collect::<Vec<_>>());
                 s["lang"] = serde_json::json!(lang);
                 s["conns"] = serde_json::json!(conns);
                 s["parallel"] = serde_json::json!(parallel);

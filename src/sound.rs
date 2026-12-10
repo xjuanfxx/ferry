@@ -12,6 +12,10 @@ pub enum Sound {
     Error,
     /// A download started: one short, quiet tap.
     Ready,
+    /// An archive was extracted: three quick rising notes (E6, G#6, B6).
+    Extracted,
+    /// An archive couldn't be extracted: two low notes a half step apart.
+    ExtractFailed,
 }
 
 /// Settings → General → Sounds.
@@ -29,6 +33,8 @@ fn notes(s: Sound) -> &'static [(f32, f32, f32, f32)] {
         Sound::Done => &[(1046.5, 0.0, 0.55, 0.9), (1568.0, 0.11, 0.75, 0.8)],
         Sound::Error => &[(587.3, 0.0, 0.45, 0.8), (440.0, 0.16, 0.65, 0.8)],
         Sound::Ready => &[(1318.5, 0.0, 0.35, 0.7)],
+        Sound::Extracted => &[(1318.5, 0.0, 0.3, 0.6), (1661.2, 0.07, 0.35, 0.6), (1975.5, 0.14, 0.7, 0.75)],
+        Sound::ExtractFailed => &[(493.9, 0.0, 0.35, 0.7), (466.2, 0.13, 0.6, 0.7)],
     }
 }
 
@@ -92,7 +98,7 @@ pub fn play(s: Sound) {
     }
     // PlaySound with SND_ASYNC reads the WAV from memory while it plays: the
     // data has to live as long as the program, so it's kept here.
-    static CACHE: [OnceLock<Vec<u8>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    static CACHE: [OnceLock<Vec<u8>>; 5] = [const { OnceLock::new() }; 5];
     let data = CACHE[s as usize].get_or_init(|| wav(s));
     #[cfg(windows)]
     unsafe {

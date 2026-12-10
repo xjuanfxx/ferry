@@ -665,8 +665,35 @@ msgstr "Extraer"
 msgid "Extract when every part is downloaded"
 msgstr "Extraer cuando estén todas las partes"
 
-msgid "Then delete the archive files"
-msgstr "Después, borrar los comprimidos"
-
 msgid "Into a folder named after the archive, with the 7-Zip that comes with Ferry. ZIP, RAR, 7z and TAR, also in parts. Also from a download's menu: Extract."
 msgstr "En una carpeta con el nombre del comprimido, con el 7-Zip que trae Ferry. ZIP, RAR, 7z y TAR, también por partes. También desde el menú de una descarga: Extraer."
+
+msgid "Extract with password…"
+msgstr "Extraer con contraseña…"
+
+msgid "Archive password"
+msgstr "Contraseña del comprimido"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "Also try it on other archives (Settings → Downloads)"
+msgstr "Probarla también en otros comprimidos (Ajustes → Descargas)"
+
+msgid "Passwords"
+msgstr "Contraseñas"
+
+msgid "A password to try on archives"
+msgstr "Una contraseña para probar en los comprimidos"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your Windows user."
+msgstr "Si un comprimido tiene contraseña, Ferry prueba estas en orden. Se guardan cifradas para tu usuario de Windows."
+
+msgid "Then delete the archive files, if every file checks out"
+msgstr "Después, borrar los comprimidos si todos los archivos salen bien"
+
+msgid "Saved passwords ({})"
+msgstr "Contraseñas guardadas ({})"

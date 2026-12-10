@@ -6,6 +6,11 @@
 //! The state of each download's archive travels as a short string:
 //! "run:45" while 7-Zip works, then "ok:<folder>" or "err:<why>" (kept in
 //! the history, see `Rec::extract`).
+//!
+//! An archive with a password: first without one, then each password saved
+//! in Settings, or the one typed in "Extract with password…". Passwords go
+//! to 7-Zip on its input, never on the command line (other programs can
+//! read that).
 
 use crate::history::{History, Rec};
 use std::collections::HashMap;
@@ -16,6 +21,8 @@ use std::sync::{LazyLock, Mutex};
 
 static ON: AtomicBool = AtomicBool::new(true);
 static DELETE: AtomicBool = AtomicBool::new(false);
+/// Settings → Downloads → passwords to try, in order.
+static PASSWORDS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// States set by the extraction threads, by gid, until the aria2 thread
 /// saves the final ones in the history (`collect`).
 static STATE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -24,6 +31,12 @@ static STATE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex:
 pub fn set(on: bool, delete: bool) {
     ON.store(on, Ordering::Relaxed);
     DELETE.store(delete, Ordering::Relaxed);
+}
+
+pub fn set_passwords(list: Vec<String>) {
+    if let Ok(mut p) = PASSWORDS.lock() {
+        *p = list;
+    }
 }
 
 /// The 7-Zip Ferry uses: the one next to ferry.exe, else FERRY_7Z, else an
@@ -129,14 +142,15 @@ pub fn check(hist: &History, finished: &[String]) {
     }
     for gid in finished {
         if let Some(r) = hist.recs.iter().find(|r| &r.gid == gid) {
-            start(hist, r, false);
+            start(hist, r, false, None);
         }
     }
 }
 
 /// "Extract" from a row's menu: its archive (or, for a torrent's row, every
-/// archive among its files), even if extracting failed before.
-pub fn by_hand(hist: &mut History, gid: &str) {
+/// archive among its files), even if extracting failed before. With a
+/// password, only that one is tried.
+pub fn by_hand(hist: &mut History, gid: &str, password: Option<String>) {
     let group = gid.strip_prefix("g:");
     let picked: Vec<String> = hist
         .recs
@@ -164,14 +178,14 @@ pub fn by_hand(hist: &mut History, gid: &str) {
     hist.touch();
     for g in picked {
         if let Some(r) = hist.recs.iter().find(|r| r.gid == g) {
-            start(hist, r, true);
+            start(hist, r, true, password.clone());
         }
     }
 }
 
 /// Starts extracting `r`'s archive if every part of it in the list is
 /// downloaded and its first part is there. False when it can't yet.
-fn start(hist: &History, r: &Rec, by_hand: bool) -> bool {
+fn start(hist: &History, r: &Rec, by_hand: bool, password: Option<String>) -> bool {
     if r.status != "complete" {
         return false;
     }
@@ -186,8 +200,9 @@ fn start(hist: &History, r: &Rec, by_hand: bool) -> bool {
     if set.iter().any(|x| x.status != "complete") {
         return false;
     }
-    let busy = |x: &&Rec| !state(x).is_empty();
-    if set.iter().any(busy) {
+    // 7-Zip already on it. (An old row of the same archive that failed or
+    // was extracted before doesn't count: this is a new download of it.)
+    if !state(r).is_empty() || set.iter().any(|x| state(x).starts_with("run:")) {
         return false;
     }
     let Some(first) = set.iter().min_by_key(|x| volume(&file_name(x)).map(|v| v.1).unwrap_or(u32::MAX)) else {
@@ -209,18 +224,37 @@ fn start(hist: &History, r: &Rec, by_hand: bool) -> bool {
     let name = file_name(first);
     let stem = name[..stem_len.min(name.len())].to_string();
     put(&gids, "run:0");
+    // None = no password; then the saved ones (or only the typed one).
+    let tries: Vec<Option<String>> = match password {
+        Some(p) => vec![Some(p)],
+        None => std::iter::once(None).chain(PASSWORDS.lock().map(|p| p.clone()).unwrap_or_default().into_iter().map(Some)).collect(),
+    };
     std::thread::spawn(move || {
         let multi = paths.len() > 1;
-        let st = match run(&exe, &target, &stem, multi, &gids) {
-            Ok(out) => {
-                if DELETE.load(Ordering::Relaxed) {
+        let mut result: Result<(PathBuf, bool), String> = Err("password".to_string());
+        for pw in &tries {
+            put(&gids, "run:0");
+            result = run(&exe, &target, &stem, multi, &gids, pw.as_deref());
+            if !matches!(&result, Err(e) if e == "password") {
+                break;
+            }
+        }
+        let st = match result {
+            Ok((out, clean)) => {
+                crate::sound::play(crate::sound::Sound::Extracted);
+                // Only when 7-Zip checked every file (CRC) and had nothing
+                // to warn about: otherwise the archive stays, just in case.
+                if clean && DELETE.load(Ordering::Relaxed) {
                     for p in &paths {
                         let _ = std::fs::remove_file(p);
                     }
                 }
                 format!("ok:{}", out.display().to_string().replace('/', "\\"))
             }
-            Err(why) => format!("err:{why}"),
+            Err(why) => {
+                crate::sound::play(crate::sound::Sound::ExtractFailed);
+                format!("err:{why}")
+            }
         };
         put(&gids, &st);
     });
@@ -249,22 +283,30 @@ fn new_folder(target: &Path, stem: &str) -> PathBuf {
 }
 
 /// Runs 7-Zip on the archive's first volume (it finds the others), with the
-/// progress in the row. On failure the new folder is removed again.
-fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String]) -> Result<PathBuf, String> {
+/// progress in the row: the folder, and whether it came out clean (every
+/// file's checksum fine, no warnings). On failure the new folder is removed.
+fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String], password: Option<&str>) -> Result<(PathBuf, bool), String> {
+    use std::io::Write;
     use std::process::{Command, Stdio};
     let out = new_folder(target, stem);
     let mut cmd = Command::new(exe);
-    // x: keep the folders inside; -p…: a made-up password, so an encrypted
-    // archive fails instead of waiting for one; -bsp1: progress on stdout.
-    cmd.arg("x")
-        .arg("-y")
-        .arg("-bso0")
-        .arg("-bsp1")
-        .arg("-pferry-has-no-password")
-        .arg(format!("-o{}", out.display()))
+    // x: keep the folders inside; -bsp1: progress on stdout.
+    cmd.arg("x").arg("-y").arg("-bso0").arg("-bsp1");
+    match password {
+        // A made-up password, so an encrypted archive fails ("Wrong
+        // password") instead of waiting for one.
+        None => {
+            cmd.arg("-pferry-has-no-password").stdin(Stdio::null());
+        }
+        // 7-Zip asks for it and reads it from its input (UTF-8, so ñ and €
+        // work too).
+        Some(_) => {
+            cmd.arg("-sccUTF-8").stdin(Stdio::piped());
+        }
+    }
+    cmd.arg(format!("-o{}", out.display()))
         .arg("--")
         .arg(target)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -273,6 +315,10 @@ fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String]) -> R
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut child = cmd.spawn().map_err(|_| "no7z".to_string())?;
+    if let (Some(p), Some(mut input)) = (password, child.stdin.take()) {
+        let _ = input.write_all(format!("{p}\n").as_bytes());
+        // Closing it: if 7-Zip asks again, it gets nothing and stops.
+    }
     let mut err = child.stderr.take();
     let errors = std::thread::spawn(move || {
         let mut s = String::new();
@@ -298,10 +344,10 @@ fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String]) -> R
     }
     let code = child.wait().map(|s| s.code().unwrap_or(2)).unwrap_or(2);
     let errors = errors.join().unwrap_or_default();
-    // 0 = fine, 1 = warnings (some file couldn't be set up exactly, the
-    // rest is out).
+    // 0 = fine (7-Zip checks each file's CRC as it goes), 1 = warnings
+    // (something couldn't be set up exactly; the rest is out).
     if code <= 1 {
-        return Ok(out);
+        return Ok((out, code == 0));
     }
     let _ = std::fs::remove_dir_all(&out);
     Err(why(&errors.to_ascii_lowercase(), multi).into())
@@ -324,7 +370,7 @@ fn percent(s: &str) -> Option<u32> {
 /// What went wrong, from 7-Zip's error output (`multi`: an archive in parts,
 /// where "can't open" means a part is missing).
 fn why(e: &str, multi: bool) -> &'static str {
-    if e.contains("wrong password") || e.contains("encrypted") {
+    if e.contains("wrong password") || e.contains("encrypted") || e.contains("break signaled") {
         "password"
     } else if e.contains("missing volume") || e.contains("unexpected end") || e.contains("crc failed") || e.contains("data error") {
         "parts"

@@ -40,6 +40,8 @@ export struct TaskData {
     files: [DetailFile],
     // A finished archive (or part of one): the menu offers Extract.
     archive: bool,
+    // Its archive wants a password none of the saved ones opened.
+    locked: bool,
 }
 
 // One row of a torrent's file list (Choose files): a file, or a folder
@@ -953,6 +955,7 @@ component RowMenu inherits Rectangle {
     // A torrent's files in one row: no checksum (that's for one file).
     in property <bool> group;
     in property <bool> archive;
+    in property <bool> locked;
     in property <length> px;
     in property <length> py;
     callback pick(string);
@@ -989,7 +992,12 @@ component RowMenu inherits Rectangle {
             MenuRow { icon: "\u{EC4A}"; text: @tr("Speed limit…"); enabled: root.state <= 2; clicked => { root.pick("limit"); } }
             if root.torrent : MenuRow { icon: "\u{E8FD}"; text: @tr("Choose files…"); enabled: root.state <= 2; clicked => { root.pick("files"); } }
             if !root.group : MenuRow { icon: "\u{E73E}"; text: @tr("Check checksum…"); enabled: root.state == 4; clicked => { root.pick("hash"); } }
-            if root.archive : MenuRow { icon: "\u{E7B8}"; text: @tr("Extract"); enabled: root.state == 4; clicked => { root.pick("extract"); } }
+            if root.archive : MenuRow {
+                icon: root.locked ? "\u{E72E}" : "\u{E7B8}";
+                text: root.locked ? @tr("Extract with password…") : @tr("Extract");
+                enabled: root.state == 4;
+                clicked => { root.pick(root.locked ? "extract-pw" : "extract"); }
+            }
             MenuSep { }
             MenuRow { icon: "\u{E711}"; text: @tr("Remove from list"); clicked => { root.pick("remove"); } }
             MenuRow { icon: "\u{E74D}"; text: @tr("Delete file…"); keys: "Del"; danger: true; clicked => { root.pick("delete"); } }
@@ -1136,6 +1144,39 @@ component LimitDialog inherits Modal {
             Rectangle { horizontal-stretch: 1; }
             Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
             Btn { text: @tr("Apply"); primary: true; clicked => { root.apply(root.value); } }
+        }
+    }
+}
+
+// "Extract with password…": the archive's password, kept in Settings if wanted.
+component PasswordDialog inherits Modal {
+    in property <string> target;
+    in-out property <string> value;
+    in-out property <bool> remember;
+    callback apply(string, bool);
+    callback cancel();
+    card-width: 440px;
+    card-height: 226px;
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        DialogTitle { icon: "\u{E72E}"; text: @tr("Archive password"); }
+        Text { text: root.target; font-size: 13.5px; color: Theme.dim; overflow: elide; }
+        Field {
+            text <=> root.value;
+            placeholder: @tr("Password");
+            input-type: InputType.password;
+            accepted => { if (root.value != "") { root.apply(root.value, root.remember); } }
+            init => { self.focus(); }
+        }
+        Check { text: @tr("Also try it on other archives (Settings → Downloads)"); checked <=> root.remember; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
+            Btn { text: @tr("Extract"); primary: true; icon: "\u{E7B8}"; clicked => { if (root.value != "") { root.apply(root.value, root.remember); } } }
         }
     }
 }
@@ -1611,6 +1652,11 @@ component SettingsDialog inherits Modal {
     in-out property <int> retries;
     in-out property <bool> extract;
     in-out property <bool> extract-delete;
+    in property <[string]> passwords;
+    callback pw-add(string);
+    callback pw-remove(int);
+    property <string> pw-new;
+    property <bool> pw-open;
     in-out property <string> proxy;
     in-out property <bool> autostart;
     // Bit 0 = Monday … bit 6 = Sunday.
@@ -1960,7 +2006,7 @@ component SettingsDialog inherits Modal {
                         Row {
                             Rectangle { }
                             Check {
-                                text: @tr("Then delete the archive files");
+                                text: @tr("Then delete the archive files, if every file checks out");
                                 checked <=> root.extract-delete;
                                 opacity: root.extract ? 1 : 0.45;
                             }
@@ -1968,6 +2014,48 @@ component SettingsDialog inherits Modal {
                         Row {
                             Rectangle { }
                             Text { text: @tr("Into a folder named after the archive, with the 7-Zip that comes with Ferry. ZIP, RAR, 7z and TAR, also in parts. Also from a download's menu: Extract."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+                        }
+                        Row {
+                            Text { text: @tr("Passwords"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                pwf := Field {
+                                    horizontal-stretch: 1;
+                                    text <=> root.pw-new;
+                                    placeholder: @tr("A password to try on archives");
+                                    font-size: 13px;
+                                    accepted => { root.pw-add(root.pw-new); root.pw-new = ""; }
+                                }
+                                Btn { height: 34px; text: @tr("Add"); clicked => { root.pw-add(root.pw-new); root.pw-new = ""; } }
+                            }
+                        }
+                        // Folded by default: one line, the list only when asked for.
+                        if root.passwords.length > 0 : Row {
+                            Rectangle { }
+                            HorizontalLayout {
+                                TextBtn {
+                                    icon: root.pw-open ? "\u{E70E}" : "\u{E70D}";
+                                    text: @tr("Saved passwords ({})", root.passwords.length);
+                                    clicked => { root.pw-open = !root.pw-open; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        if root.pw-open && root.passwords.length > 0 : Row {
+                            Rectangle { }
+                            VerticalLayout {
+                                for p[i] in root.passwords : HorizontalLayout {
+                                    spacing: 8px;
+                                    padding-left: 8px;
+                                    Glyph { text: "\u{E72E}"; font-size: 12px; color: Theme.faint; width: 16px; }
+                                    Text { text: p; font-family: Theme.mono; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    TextBtn { text: @tr("Remove"); clicked => { root.pw-remove(i); } }
+                                }
+                            }
+                        }
+                        Row {
+                            Rectangle { }
+                            Text { text: @tr("When an archive has a password, Ferry tries these in order. They're kept encrypted for your Windows user."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
                         }
                         Row {
                             Text { text: @tr("Proxy"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -2040,14 +2128,15 @@ component SettingsDialog inherits Modal {
             Rectangle {
                 y: 0;
                 height: 18px;
-                background: @linear-gradient(180deg, #121214 0%, #12121400 100%);
+                // The card's own colour (Settings uses Ferry's background).
+                background: @linear-gradient(180deg, root.card 0%, root.card.transparentize(100%) 100%);
                 opacity: root.scrolled > 0.01 ? 1 : 0;
                 animate opacity { duration: 150ms; }
             }
             Rectangle {
                 y: parent.height - self.height;
                 height: 28px;
-                background: @linear-gradient(0deg, #121214 0%, #12121400 100%);
+                background: @linear-gradient(0deg, root.card 0%, root.card.transparentize(100%) 100%);
                 opacity: root.scrolls && root.scrolled < 0.99 ? 1 : 0;
                 animate opacity { duration: 150ms; }
             }
@@ -2550,6 +2639,7 @@ export component AppWindow inherits Window {
     property <bool> menu-torrent;
     property <bool> menu-group;
     property <bool> menu-archive;
+    property <bool> menu-locked;
     property <length> menu-x;
     property <length> menu-y;
 
@@ -2632,6 +2722,9 @@ export component AppWindow inherits Window {
     in-out property <int> set-retries: 3;
     in-out property <bool> set-extract: true;
     in-out property <bool> set-extract-delete;
+    in property <[string]> set-passwords;
+    callback set-pw-add(string);
+    callback set-pw-remove(int);
     in-out property <string> set-proxy;
     // When downloads finish: the countdown dialog.
     in-out property <bool> show-power;
@@ -2663,6 +2756,12 @@ export component AppWindow inherits Window {
     callback hash-edited(string);
     callback hash-copy();
     callback hash-close();
+    // "Extract with password…"
+    in-out property <bool> show-pw;
+    in property <string> pw-target;
+    in-out property <string> pw-value;
+    in-out property <bool> pw-remember: true;
+    callback pw-apply(string, bool);
     in property <string> limit-target;
     in-out property <string> limit-value;
     callback open-global-limit();
@@ -2704,11 +2803,12 @@ export component AppWindow inherits Window {
         root.filter = f;
         root.set-filter(f);
     }
-    function open-menu(gid: string, state: int, torrent: bool, group: bool, archive: bool, x: length, y: length) {
+    function open-menu(gid: string, state: int, torrent: bool, group: bool, archive: bool, locked: bool, x: length, y: length) {
         root.row-context(gid);
         root.menu-gid = gid;
         root.menu-group = group;
         root.menu-archive = archive;
+        root.menu-locked = locked;
         root.menu-state = state;
         root.menu-torrent = torrent;
         root.menu-x = x;
@@ -2738,7 +2838,7 @@ export component AppWindow inherits Window {
     // Where the window can be dragged (asked by Windows on every mouse move,
     // see chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
     public pure function drag-zone(x: length, y: length) -> int {
-        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash) { return 0; }
+        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash || root.show-pw) { return 0; }
         if (x < 224px) {
             // With an update, the brand row is a button (opens the update).
             if (y < 60px) { return root.update-version != "" ? 0 : 2; }
@@ -3037,9 +3137,9 @@ export component AppWindow inherits Window {
                                 stacked: root.stacked;
                                 pressed(ctrl, shift) => { root.row-pressed(r.gid, ctrl, shift); }
                                 activated => { root.row-activated(r.gid); }
-                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, x, y); }
+                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, x, y); }
                                 quick(a) => { root.row-quick(r.gid, a); }
-                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, x, y); }
+                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, x, y); }
                                 expand => { root.row-expand(r.gid); }
                                 fold(i) => { root.row-fold(r.gid, i); }
                             }
@@ -3182,6 +3282,15 @@ export component AppWindow inherits Window {
         cancel => { root.show-hash = false; root.hash-close(); keys.focus(); }
     }
 
+    if root.show-pw : PasswordDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        target: root.pw-target;
+        value <=> root.pw-value;
+        remember <=> root.pw-remember;
+        cancel => { root.show-pw = false; root.pw-value = ""; keys.focus(); }
+        apply(v, r) => { root.show-pw = false; root.pw-apply(v, r); root.pw-value = ""; keys.focus(); }
+    }
+
     if root.show-limit : LimitDialog {
         x: 0; y: 0; width: root.width; height: root.height;
         target: root.limit-target;
@@ -3204,6 +3313,7 @@ export component AppWindow inherits Window {
         torrent: root.menu-torrent;
         group: root.menu-group;
         archive: root.menu-archive;
+        locked: root.menu-locked;
         px: root.menu-x;
         py: root.menu-y;
         close => { root.show-menu = false; }
@@ -3265,6 +3375,9 @@ export component AppWindow inherits Window {
         retries <=> root.set-retries;
         extract <=> root.set-extract;
         extract-delete <=> root.set-extract-delete;
+        passwords: root.set-passwords;
+        pw-add(p) => { root.set-pw-add(p); }
+        pw-remove(i) => { root.set-pw-remove(i); }
         proxy <=> root.set-proxy;
         autostart <=> root.set-autostart;
         sched-days <=> root.set-sched-days;
