@@ -194,6 +194,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Controles por archivo dentro de un torrent agrupado (pausar, reanudar o quitar uno solo).
 - [x] Extraer automáticamente con el 7-Zip incluido (7z.exe + 7z.dll 26.06, del `.msi` oficial x64, comprobado por SHA-256 en el build): ZIP, RAR, 7z y TAR, también por partes (`.part1.rar`, `.r00`, `.7z.001`, `.z01`). Empieza cuando todas las partes de ese comprimido que hay en la lista están completas y está la primera; extrae en una carpeta nueva con su nombre («Nombre», «Nombre (2)»…). La fila dice «Extrayendo… 45 %», «Extraído» o por qué no se pudo (contraseña, falta una parte, sin espacio). Ajustes → Descargas: extraer (activado) y después borrar los comprimidos (desactivado). «Extraer» en el menú de una descarga la vuelve a intentar. Abrir / Mostrar en carpeta van a la carpeta extraída.
 - [ ] Contraseñas para comprimidos (preguntar o recordar una lista), y reanudar una extracción cortada al cerrar Ferry.
+- [ ] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar` y luego su contenido) y `.gz`, `.bz2`, `.xz` sueltos.
 - [x] Al quitar una descarga con «Borrar también los archivos del disco», se borran para siempre en lugar de ir a la papelera (el aviso dice que no se puede deshacer). Ya no se usa la librería `trash`.
 
 ### Fase 3 — Torrents (paridad con Rayburst)
