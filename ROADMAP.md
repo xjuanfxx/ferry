@@ -129,7 +129,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Recordar la última carpeta usada (`settings.json`).
 - [x] Carpetas recientes en el diálogo: botón junto a «Examinar…» en Nueva descarga y en la ventana del navegador, con las últimas 6 carpetas usadas.
 - [x] **Menú contextual** propio con el tema de la app (clic derecho en una fila): Abrir · Abrir carpeta · Copiar enlace · Reanudar · Pausar · Reintentar · Quitar de la lista · Quitar y borrar archivo… Las opciones se desactivan según el estado. Si haces clic derecho fuera de la selección, actúa solo sobre esa fila; si no, sobre todas las seleccionadas.
-- [x] «Quitar y borrar archivo» pide confirmación y manda el archivo (y su `.aria2`) a la **papelera**, no lo borra para siempre.
+- [x] «Quitar y borrar archivo» pide confirmación y manda el archivo (y su `.aria2`) a la **papelera**, no lo borra para siempre. (Ya no: ahora se borran para siempre, ver abajo.)
 - [x] **Atajos:** Supr = quitar (con aviso) · Ctrl+N = nueva · Ctrl+A = seleccionar todo · Espacio = pausar/reanudar · Enter = abrir · Esc = cerrar el diálogo. El diálogo pone el cursor en el campo de enlaces al abrirse.
 - [x] Icono propio de la app: flecha-barco sobre una ola, en la barra lateral, la ventana, la barra de tareas y el exe.
 - [x] Ordenar por columnas: clic en el encabezado (nombre, estado, velocidad, restante, añadida); otro clic invierte el orden y un tercero vuelve al normal. Se recuerda.
@@ -192,8 +192,9 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Botones en el orden de ABDM: en «Añadir descarga», Añadir en pausa · Descargar a la izquierda y Cancelar a la derecha; en el progreso, Abrir · Abrir carpeta (o Pausar, Reintentar) a la izquierda y Cerrar / Cancelar a la derecha.
 - [x] La extensión toma la descarga más rápido: la prueba del enlace ya confirma que Ferry está abierto (sin un /ping antes) y las cookies se leen una sola vez.
 - [ ] Controles por archivo dentro de un torrent agrupado (pausar, reanudar o quitar uno solo).
-- [ ] Extraer automáticamente (7-Zip incluido): solo con todas las partes descargadas, en una carpeta con el nombre del archivo, opcional borrar los comprimidos al terminar bien.
-- [ ] Al quitar una descarga con «Borrar también los archivos», borrarlos para siempre en lugar de mandarlos a la papelera.
+- [x] Extraer automáticamente con el 7-Zip incluido (7z.exe + 7z.dll 26.06, del `.msi` oficial x64, comprobado por SHA-256 en el build): ZIP, RAR, 7z y TAR, también por partes (`.part1.rar`, `.r00`, `.7z.001`, `.z01`). Empieza cuando todas las partes de ese comprimido que hay en la lista están completas y está la primera; extrae en una carpeta nueva con su nombre («Nombre», «Nombre (2)»…). La fila dice «Extrayendo… 45 %», «Extraído» o por qué no se pudo (contraseña, falta una parte, sin espacio). Ajustes → Descargas: extraer (activado) y después borrar los comprimidos (desactivado). «Extraer» en el menú de una descarga la vuelve a intentar. Abrir / Mostrar en carpeta van a la carpeta extraída.
+- [ ] Contraseñas para comprimidos (preguntar o recordar una lista), y reanudar una extracción cortada al cerrar Ferry.
+- [x] Al quitar una descarga con «Borrar también los archivos del disco», se borran para siempre en lugar de ir a la papelera (el aviso dice que no se puede deshacer). Ya no se usa la librería `trash`.
 
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).

@@ -47,6 +47,10 @@ pub struct Item {
     pub group: String,
     /// A torrent row: how many of its files (finished, all).
     pub files: (u32, u32),
+    /// A finished archive (or a part of one), or a torrent row with one.
+    pub archive: bool,
+    /// Its extraction: "", "run:45", "ok:<folder>" or "err:<why>".
+    pub extract: String,
 }
 
 #[derive(Default)]
@@ -63,6 +67,8 @@ pub struct Snapshot {
 }
 
 pub enum Cmd {
+    /// Extract this download's archive now (a "g:" row: its files' archives).
+    Extract(String),
     /// `paused`: put it on the list without starting it.
     /// `sort_base`: the download folder when category subfolders are on, so a
     /// name that only the debrid service knows still lands in the right one.
@@ -77,7 +83,7 @@ pub enum Cmd {
     LimitItems(Vec<String>, u64),
     Pause(Vec<String>),
     Resume(Vec<String>),
-    /// Remove from the list; with `true` also send the files to the Recycle Bin.
+    /// Remove from the list; with `true` also delete the files for good.
     Remove(Vec<String>, bool),
     /// Add failed downloads again with the same URL, folder and name.
     Retry(Vec<String>),
@@ -317,6 +323,8 @@ fn parse_item(v: &Value) -> Item {
         via: String::new(),
         group: String::new(),
         files: (0, 0),
+        archive: false,
+        extract: String::new(),
     }
 }
 
@@ -1029,6 +1037,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 let _ = a.multicall(calls);
             }
         }
+        Cmd::Extract(gid) => crate::extract::by_hand(hist, &gid),
         Cmd::Remove(gids, delete_files) => {
             let files: Vec<String> = if delete_files {
                 gids.iter()
@@ -1065,7 +1074,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
             if !files.is_empty() {
                 std::thread::spawn(move || {
-                    trash_files(files);
+                    erase_files(files);
                     drop_empty(folders);
                 });
             }
@@ -1316,14 +1325,16 @@ fn file_of(a: &Aria2, gid: &str) -> Option<String> {
     v.pointer("/files/0/path").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string)
 }
 
-/// Sends finished or partial files (and aria2's `.aria2` control file) to the
-/// Recycle Bin. aria2 may still hold them open for a moment after a remove.
-fn trash_files(files: Vec<String>) {
+/// Deletes finished or partial files (and aria2's `.aria2` control file) for
+/// good, not to the Recycle Bin (the user asked; the dialog says it can't be
+/// undone). aria2 may still hold them open for a moment after a remove.
+fn erase_files(files: Vec<String>) {
     for f in files {
         for p in [f.clone(), format!("{f}.aria2")] {
             let path = Path::new(&p);
             for _ in 0..15 {
-                if !path.exists() || trash::delete(path).is_ok() {
+                // Only files: a path that turned out to be a folder is left alone.
+                if !path.is_file() || std::fs::remove_file(path).is_ok() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(200));
@@ -1332,8 +1343,7 @@ fn trash_files(files: Vec<String>) {
     }
 }
 
-/// Removes the torrent's folders left empty after its files went to the
-/// Recycle Bin, from the deepest up, never the download folder itself.
+/// Removes the torrent's folders left empty after its files were deleted, from the deepest up, never the download folder itself.
 /// `remove_dir` only removes empty folders, so nothing else is lost.
 fn drop_empty(folders: Vec<(String, String)>) {
     let mut dirs: Vec<std::path::PathBuf> = vec![];
@@ -1424,6 +1434,12 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let mut live = vec![];
     // Downloads that ended in this poll, for the sound and the notification.
     let mut ended: Vec<crate::notify::Notice> = vec![];
+    // Downloads that completed in this poll (for extracting archives).
+    let mut completed: Vec<String> = vec![];
+    // Extractions that ended since the last poll go in the history.
+    if crate::extract::collect(hist) {
+        hist.touch();
+    }
     // A magnet first downloads its metadata, then aria2 starts the real
     // download under a new gid: keep the same entry and follow it.
     let mut items = snap.items;
@@ -1516,6 +1532,9 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         }
         let was_final = rec.is_final();
         rec.status = it.status.clone();
+        if it.status == "complete" && !was_final {
+            completed.push(it.gid.clone());
+        }
         // A finished torrent: aria2-next's hidden file with the pieces of
         // the files left out is no longer needed (nothing is seeded).
         if it.status == "complete" && !was_final && it.torrent && !it.info_hash.is_empty() {
@@ -1566,6 +1585,8 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         }
     }
     crate::notify::finished(group_notices(ended, hist));
+    // Archives whose last part just finished: extract them (on their own thread).
+    crate::extract::check(hist, &completed);
     if !finished.is_empty() {
         hist.touch();
         let _ = a.multicall(finished.iter().map(|g| ("aria2.removeDownloadResult", vec![json!(g)])).collect());
@@ -1640,6 +1661,8 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         via: via_of(r),
         group: r.group.clone(),
         files: (0, 0),
+        archive: r.status == "complete" && crate::extract::is_archive(&r.name),
+        extract: crate::extract::state(r),
     }));
     if let Ok(mut q) = ASK_NEXT.lock() {
         pick.append(&mut q);
@@ -1709,6 +1732,12 @@ fn group_row(key: &str, m: &[Item], hist: &History) -> Item {
         via: m.iter().map(|i| i.via.clone()).find(|v| !v.is_empty()).unwrap_or_default(),
         group: id.to_string(),
         files: (m.iter().filter(|i| i.status == "complete").count() as u32, m.len() as u32),
+        archive: m.iter().any(|i| i.archive),
+        // The busiest state among its files: extracting, then failed, then done.
+        extract: ["run:", "err:", "ok:"]
+            .iter()
+            .find_map(|p| m.iter().find(|i| i.extract.starts_with(p)).map(|i| i.extract.clone()))
+            .unwrap_or_default(),
         ..Default::default()
     }
 }

@@ -15,6 +15,9 @@ env:
   ARIA2_NEXT_VERSION: "3.1.3"
   # sha256 of aria2-next-3.1.3-windows-x86_64.exe (from its checksums file)
   ARIA2_NEXT_SHA256: "a60ba810e74d99af122a86b4cdd6b034f29bff791c2b39ef8101823a66aaafb6"
+  SEVENZIP_VERSION: "26.06"
+  # sha256 of 7z2606-x64.msi (the digest GitHub shows for the release asset)
+  SEVENZIP_MSI_SHA256: "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f"
 
 jobs:
   windows:
@@ -43,6 +46,23 @@ jobs:
           # its licence travels with it (GPL-2.0-or-later)
           Invoke-WebRequest "https://raw.githubusercontent.com/AnInsomniacy/aria2-next/v$v/COPYING" -OutFile ARIA2-NEXT-COPYING.txt
 
+      # 7-Zip extracts finished archives (7z.exe + 7z.dll, which also open
+      # RAR): the official x64 msi, checked, unpacked without installing.
+      - name: Get 7-Zip
+        shell: pwsh
+        run: |
+          $v = $env:SEVENZIP_VERSION
+          $n = $v -replace '\.', ''
+          Invoke-WebRequest "https://github.com/ip7z/7zip/releases/download/$v/7z$n-x64.msi" -OutFile 7z.msi
+          $h = (Get-FileHash 7z.msi -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:SEVENZIP_MSI_SHA256) { throw "7-Zip checksum mismatch: $h" }
+          $msi = (Resolve-Path 7z.msi).Path
+          $p = Start-Process msiexec -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$PWD\7zip`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec failed: $($p.ExitCode)" }
+          Copy-Item 7zip/Files/7-Zip/7z.exe, 7zip/Files/7-Zip/7z.dll .
+          # its licence travels with it (LGPL, with the unRAR restriction)
+          Copy-Item 7zip/Files/7-Zip/License.txt 7-ZIP-LICENSE.txt
+
       - name: Package
         shell: pwsh
         run: |
@@ -52,6 +72,7 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item target/release/ferry.exe $out
           Copy-Item aria2-next.exe, ARIA2-NEXT-COPYING.txt $out
+          Copy-Item 7z.exe, 7z.dll, 7-ZIP-LICENSE.txt $out
           Copy-Item README.md, LICENSE, dist/THIRD-PARTY-LICENSES.txt $out
           @"
           aria2-next $env:ARIA2_NEXT_VERSION
@@ -66,7 +87,7 @@ jobs:
           # folders: Ferry writes the extension itself from Settings → Browser).
           $payload = "dist/payload"
           New-Item -ItemType Directory -Force $payload | Out-Null
-          Copy-Item "$out/ferry.exe", "$out/aria2-next.exe", "$out/ARIA2-NEXT-COPYING.txt", "$out/ARIA2-NEXT-NOTICE.txt", "$out/THIRD-PARTY-LICENSES.txt" $payload
+          Copy-Item "$out/ferry.exe", "$out/aria2-next.exe", "$out/ARIA2-NEXT-COPYING.txt", "$out/ARIA2-NEXT-NOTICE.txt", "$out/THIRD-PARTY-LICENSES.txt", "$out/7z.exe", "$out/7z.dll", "$out/7-ZIP-LICENSE.txt" $payload
           Copy-Item LICENSE "$payload/LICENSE.txt"
           $env:FERRY_PAYLOAD = (Resolve-Path $payload).Path
           cargo build --release -p ferry-setup

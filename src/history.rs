@@ -44,6 +44,8 @@ pub struct Rec {
     /// The download folder before the torrent's own folders were added
     /// ("D:\Music" for "D:\Music\Album\Disc 1"). Empty = same as `dir`.
     pub base: String,
+    /// Its archive, extracted: "ok:<folder>" or "err:<why>" (see extract.rs).
+    pub extract: String,
 }
 
 impl Rec {
@@ -96,6 +98,7 @@ fn rec_from(v: &Value) -> Option<Rec> {
         group: s("group"),
         group_name: s("group_name"),
         base: s("base"),
+        extract: s("extract"),
     })
 }
 
@@ -104,7 +107,7 @@ fn rec_to(r: &Rec) -> Value {
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
         "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
-        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask, "via": r.via, "group": r.group, "group_name": r.group_name, "base": r.base,
+        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask, "via": r.via, "group": r.group, "group_name": r.group_name, "base": r.base, "extract": r.extract,
     })
 }
 

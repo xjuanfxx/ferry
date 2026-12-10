@@ -20,6 +20,7 @@ mod notify;
 mod schedule;
 mod power;
 mod checksum;
+mod extract;
 mod autostart;
 
 use aria2::{Cmd, Item, Snapshot};
@@ -276,7 +277,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
             let e = error_text(&i.error);
             if e.is_empty() { tr("Failed", "Error") } else { e }
         }
-        _ => tr("Completed", "Completada"),
+        _ => done_text(i),
     };
     let (speed, left) = if st == 0 {
         let left = if i.speed > 0 && i.total > i.done { eta((i.total - i.done) / i.speed) } else { "—".into() };
@@ -307,6 +308,27 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
         via: source_of(i).into(),
         open: false,
         files: ModelRc::default(),
+        archive: i.archive,
+    }
+}
+
+/// A finished download: "Completed", or what happened to its archive.
+fn done_text(i: &Item) -> String {
+    let e = i.extract.as_str();
+    if let Some(p) = e.strip_prefix("run:") {
+        return format!("{} {p}%", tr("Extracting…", "Extrayendo…"));
+    }
+    if e.starts_with("ok:") {
+        return tr("Extracted", "Extraído");
+    }
+    match e.strip_prefix("err:") {
+        Some("password") => tr("Couldn't extract: it has a password", "No se pudo extraer: tiene contraseña"),
+        Some("parts") => tr("Couldn't extract: a part is missing or damaged", "No se pudo extraer: falta una parte o está dañada"),
+        Some("space") => tr("Couldn't extract: not enough space", "No se pudo extraer: no hay espacio"),
+        Some("notarchive") => tr("Couldn't extract: not an archive", "No se pudo extraer: no es un comprimido"),
+        Some("no7z") => tr("Couldn't extract: 7-Zip not found", "No se pudo extraer: falta 7-Zip"),
+        Some(_) => tr("Couldn't extract", "No se pudo extraer"),
+        None => tr("Completed", "Completada"),
     }
 }
 
@@ -376,7 +398,7 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
                 1 => tr("Queued", "En cola"),
                 2 => tr("Paused", "Pausada"),
                 3 => tr("Failed", "Error"),
-                _ => tr("Completed", "Completada"),
+                _ => done_text(i),
             }
             .into();
             d.name = i.name.clone().into();
@@ -716,7 +738,21 @@ fn item_path(gid: &str) -> Option<(String, String)> {
     })
 }
 
+/// The folder its archive was extracted to, if it's still there.
+fn extracted_folder(gid: &str) -> Option<String> {
+    ST.with(|s| {
+        let s = s.borrow();
+        let i = s.as_ref()?.items.iter().find(|i| i.gid == gid)?;
+        let f = i.extract.strip_prefix("ok:")?.replace('/', "\\");
+        Path::new(&f).is_dir().then_some(f)
+    })
+}
+
 fn open_item(gid: &str) {
+    if let Some(f) = extracted_folder(gid) {
+        open_in_explorer(format!("\"{f}\""));
+        return;
+    }
     if let Some((path, dir)) = item_path(gid) {
         if !path.is_empty() && Path::new(&path).is_file() {
             open_in_explorer(format!("\"{path}\""));
@@ -727,6 +763,10 @@ fn open_item(gid: &str) {
 }
 
 fn open_folder(gid: &str) {
+    if let Some(f) = extracted_folder(gid) {
+        open_in_explorer(format!("/select,\"{f}\""));
+        return;
+    }
     if let Some((path, dir)) = item_path(gid) {
         if !path.is_empty() && Path::new(&path).exists() {
             open_in_explorer(format!("/select,\"{path}\""));
@@ -769,7 +809,7 @@ fn select_only(gids: &[String]) {
     });
 }
 
-/// Remove dialog (like Rayburst): remove from the list, optionally move files to the Recycle Bin.
+/// Remove dialog (like Rayburst): remove from the list, optionally delete the files for good.
 fn ask_remove(ui: &AppWindow, pending: &RefCell<Vec<String>>, sel: Vec<String>, trash: bool) {
     if sel.is_empty() {
         return;
@@ -787,15 +827,15 @@ fn ask_remove(ui: &AppWindow, pending: &RefCell<Vec<String>>, sel: Vec<String>, 
     );
     ui.set_confirm_check(
         if n == 1 {
-            tr("Also move the file to the Recycle Bin", "Mandar también el archivo a la papelera")
+            tr("Also delete the file from disk (can't be undone)", "Borrar también el archivo del disco (no se puede deshacer)")
         } else {
-            tr("Also move the files to the Recycle Bin", "Mandar también los archivos a la papelera")
+            tr("Also delete the files from disk (can't be undone)", "Borrar también los archivos del disco (no se puede deshacer)")
         }
         .into(),
     );
     ui.set_confirm_checked(trash);
     ui.set_confirm_ok(tr("Remove", "Quitar").into());
-    ui.set_confirm_ok_checked(tr("Remove and move to Recycle Bin", "Quitar y mandar a la papelera").into());
+    ui.set_confirm_ok_checked(tr("Remove and delete files", "Quitar y borrar archivos").into());
     ui.set_show_confirm(true);
 }
 
@@ -2355,6 +2395,10 @@ fn main() {
         ui.set_sort_col(s.get("sort_col").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 5) as i32);
         ui.set_sort_desc(s.get("sort_desc").and_then(|v| v.as_bool()).unwrap_or(false));
         aria2::set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as u32);
+        extract::set(
+            s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true),
+            s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false),
+        );
     }
     // "0.1.7+1" (Cargo has no fourth number) shows as 0.1.7.1.
     ui.set_app_version(env!("CARGO_PKG_VERSION").replace('+', ".").into());
@@ -2872,6 +2916,9 @@ fn main() {
             match action.as_str() {
                 "open" => open_item(&gid),
                 "folder" => open_folder(&gid),
+                "extract" => {
+                    let _ = tx.send(Cmd::Extract(gid.clone()));
+                }
                 "copy" => {
                     let urls = selected_urls();
                     if !urls.is_empty() {
@@ -3224,6 +3271,8 @@ fn main() {
                 ui.set_set_sched_from(t("sched_from", 60).into());
                 ui.set_set_sched_to(t("sched_to", 420).into());
                 ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
+                ui.set_set_extract(s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true));
+                ui.set_set_extract_delete(s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false));
                 ui.set_set_proxy(s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").into());
                 ui.set_set_when_done(power::get());
                 ui.set_set_sched_days(s.get("sched_days").and_then(|v| v.as_u64()).unwrap_or(schedule::ALL_DAYS as u64) as i32);
@@ -3270,6 +3319,8 @@ fn main() {
             let sys_proxy = ui.get_set_sys_proxy();
             let retries = ui.get_set_retries().clamp(0, 10);
             aria2::set_retries(retries as u32);
+            let (extract_on, extract_delete) = (ui.get_set_extract(), ui.get_set_extract_delete());
+            extract::set(extract_on, extract_delete);
             power::set(ui.get_set_when_done());
             let mut proxy = ui.get_set_proxy().trim().to_string();
             if !proxy.is_empty() && !proxy.contains("://") {
@@ -3296,6 +3347,8 @@ fn main() {
                 s["sched_from"] = serde_json::json!(schedule::fmt(from));
                 s["sched_to"] = serde_json::json!(schedule::fmt(to));
                 s["retries"] = serde_json::json!(retries);
+                s["extract"] = serde_json::json!(extract_on);
+                s["extract_delete"] = serde_json::json!(extract_delete);
                 s["lang"] = serde_json::json!(lang);
                 s["conns"] = serde_json::json!(conns);
                 s["parallel"] = serde_json::json!(parallel);

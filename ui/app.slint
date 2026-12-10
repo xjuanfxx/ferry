@@ -38,6 +38,8 @@ export struct TaskData {
     // A torrent row with its files shown under it (files: that tree).
     open: bool,
     files: [DetailFile],
+    // A finished archive (or part of one): the menu offers Extract.
+    archive: bool,
 }
 
 // One row of a torrent's file list (Choose files): a file, or a folder
@@ -950,6 +952,7 @@ component RowMenu inherits Rectangle {
     in property <bool> torrent;
     // A torrent's files in one row: no checksum (that's for one file).
     in property <bool> group;
+    in property <bool> archive;
     in property <length> px;
     in property <length> py;
     callback pick(string);
@@ -986,6 +989,7 @@ component RowMenu inherits Rectangle {
             MenuRow { icon: "\u{EC4A}"; text: @tr("Speed limit…"); enabled: root.state <= 2; clicked => { root.pick("limit"); } }
             if root.torrent : MenuRow { icon: "\u{E8FD}"; text: @tr("Choose files…"); enabled: root.state <= 2; clicked => { root.pick("files"); } }
             if !root.group : MenuRow { icon: "\u{E73E}"; text: @tr("Check checksum…"); enabled: root.state == 4; clicked => { root.pick("hash"); } }
+            if root.archive : MenuRow { icon: "\u{E7B8}"; text: @tr("Extract"); enabled: root.state == 4; clicked => { root.pick("extract"); } }
             MenuSep { }
             MenuRow { icon: "\u{E711}"; text: @tr("Remove from list"); clicked => { root.pick("remove"); } }
             MenuRow { icon: "\u{E74D}"; text: @tr("Delete file…"); keys: "Del"; danger: true; clicked => { root.pick("delete"); } }
@@ -1605,6 +1609,8 @@ component SettingsDialog inherits Modal {
     in-out property <string> sched-to;
     in-out property <int> when-done;
     in-out property <int> retries;
+    in-out property <bool> extract;
+    in-out property <bool> extract-delete;
     in-out property <string> proxy;
     in-out property <bool> autostart;
     // Bit 0 = Monday … bit 6 = Sunday.
@@ -1946,6 +1952,22 @@ component SettingsDialog inherits Modal {
                                 Text { text: @tr("when the connection fails"); font-size: 13px; color: Theme.faint; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; }
                             }
+                        }
+                        Row {
+                            Text { text: @tr("Archives"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Check { text: @tr("Extract when every part is downloaded"); checked <=> root.extract; }
+                        }
+                        Row {
+                            Rectangle { }
+                            Check {
+                                text: @tr("Then delete the archive files");
+                                checked <=> root.extract-delete;
+                                opacity: root.extract ? 1 : 0.45;
+                            }
+                        }
+                        Row {
+                            Rectangle { }
+                            Text { text: @tr("Into a folder named after the archive, with the 7-Zip that comes with Ferry. ZIP, RAR, 7z and TAR, also in parts. Also from a download's menu: Extract."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
                         }
                         Row {
                             Text { text: @tr("Proxy"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -2527,6 +2549,7 @@ export component AppWindow inherits Window {
     property <int> menu-state;
     property <bool> menu-torrent;
     property <bool> menu-group;
+    property <bool> menu-archive;
     property <length> menu-x;
     property <length> menu-y;
 
@@ -2607,6 +2630,8 @@ export component AppWindow inherits Window {
     in-out property <string> set-sched-to;
     in-out property <int> set-when-done;
     in-out property <int> set-retries: 3;
+    in-out property <bool> set-extract: true;
+    in-out property <bool> set-extract-delete;
     in-out property <string> set-proxy;
     // When downloads finish: the countdown dialog.
     in-out property <bool> show-power;
@@ -2679,10 +2704,11 @@ export component AppWindow inherits Window {
         root.filter = f;
         root.set-filter(f);
     }
-    function open-menu(gid: string, state: int, torrent: bool, group: bool, x: length, y: length) {
+    function open-menu(gid: string, state: int, torrent: bool, group: bool, archive: bool, x: length, y: length) {
         root.row-context(gid);
         root.menu-gid = gid;
         root.menu-group = group;
+        root.menu-archive = archive;
         root.menu-state = state;
         root.menu-torrent = torrent;
         root.menu-x = x;
@@ -3011,9 +3037,9 @@ export component AppWindow inherits Window {
                                 stacked: root.stacked;
                                 pressed(ctrl, shift) => { root.row-pressed(r.gid, ctrl, shift); }
                                 activated => { root.row-activated(r.gid); }
-                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, x, y); }
+                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, x, y); }
                                 quick(a) => { root.row-quick(r.gid, a); }
-                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, x, y); }
+                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, x, y); }
                                 expand => { root.row-expand(r.gid); }
                                 fold(i) => { root.row-fold(r.gid, i); }
                             }
@@ -3177,6 +3203,7 @@ export component AppWindow inherits Window {
         state: root.menu-state;
         torrent: root.menu-torrent;
         group: root.menu-group;
+        archive: root.menu-archive;
         px: root.menu-x;
         py: root.menu-y;
         close => { root.show-menu = false; }
@@ -3236,6 +3263,8 @@ export component AppWindow inherits Window {
         sched-to <=> root.set-sched-to;
         when-done <=> root.set-when-done;
         retries <=> root.set-retries;
+        extract <=> root.set-extract;
+        extract-delete <=> root.set-extract-delete;
         proxy <=> root.set-proxy;
         autostart <=> root.set-autostart;
         sched-days <=> root.set-sched-days;

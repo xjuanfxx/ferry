@@ -21,7 +21,6 @@ serde_json = "1"
 rfd = "0.15"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 arboard = { version = "3", default-features = false }
-trash = "5"
 sys-locale = "0.3"
 
 [target.'cfg(windows)'.dependencies]

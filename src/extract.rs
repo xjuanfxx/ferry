@@ -1,0 +1,374 @@
+//! Automatic extraction with the 7-Zip that ships next to Ferry (7z.exe and
+//! 7z.dll, which also open RAR). An archive is extracted once every one of
+//! its parts in the list is downloaded, into a new folder named after it;
+//! the archive files can be deleted afterwards.
+//!
+//! The state of each download's archive travels as a short string:
+//! "run:45" while 7-Zip works, then "ok:<folder>" or "err:<why>" (kept in
+//! the history, see `Rec::extract`).
+
+use crate::history::{History, Rec};
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
+
+static ON: AtomicBool = AtomicBool::new(true);
+static DELETE: AtomicBool = AtomicBool::new(false);
+/// States set by the extraction threads, by gid, until the aria2 thread
+/// saves the final ones in the history (`collect`).
+static STATE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Settings → Downloads: extract when done, and delete the archive after.
+pub fn set(on: bool, delete: bool) {
+    ON.store(on, Ordering::Relaxed);
+    DELETE.store(delete, Ordering::Relaxed);
+}
+
+/// The 7-Zip Ferry uses: the one next to ferry.exe, else FERRY_7Z, else an
+/// installed 7-Zip.
+pub fn find_7z() -> Option<PathBuf> {
+    let mut list = vec![];
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        list.push(dir.join("7z.exe"));
+    }
+    if let Some(p) = std::env::var_os("FERRY_7Z") {
+        list.push(PathBuf::from(p));
+    }
+    for v in ["ProgramFiles", "ProgramW6432"] {
+        if let Some(p) = std::env::var_os(v) {
+            list.push(PathBuf::from(p).join("7-Zip").join("7z.exe"));
+        }
+    }
+    list.into_iter().find(|p| p.is_file())
+}
+
+/// One volume of an archive: the archive it belongs to (lower case, the same
+/// for all its parts), its place (0 = the volume 7-Zip opens) and the length
+/// of the archive's name without extensions (for the folder).
+pub fn volume(name: &str) -> Option<(String, u32, usize)> {
+    let l = name.to_ascii_lowercase();
+    let (stem, ext) = l.rsplit_once('.')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match ext {
+        // name.part1.rar, name.part01.rar … or a plain name.rar
+        "rar" => {
+            if let Some(i) = stem.rfind(".part") {
+                let n = &stem[i + 5..];
+                if digits(n) {
+                    let n: u32 = n.parse().ok()?;
+                    return Some((format!("{}.rar", &stem[..i]), n.saturating_sub(1), i));
+                }
+            }
+            Some((l.clone(), 0, stem.len()))
+        }
+        "7z" | "zip" | "tar" => Some((l.clone(), 0, stem.len())),
+        // Old RAR volumes after name.rar (name.r00…), and split ZIP volumes
+        // before name.zip (name.z01…): 7-Zip opens the .rar / .zip.
+        _ if ext.len() == 3 && (ext.starts_with('r') || ext.starts_with('z')) && digits(&ext[1..]) => {
+            let n: u32 = ext[1..].parse().ok()?;
+            let kind = if ext.starts_with('r') { "rar" } else { "zip" };
+            Some((format!("{stem}.{kind}"), n + 1, stem.len()))
+        }
+        // name.7z.001, name.zip.001, name.rar.001, name.tar.001
+        _ if ext.len() == 3 && digits(ext) => {
+            let (inner, kind) = stem.rsplit_once('.')?;
+            if !matches!(kind, "7z" | "zip" | "rar" | "tar") {
+                return None;
+            }
+            let n: u32 = ext.parse().ok()?;
+            Some((stem.to_string(), n.saturating_sub(1), inner.len()))
+        }
+        _ => None,
+    }
+}
+
+fn file_name(r: &Rec) -> String {
+    let p = if r.path.is_empty() { &r.name } else { &r.path };
+    Path::new(p).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+fn folder_of(r: &Rec) -> String {
+    Path::new(&r.path).parent().map(|d| d.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Is this download an archive (or a part of one) Ferry can extract?
+pub fn is_archive(name: &str) -> bool {
+    volume(name).is_some()
+}
+
+/// The state shown for a download: 7-Zip working right now, else the
+/// saved one.
+pub fn state(r: &Rec) -> String {
+    STATE.lock().ok().and_then(|m| m.get(&r.gid).cloned()).unwrap_or_else(|| r.extract.clone())
+}
+
+/// Saves the finished extractions in the history. True when something changed.
+pub fn collect(hist: &mut History) -> bool {
+    let done: Vec<(String, String)> = match STATE.lock() {
+        Ok(mut m) => {
+            let keys: Vec<String> = m.iter().filter(|(_, v)| !v.starts_with("run:")).map(|(k, _)| k.clone()).collect();
+            keys.into_iter().filter_map(|k| m.remove(&k).map(|v| (k, v))).collect()
+        }
+        Err(_) => return false,
+    };
+    for (gid, st) in &done {
+        if let Some(r) = hist.get_mut(gid) {
+            r.extract = st.clone();
+        }
+    }
+    !done.is_empty()
+}
+
+/// Downloads that just finished: extract each archive whose parts are now
+/// all downloaded (if the setting is on).
+pub fn check(hist: &History, finished: &[String]) {
+    if !ON.load(Ordering::Relaxed) {
+        return;
+    }
+    for gid in finished {
+        if let Some(r) = hist.recs.iter().find(|r| &r.gid == gid) {
+            start(hist, r, false);
+        }
+    }
+}
+
+/// "Extract" from a row's menu: its archive (or, for a torrent's row, every
+/// archive among its files), even if extracting failed before.
+pub fn by_hand(hist: &mut History, gid: &str) {
+    let group = gid.strip_prefix("g:");
+    let picked: Vec<String> = hist
+        .recs
+        .iter()
+        .filter(|r| match group {
+            Some(g) => r.group == g,
+            None => r.gid == gid,
+        })
+        .filter(|r| r.status == "complete" && is_archive(&file_name(r)))
+        .map(|r| r.gid.clone())
+        .collect();
+    // Forget the old result of those archives, so they can go again.
+    let keys: Vec<(String, String)> = picked
+        .iter()
+        .filter_map(|g| hist.recs.iter().find(|r| &r.gid == g))
+        .filter_map(|r| volume(&file_name(r)).map(|v| (folder_of(r), v.0)))
+        .collect();
+    for r in hist.recs.iter_mut() {
+        if let Some(v) = volume(&file_name(r)) {
+            if keys.contains(&(folder_of(r), v.0)) && !r.extract.starts_with("run:") {
+                r.extract.clear();
+            }
+        }
+    }
+    hist.touch();
+    for g in picked {
+        if let Some(r) = hist.recs.iter().find(|r| r.gid == g) {
+            start(hist, r, true);
+        }
+    }
+}
+
+/// Starts extracting `r`'s archive if every part of it in the list is
+/// downloaded and its first part is there. False when it can't yet.
+fn start(hist: &History, r: &Rec, by_hand: bool) -> bool {
+    if r.status != "complete" {
+        return false;
+    }
+    let Some((key, _, _)) = volume(&file_name(r)) else { return false };
+    let folder = folder_of(r);
+    let set: Vec<&Rec> = hist
+        .recs
+        .iter()
+        .filter(|x| folder_of(x) == folder && volume(&file_name(x)).is_some_and(|v| v.0 == key))
+        .collect();
+    // Some part still downloading or failed: wait for it.
+    if set.iter().any(|x| x.status != "complete") {
+        return false;
+    }
+    let busy = |x: &&Rec| !state(x).is_empty();
+    if set.iter().any(busy) {
+        return false;
+    }
+    let Some(first) = set.iter().min_by_key(|x| volume(&file_name(x)).map(|v| v.1).unwrap_or(u32::MAX)) else {
+        return false;
+    };
+    let Some((_, place, stem_len)) = volume(&file_name(first)) else { return false };
+    let paths: Vec<PathBuf> = set.iter().map(|x| PathBuf::from(&x.path)).collect();
+    if place != 0 || paths.iter().any(|p| !p.is_file()) {
+        return false;
+    }
+    let gids: Vec<String> = set.iter().map(|x| x.gid.clone()).collect();
+    let Some(exe) = find_7z() else {
+        if by_hand {
+            put(&gids, "err:no7z");
+        }
+        return false;
+    };
+    let target = PathBuf::from(&first.path);
+    let name = file_name(first);
+    let stem = name[..stem_len.min(name.len())].to_string();
+    put(&gids, "run:0");
+    std::thread::spawn(move || {
+        let multi = paths.len() > 1;
+        let st = match run(&exe, &target, &stem, multi, &gids) {
+            Ok(out) => {
+                if DELETE.load(Ordering::Relaxed) {
+                    for p in &paths {
+                        let _ = std::fs::remove_file(p);
+                    }
+                }
+                format!("ok:{}", out.display().to_string().replace('/', "\\"))
+            }
+            Err(why) => format!("err:{why}"),
+        };
+        put(&gids, &st);
+    });
+    true
+}
+
+fn put(gids: &[String], st: &str) {
+    if let Ok(mut m) = STATE.lock() {
+        for g in gids {
+            m.insert(g.clone(), st.to_string());
+        }
+    }
+}
+
+/// A new folder next to the archive, named after it ("Name", "Name (2)"…).
+fn new_folder(target: &Path, stem: &str) -> PathBuf {
+    let dir = target.parent().unwrap_or(Path::new("."));
+    let stem = if stem.trim().is_empty() { "Extracted" } else { stem.trim_end_matches(['.', ' ']) };
+    let mut out = dir.join(stem);
+    let mut n = 2;
+    while out.exists() && n < 1000 {
+        out = dir.join(format!("{stem} ({n})"));
+        n += 1;
+    }
+    out
+}
+
+/// Runs 7-Zip on the archive's first volume (it finds the others), with the
+/// progress in the row. On failure the new folder is removed again.
+fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String]) -> Result<PathBuf, String> {
+    use std::process::{Command, Stdio};
+    let out = new_folder(target, stem);
+    let mut cmd = Command::new(exe);
+    // x: keep the folders inside; -p…: a made-up password, so an encrypted
+    // archive fails instead of waiting for one; -bsp1: progress on stdout.
+    cmd.arg("x")
+        .arg("-y")
+        .arg("-bso0")
+        .arg("-bsp1")
+        .arg("-pferry-has-no-password")
+        .arg(format!("-o{}", out.display()))
+        .arg("--")
+        .arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|_| "no7z".to_string())?;
+    let mut err = child.stderr.take();
+    let errors = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(e) = err.as_mut() {
+            let _ = e.read_to_string(&mut s);
+        }
+        s
+    });
+    if let Some(mut so) = child.stdout.take() {
+        let mut buf = [0u8; 512];
+        let mut last = 0;
+        while let Ok(n) = so.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            if let Some(p) = percent(&String::from_utf8_lossy(&buf[..n])) {
+                if p != last {
+                    last = p;
+                    put(gids, &format!("run:{p}"));
+                }
+            }
+        }
+    }
+    let code = child.wait().map(|s| s.code().unwrap_or(2)).unwrap_or(2);
+    let errors = errors.join().unwrap_or_default();
+    // 0 = fine, 1 = warnings (some file couldn't be set up exactly, the
+    // rest is out).
+    if code <= 1 {
+        return Ok(out);
+    }
+    let _ = std::fs::remove_dir_all(&out);
+    Err(why(&errors.to_ascii_lowercase(), multi).into())
+}
+
+/// The last "NN%" 7-Zip printed in this piece of its output.
+fn percent(s: &str) -> Option<u32> {
+    let mut found = None;
+    for part in s.split(['\u{8}', '\r', '\n']) {
+        if let Some(i) = part.find('%') {
+            let n: String = part[..i].trim().chars().rev().take_while(char::is_ascii_digit).collect();
+            if let Ok(p) = n.chars().rev().collect::<String>().parse::<u32>() {
+                found = Some(p.min(100));
+            }
+        }
+    }
+    found
+}
+
+/// What went wrong, from 7-Zip's error output (`multi`: an archive in parts,
+/// where "can't open" means a part is missing).
+fn why(e: &str, multi: bool) -> &'static str {
+    if e.contains("wrong password") || e.contains("encrypted") {
+        "password"
+    } else if e.contains("missing volume") || e.contains("unexpected end") || e.contains("crc failed") || e.contains("data error") {
+        "parts"
+    } else if e.contains("not enough space") || e.contains("no space") || e.contains("disk full") {
+        "space"
+    } else if e.contains("open the file as") {
+        if multi { "parts" } else { "notarchive" }
+    } else {
+        "other"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn volumes() {
+        assert_eq!(volume("Movie.part1.rar"), Some(("movie.rar".into(), 0, 5)));
+        assert_eq!(volume("Movie.part02.rar"), Some(("movie.rar".into(), 1, 5)));
+        assert_eq!(volume("Game.rar"), Some(("game.rar".into(), 0, 4)));
+        assert_eq!(volume("Game.r00"), Some(("game.rar".into(), 1, 4)));
+        assert_eq!(volume("Pack.7z.001"), Some(("pack.7z".into(), 0, 4)));
+        assert_eq!(volume("Pack.7z.003"), Some(("pack.7z".into(), 2, 4)));
+        assert_eq!(volume("Big.zip"), Some(("big.zip".into(), 0, 3)));
+        assert_eq!(volume("Big.z01"), Some(("big.zip".into(), 2, 3)));
+        assert_eq!(volume("Song.mp3"), None);
+        assert_eq!(volume("data.001"), None);
+        assert_eq!(volume("Setup.exe"), None);
+    }
+
+    #[test]
+    fn reasons() {
+        assert_eq!(why("error: data error in encrypted file. wrong password? : a.txt", false), "password");
+        assert_eq!(why("open error: cannot open the file as [7z] archive", true), "parts");
+        assert_eq!(why("open error: cannot open the file as [7z] archive", false), "notarchive");
+        assert_eq!(why("errors:
+unexpected end of archive", false), "parts");
+    }
+
+    #[test]
+    fn progress() {
+        assert_eq!(percent("  4% 3 - a.txt\u{8}\u{8}\u{8}  12% 9 - b.txt"), Some(12));
+        assert_eq!(percent("nothing here"), None);
+        assert_eq!(percent("100%"), Some(100));
+    }
+}

@@ -55,7 +55,7 @@ Magnet links and `.torrent` files, peer to peer. Pick only the files you want, a
 <td valign="top">
 
 ### 🗂️ Sorted for you
-Video, audio, archives, documents, programs, images and disk images, each in its own subfolder if you like. Tabs for active, queued, done and failed, plus a duplicate check: keep both, replace, show or skip.
+Video, audio, archives, documents, programs, images and disk images, each in its own subfolder if you like. Finished archives (ZIP, RAR, 7z, TAR, also in parts) are extracted into their own folder with the 7-Zip that comes with Ferry. Tabs for active, queued, done and failed, plus a duplicate check: keep both, replace, show or skip.
 
 </td>
 <td valign="top">
@@ -108,7 +108,7 @@ Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished 
    - **Firefox:** *Load Temporary Add-on…* and pick `manifest.json` in that folder. It stays until Firefox closes, until the add-on is signed.
 
 > [!TIP]
-> Prefer no installer? [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) runs from any folder. Keep `ferry.exe` and `aria2-next.exe` together. It gets a notice when there's a new version instead of updating itself.
+> Prefer no installer? [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) runs from any folder. Keep `ferry.exe`, `aria2-next.exe` and 7-Zip's `7z.exe` and `7z.dll` together. It gets a notice when there's a new version instead of updating itself.
 
 > [!NOTE]
 > Windows SmartScreen or Defender may warn about `ferry.exe` because it's new and not code-signed yet. Every release is built by [GitHub Actions](https://github.com/xjuanfxx/ferry/actions) from the public code, and `SHA256SUMS.txt` lists the checksums.
@@ -156,6 +156,8 @@ cargo build --release -p ferry-setup                 # target/release/Ferry-Setu
 
 Put `aria2-next.exe` from the [aria2-next releases](https://github.com/AnInsomniacy/aria2-next/releases) next to `ferry.exe`, or point the `FERRY_ARIA2` environment variable to it. Ferry also works with the original `aria2c.exe`.
 
+For extracting archives, put `7z.exe` and `7z.dll` from [7-Zip](https://github.com/ip7z/7zip/releases) next to `ferry.exe` (the release takes them from the official x64 `.msi`), or point `FERRY_7Z` to a `7z.exe`. An installed 7-Zip also works.
+
 - `tools/make_icon.py` (needs Pillow) draws the logo and writes everything in `assets/`, including the icon, version information and manifest built into the exe.
 - `tools/third_party.py` writes the licence notices of every crate in the program.
 - `tools/og_card.mjs` renders `docs/og-card.png` from `docs/og/card.html`.
@@ -171,4 +173,5 @@ Ferry is free software under the [GNU General Public License v3.0](LICENSE).
 
 - The interface uses [Slint](https://slint.dev) under its GPL-3.0 licence.
 - [aria2-next](https://github.com/AnInsomniacy/aria2-next) (© aria2 and aria2-next contributors, GPL-2.0-or-later) ships next to Ferry as a separate program. Its licence is in `ARIA2-NEXT-COPYING.txt` and its source code is at https://github.com/AnInsomniacy/aria2-next.
+- [7-Zip](https://www.7-zip.org) (© Igor Pavlov, GNU LGPL with the unRAR restriction) ships next to Ferry as `7z.exe` and `7z.dll`, a separate program that extracts finished archives. Its licence is in `7-ZIP-LICENSE.txt` and its source code is at https://github.com/ip7z/7zip.
 - The other Rust crates are under the MIT, Apache-2.0, BSD, Zlib, ISC, BSL-1.0 or Unicode licences. Their notices are in `THIRD-PARTY-LICENSES.txt` in each release.

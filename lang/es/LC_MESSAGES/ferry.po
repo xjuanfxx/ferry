@@ -658,3 +658,15 @@ msgstr "Más abajo"
 
 msgid "Back to top"
 msgstr "Volver arriba"
+
+msgid "Extract"
+msgstr "Extraer"
+
+msgid "Extract when every part is downloaded"
+msgstr "Extraer cuando estén todas las partes"
+
+msgid "Then delete the archive files"
+msgstr "Después, borrar los comprimidos"
+
+msgid "Into a folder named after the archive, with the 7-Zip that comes with Ferry. ZIP, RAR, 7z and TAR, also in parts. Also from a download's menu: Extract."
+msgstr "En una carpeta con el nombre del comprimido, con el 7-Zip que trae Ferry. ZIP, RAR, 7z y TAR, también por partes. También desde el menú de una descarga: Extraer."
