@@ -193,8 +193,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] La extensión toma la descarga más rápido: la prueba del enlace ya confirma que Ferry está abierto (sin un /ping antes) y las cookies se leen una sola vez.
 - [ ] Controles por archivo dentro de un torrent agrupado (pausar, reanudar o quitar uno solo).
 - [ ] Extraer automáticamente (7-Zip incluido): solo con todas las partes descargadas, en una carpeta con el nombre del archivo, opcional borrar los comprimidos al terminar bien.
-- [ ] Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
-- [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
+- [ ] Al quitar una descarga con «Borrar también los archivos», borrarlos para siempre en lugar de mandarlos a la papelera.
 
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).
@@ -215,6 +214,8 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] «Comprobar checksum…» en el menú de una descarga completada: calcula el hash (por partes, sin cargar el archivo en memoria) y lo compara con el que pegues. SHA-256, SHA-1 o MD5 según la longitud de lo que pegues.
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
+- [ ] Más servicios debrid: Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
+- [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
 
 ### Fase 5 — Pulido y distribución
 - [x] Instalador propio (`crates/setup`, Slint, sin Inno ni NSIS): instala para el usuario en `%LOCALAPPDATA%\Programs\Ferry` sin admin, con acceso en Inicio, entrada en Configuración → Aplicaciones y desinstalador; opciones de escritorio, iniciar con Windows y torrents. Diseño tipo tarjeta. La versión portable (zip) sigue disponible.
