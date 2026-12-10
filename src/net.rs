@@ -111,14 +111,19 @@ fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, o: &O
     };
     let err = |what: &str| format!("{what} failed ({})", unsafe { windows_sys::Win32::Foundation::GetLastError() });
     unsafe {
-        let agent = wide(o.agent.unwrap_or(concat!("Ferry/", env!("CARGO_PKG_VERSION"))));
-        let session = H(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0));
-        if session.0.is_null() {
+        // One session for the whole app: it keeps the proxy settings Windows
+        // found and open connections, so a request (the browser's /probe
+        // above all) doesn't look for the proxy and connect from scratch.
+        static SESSION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let session = *SESSION.get_or_init(|| {
+            let agent = wide(concat!("Ferry/", env!("CARGO_PKG_VERSION")));
+            WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0) as usize
+        }) as *mut core::ffi::c_void;
+        if session.is_null() {
             return Err(err("WinHttpOpen"));
         }
         let (t, rt) = o.timeouts;
-        WinHttpSetTimeouts(session.0, t.min(8000), t.min(8000), t, rt);
-        let conn = H(WinHttpConnect(session.0, wide(host).as_ptr(), port, 0));
+        let conn = H(WinHttpConnect(session, wide(host).as_ptr(), port, 0));
         if conn.0.is_null() {
             return Err(err("connect"));
         }
@@ -128,7 +133,11 @@ fn send(method: &str, url: &str, bearer: Option<&str>, body: Option<&str>, o: &O
         if req.0.is_null() {
             return Err(err("request"));
         }
+        WinHttpSetTimeouts(req.0, t.min(8000), t.min(8000), t, rt);
         let mut headers = format!("Accept: {}\r\n{}", o.accept, o.headers);
+        if let Some(a) = o.agent {
+            headers.push_str(&format!("User-Agent: {a}\r\n"));
+        }
         if let Some(t) = bearer {
             headers.push_str(&format!("Authorization: Bearer {t}\r\n"));
         }

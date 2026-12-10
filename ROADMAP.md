@@ -187,6 +187,10 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Arreglado: reintentar un archivo de debrid dentro de una carpeta del torrent la anidaba dos veces.
 - [x] Detalles en una ventana baja: si no cabe todo, se esconden la gráfica y la línea de pico/promedio, el nombre queda en dos líneas y las filas se juntan, para que Carpeta y Enlace sigan a la vista.
 - [x] La extensión saluda a Ferry al abrir el navegador y cada minuto, así Ajustes → Navegador la marca conectada sin abrir su ventana (antes, en Chrome, solo al abrirla).
+- [x] Ventanas del navegador (Añadir descarga y progreso): arriba solo al abrirse, luego ventanas normales que el navegador puede tapar. Al terminar, la de progreso tiene «Cerrar».
+- [x] Una sola sesión de red para toda la app: guarda el proxy que encontró Windows y reusa conexiones (la prueba del enlace del navegador ya no empieza de cero).
+- [x] Botones en el orden de ABDM: en «Añadir descarga», Añadir en pausa · Descargar a la izquierda y Cancelar a la derecha; en el progreso, Abrir · Abrir carpeta (o Pausar, Reintentar) a la izquierda y Cerrar / Cancelar a la derecha.
+- [x] La extensión toma la descarga más rápido: la prueba del enlace ya confirma que Ferry está abierto (sin un /ping antes) y las cookies se leen una sola vez.
 - [ ] Controles por archivo dentro de un torrent agrupado (pausar, reanudar o quitar uno solo).
 - [ ] Extraer automáticamente (7-Zip incluido): solo con todas las partes descargadas, en una carpeta con el nombre del archivo, opcional borrar los comprimidos al terminar bien.
 - [ ] Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.

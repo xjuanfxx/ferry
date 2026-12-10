@@ -1,5 +1,5 @@
 //! Progress popups for downloads that came from the browser: one small
-//! always-on-top window per download, stacked above the taskbar's corner.
+//! window per download (on top only as it opens), stacked above the taskbar's corner.
 
 use crate::aria2::{Cmd, Item};
 use crate::{human, kind_of, state_of, to_row, AddWindow, DownloadPopup};

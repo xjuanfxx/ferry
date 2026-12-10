@@ -3274,13 +3274,17 @@ export component AppWindow inherits Window {
 }
 
 
-// Small always-on-top window for a download that came from the browser:
-// progress, speed and time left, with pause and cancel (open when done).
+// Small window for a download that came from the browser: progress, speed
+// and time left, with pause and cancel (open when done).
 export component DownloadPopup inherits Window {
     title: "Ferry";
     icon: @image-url("../assets/logo-256.png");
     no-frame: true;
-    always-on-top: true;
+    // On top only as it opens (it comes from the browser, which has the
+    // focus), then a normal window the browser can cover.
+    property <bool> pinned: true;
+    always-on-top: root.pinned;
+    Timer { interval: 1200ms; running: root.pinned; triggered => { root.pinned = false; } }
     width: 384px;
     height: 196px;
     background: Theme.bg;
@@ -3347,20 +3351,21 @@ export component DownloadPopup inherits Window {
             }
             Bar { height: 6px; value: root.task.state == 4 ? 1 : root.task.progress; tint: Theme.state-color(root.task.state); }
             Text { text: root.detail; font-family: Theme.mono; font-size: 11px; color: Theme.faint; overflow: elide; }
+            // Like ABDM: what to do on the left, Cancel / Close on the right.
             HorizontalLayout {
-                alignment: end;
                 spacing: 8px;
-                if root.task.state <= 2 : Btn { ghost: true; icon: "\u{E711}"; text: @tr("Cancel"); clicked => { root.cancel(); } }
                 if root.task.state <= 2 : Btn {
                     primary: true;
                     icon: root.task.state == 2 ? "\u{E768}" : "\u{E769}";
                     text: root.task.state == 2 ? @tr("Resume") : @tr("Pause");
                     clicked => { root.toggle(); }
                 }
-                if root.task.state == 3 : Btn { ghost: true; text: @tr("Close"); clicked => { root.close(); } }
                 if root.task.state == 3 : Btn { primary: true; icon: "\u{E72C}"; text: @tr("Retry"); clicked => { root.retry(); } }
-                if root.task.state == 4 : Btn { icon: "\u{E838}"; text: @tr("Open folder"); clicked => { root.open-folder(); } }
                 if root.task.state == 4 : Btn { primary: true; icon: "\u{E8E5}"; text: @tr("Open"); clicked => { root.open(); } }
+                if root.task.state == 4 : Btn { icon: "\u{E838}"; text: @tr("Open folder"); clicked => { root.open-folder(); } }
+                Rectangle { horizontal-stretch: 1; }
+                if root.task.state <= 2 : Btn { ghost: true; icon: "\u{E711}"; text: @tr("Cancel"); clicked => { root.cancel(); } }
+                if root.task.state >= 3 : Btn { ghost: true; text: @tr("Close"); clicked => { root.close(); } }
             }
         }
     }
@@ -3373,7 +3378,10 @@ export component AddWindow inherits Window {
     title: "Ferry";
     icon: @image-url("../assets/logo-256.png");
     no-frame: true;
-    always-on-top: true;
+    // On top only as it opens, then a normal window (see DownloadPopup).
+    property <bool> pinned: true;
+    always-on-top: root.pinned;
+    Timer { interval: 1200ms; running: root.pinned; triggered => { root.pinned = false; } }
     width: 440px;
     height: root.conflict > 0 ? 286px : 244px;
     background: Theme.bg;
@@ -3517,10 +3525,11 @@ export component AddWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: 8px;
+                    // Like ABDM: what to do on the left, Cancel on its own on the right.
                     Btn { height: 32px; ghost: true; icon: "\u{E710}"; text: @tr("Add paused"); clicked => { root.add(); } }
+                    Btn { height: 32px; primary: true; icon: "\u{E896}"; text: @tr("Download"); clicked => { root.download(); } }
                     Rectangle { horizontal-stretch: 1; }
                     Btn { height: 32px; text: @tr("Cancel"); clicked => { root.cancel(); } }
-                    Btn { height: 32px; primary: true; icon: "\u{E896}"; text: @tr("Download"); clicked => { root.download(); } }
                 }
             }
         }

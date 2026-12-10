@@ -61,20 +61,21 @@ async function cookiesFor(url) {
   }
 }
 
-async function payload(urls, filename = "", referrer = "", size = 0) {
+async function payload(urls, filename = "", referrer = "", size = 0, cookies = null) {
   return {
     urls,
     size: size > 0 ? size : 0,
     filename: (filename || "").split(/[\\/]/).pop(),
     referrer,
-    cookies: urls.length === 1 ? await cookiesFor(urls[0]) : "",
+    cookies: urls.length === 1 ? (cookies ?? (await cookiesFor(urls[0]))) : "",
     userAgent: navigator.userAgent,
   };
 }
 
-/** Sends links to Ferry, starting it if needed. True when Ferry took them. */
-async function sendToFerry(urls, filename, referrer, size = 0, caught = false) {
-  const body = await payload(urls, filename, referrer, size);
+/** Sends links to Ferry, starting it if needed. True when Ferry took them.
+ *  `cookies`: the link's cookies when they were already read. */
+async function sendToFerry(urls, filename, referrer, size = 0, caught = false, cookies = null) {
+  const body = await payload(urls, filename, referrer, size, cookies);
   // A download the browser already started: Ferry fetches it as it is,
   // without a debrid service.
   body.caught = caught;
@@ -98,32 +99,37 @@ const catchable = (url) => /^(https?|ftp):/i.test(url || "");
 // browser check (Cloudflare). Those stay with the browser, whose download is
 // already running. Ferry asks for the first byte with the browser's cookies;
 // an older Ferry (or no answer) means yes, as before.
-async function worksForFerry(item, url) {
-  const r = await call(
-    "/probe",
-    { url, cookies: await cookiesFor(url), referrer: item.referrer || "", userAgent: navigator.userAgent },
-    6000,
-  );
-  return !r || r.ok !== false;
+function probe(item, url, cookies) {
+  return call("/probe", { url, cookies, referrer: item.referrer || "", userAgent: navigator.userAgent }, 6000);
 }
 
+/** Take this download? The answer, with the link's cookies (read once). */
 async function shouldCatch(item) {
   const url = item.finalUrl || item.url;
   // blob:, data: and similar are made inside the page: only the browser has them.
-  if (!catchable(url)) return false;
+  if (!catchable(url)) return { yes: false };
   if (skip.has(url)) {
     skip.delete(url);
-    return false;
+    return { yes: false };
   }
   const { enabled } = await settings();
-  return enabled && (await ferryReady()) && (await worksForFerry(item, url));
+  if (!enabled) return { yes: false };
+  const cookies = await cookiesFor(url);
+  // The probe's answer also says Ferry is there: no separate /ping first.
+  let r = await probe(item, url, cookies);
+  if (!r) {
+    // No answer: Ferry is closed (start it if allowed) or too old for /probe.
+    if (!(await ferryReady())) return { yes: false };
+    r = await probe(item, url, cookies);
+  }
+  return { yes: !r || r.ok !== false, cookies };
 }
 
-async function takeOver(item) {
+async function takeOver(item, cookies = null) {
   const url = item.finalUrl || item.url;
   try { await api.downloads.cancel(item.id); } catch {}
   try { await api.downloads.erase({ id: item.id }); } catch {}
-  const ok = await sendToFerry([url], item.filename, item.referrer || "", item.totalBytes || item.fileSize || 0, true);
+  const ok = await sendToFerry([url], item.filename, item.referrer || "", item.totalBytes || item.fileSize || 0, true, cookies);
   if (!ok) {
     // Ferry went away in the meantime: let the browser have it after all.
     skip.add(url);
@@ -135,9 +141,9 @@ if (api.downloads.onDeterminingFilename) {
   // Chromium: decide before the file is written and before any "Save as"
   // dialog, so nothing flashes in the browser.
   api.downloads.onDeterminingFilename.addListener((item, suggest) => {
-    shouldCatch(item).then((yes) => {
+    shouldCatch(item).then(({ yes, cookies }) => {
       if (yes) {
-        takeOver(item);
+        takeOver(item, cookies);
       } else {
         suggest();
       }
@@ -148,8 +154,9 @@ if (api.downloads.onDeterminingFilename) {
   // Firefox has no onDeterminingFilename: take it over as soon as it starts.
   api.downloads.onCreated.addListener(async (item) => {
     if (item.state !== "in_progress") return;
-    if (await shouldCatch(item)) {
-      await takeOver(item);
+    const { yes, cookies } = await shouldCatch(item);
+    if (yes) {
+      await takeOver(item, cookies);
       try { await api.downloads.removeFile(item.id); } catch {}
     }
   });
