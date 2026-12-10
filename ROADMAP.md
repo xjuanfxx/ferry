@@ -198,6 +198,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Sonidos propios al extraer (tres notas que suben, Mi-Sol#-Si) y al fallar (dos notas graves a medio tono), sintetizados como los demás.
 - [x] El difuminado arriba y abajo de Ajustes usa el color del diálogo (antes se veía una franja más clara).
 - [ ] Reanudar una extracción cortada al cerrar Ferry.
+- [ ] Ajustes: el difuminado al hacer scroll aún se ve raro (0.2.0): arriba el texto se corta en seco bajo las pestañas y abajo se nota el borde del área. Revisar alto del degradado, dónde empieza el recorte y que se funda con el color real de la tarjeta.
 - [ ] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar` y luego su contenido) y `.gz`, `.bz2`, `.xz` sueltos.
 - [x] Al quitar una descarga con «Borrar también los archivos del disco», se borran para siempre en lugar de ir a la papelera (el aviso dice que no se puede deshacer). Ya no se usa la librería `trash`.
 
