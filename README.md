@@ -136,6 +136,14 @@ Measured on an 8-core PC (CPU as a share of the whole machine):
 
 Ferry's own private memory is 11–13 MB; the rest of its working set is shared Windows code.
 
+**Extracting is the heavy part.** While an archive is being extracted, the bundled 7-Zip runs on its own and uses far more than Ferry. Measured on the same PC (i5-10300H, 8 threads, NVMe), a 573 MiB 7z that unpacks to 1 GiB:
+
+| | Time | 7-Zip CPU (average / peak) | 7-Zip memory (peak) |
+|---|---|---|---|
+| Extracting, as Ferry does it today | 4.1 s | 33% / 71% | up to 1.6 GB |
+
+It's over in seconds and 7-Zip closes when it's done. Two archives that finish downloading together are extracted at the same time, each with its own 7-Zip. Lighter extraction (one at a time, fewer threads, low priority) is [on the roadmap](ROADMAP.md); you can turn extraction off in *Settings → Downloads*.
+
 ## 🛠️ Build
 
 <details>
