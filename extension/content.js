@@ -25,26 +25,30 @@
   let label = null;
   function build() {
     host = document.createElement("ferry-video-button");
-    host.style.cssText = "all:initial;position:fixed;z-index:2147483647;top:0;left:0;display:none;";
+    host.style.cssText = "all:initial;position:fixed;z-index:2147483647;top:0;left:0;display:none;will-change:transform;";
     const root = host.attachShadow({ mode: "closed" });
+    // Only opacity and transform change (the GPU does those without laying
+    // the page out again), and no blur behind it: smooth over a playing video.
     root.innerHTML = `<style>
+      .w { position: relative; width: 26px; height: 26px; font: 600 12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
       button {
-        all: initial; box-sizing: border-box; cursor: pointer;
-        display: inline-flex; align-items: center; height: 26px; padding: 0 3px;
-        border-radius: 999px; border: 1px solid #e8b26a55;
-        background: #0c0c0ee0; color: #ededef; backdrop-filter: blur(8px);
-        font: 600 12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-        box-shadow: 0 4px 14px #0006; transition: background .12s, transform .08s;
+        all: initial; box-sizing: border-box; cursor: pointer; position: absolute; inset: 0;
+        display: grid; place-items: center; border-radius: 50%;
+        background: #0c0c0e; border: 1px solid #e8b26a66; box-shadow: 0 3px 10px #0006;
       }
-      button:hover, button.busy { background: #1a1712f0; border-color: #e8b26a; padding-right: 10px; }
-      button:active { transform: scale(.96); }
-      .ic { flex: none; width: 18px; height: 18px; border-radius: 999px; display: grid; place-items: center; background: #e8b26a; color: #17130c; }
+      .ic { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #e8b26a; color: #17130c; transition: transform .1s ease-out; }
+      button:active .ic { transform: scale(.88); }
       svg { width: 11px; height: 11px; }
-      /* Only the icon until the pointer is on it. */
-      .t { max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width .18s ease, margin .18s ease; }
-      button:hover .t, button.busy .t { max-width: 160px; margin-left: 6px; }
-    </style><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span><span class="t"></span></button>`;
-    btn = root.querySelector("button");
+      .t {
+        position: absolute; right: 30px; top: 0; height: 26px; padding: 0 10px; box-sizing: border-box;
+        display: flex; align-items: center; white-space: nowrap; border-radius: 13px;
+        background: #0c0c0e; color: #ededef; border: 1px solid #e8b26a66; box-shadow: 0 3px 10px #0006;
+        opacity: 0; transform: translate3d(6px, 0, 0); pointer-events: none;
+        transition: opacity .12s ease-out, transform .12s ease-out; will-change: opacity, transform;
+      }
+      .w:hover .t, .w.busy .t { opacity: 1; transform: none; pointer-events: auto; cursor: pointer; }
+    </style><div class="w"><span class="t"></span><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span></button></div>`;
+    btn = root.querySelector(".w");
     label = root.querySelector(".t");
     label.textContent = T.get;
     btn.addEventListener("mouseenter", () => clearTimeout(hideTimer));
@@ -61,13 +65,15 @@
     current = null;
   }
 
+  // Moved with a transform, and only when it changes.
+  let at = "";
   function place(v) {
     const r = v.getBoundingClientRect();
-    host.style.display = "block";
-    // Right edge stays put while the label grows to the left.
-    host.style.left = "auto";
-    host.style.right = Math.max(4, innerWidth - Math.min(r.right, innerWidth) + 10) + "px";
-    host.style.top = Math.max(4, r.top + 10) + "px";
+    const x = Math.round(Math.max(4, Math.min(r.right, innerWidth) - 36));
+    const y = Math.round(Math.max(4, r.top + 10));
+    const t = `translate3d(${x}px,${y}px,0)`;
+    if (t !== at) host.style.transform = at = t;
+    if (host.style.display !== "block") host.style.display = "block";
   }
 
   // Big enough and on screen: not thumbnails or hidden players.
