@@ -8,6 +8,7 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-0b0b0d?style=flat-square"></a>
   <a href="https://github.com/sponsors/xjuanfxx"><img alt="Sponsor on GitHub" src="https://img.shields.io/badge/sponsor-GitHub-db61a2?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://ko-fi.com/xjuanfx"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/support-Ko--fi-ff5e5b?style=flat-square&logo=kofi&logoColor=white"></a>
+  <a href="https://liberapay.com/xjuanfx"><img alt="Support on Liberapay" src="https://img.shields.io/badge/support-Liberapay-f6c915?style=flat-square&logo=liberapay&logoColor=black"></a>
 </p>
 
 <h3 align="center">
@@ -178,6 +179,7 @@ Ferry is free and stays free. If it saves you time, you can help keep it going:
 
 - [GitHub Sponsors](https://github.com/sponsors/xjuanfxx)
 - [Ko-fi](https://ko-fi.com/xjuanfx)
+- [Liberapay](https://liberapay.com/xjuanfx)
 
 A star, a bug report or telling a friend helps too.
 
