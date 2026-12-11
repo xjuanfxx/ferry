@@ -30,16 +30,19 @@
     root.innerHTML = `<style>
       button {
         all: initial; box-sizing: border-box; cursor: pointer;
-        display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px 0 10px;
-        border-radius: 999px; border: 1px solid #e8b26a66;
-        background: #0c0c0ee8; color: #ededef; backdrop-filter: blur(8px);
-        font: 600 12.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-        box-shadow: 0 6px 22px #0007; transition: background .12s, transform .08s, opacity .15s;
+        display: inline-flex; align-items: center; height: 26px; padding: 0 3px;
+        border-radius: 999px; border: 1px solid #e8b26a55;
+        background: #0c0c0ee0; color: #ededef; backdrop-filter: blur(8px);
+        font: 600 12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        box-shadow: 0 4px 14px #0006; transition: background .12s, transform .08s;
       }
-      button:hover { background: #1a1712f0; border-color: #e8b26a; }
-      button:active { transform: scale(.97); }
-      .ic { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; background: #e8b26a; color: #17130c; }
-      svg { width: 12px; height: 12px; }
+      button:hover, button.busy { background: #1a1712f0; border-color: #e8b26a; padding-right: 10px; }
+      button:active { transform: scale(.96); }
+      .ic { flex: none; width: 18px; height: 18px; border-radius: 999px; display: grid; place-items: center; background: #e8b26a; color: #17130c; }
+      svg { width: 11px; height: 11px; }
+      /* Only the icon until the pointer is on it. */
+      .t { max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width .18s ease, margin .18s ease; }
+      button:hover .t, button.busy .t { max-width: 160px; margin-left: 6px; }
     </style><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span><span class="t"></span></button>`;
     btn = root.querySelector("button");
     label = root.querySelector(".t");
@@ -61,13 +64,17 @@
   function place(v) {
     const r = v.getBoundingClientRect();
     host.style.display = "block";
-    const w = btn.offsetWidth || 110;
-    host.style.left = Math.max(4, Math.min(r.right, innerWidth) - w - 12) + "px";
-    host.style.top = Math.max(4, r.top + 12) + "px";
+    // Right edge stays put while the label grows to the left.
+    host.style.left = "auto";
+    host.style.right = Math.max(4, innerWidth - Math.min(r.right, innerWidth) + 10) + "px";
+    host.style.top = Math.max(4, r.top + 10) + "px";
   }
 
   // Big enough and on screen: not thumbnails or hidden players.
   function usable(v) {
+    // Hover previews in lists (YouTube's home, and any video inside a link):
+    // the button would send the list page, not that video.
+    if (v.closest("a[href], ytd-video-preview, #inline-player, ytd-thumbnail, ytd-rich-grid-media")) return false;
     const r = v.getBoundingClientRect();
     return r.width >= 220 && r.height >= 120 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(v).visibility !== "hidden";
   }
@@ -104,7 +111,11 @@
     },
     { passive: true },
   );
-  addEventListener("scroll", () => current && host && place(current), { passive: true });
+  // Any scroll (the page or a panel inside it, like Instagram's reels):
+  // the video moves under the button, so hide it until the pointer moves.
+  document.addEventListener("scroll", () => !busy && hide(), { capture: true, passive: true });
+  addEventListener("wheel", () => !busy && hide(), { passive: true });
+  addEventListener("resize", () => !busy && hide(), { passive: true });
   document.addEventListener("fullscreenchange", hide);
 
   async function send(e) {
@@ -122,9 +133,11 @@
       const r = await api.runtime.sendMessage({ cmd: "video", url, referrer });
       ok = !!(r && r.ok);
     } catch {}
+    btn.classList.add("busy");
     label.textContent = ok ? T.sent : T.off;
     setTimeout(() => {
       busy = false;
+      btn.classList.remove("busy");
       label.textContent = T.get;
       if (!current) hide();
     }, 1800);
