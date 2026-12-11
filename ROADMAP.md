@@ -232,6 +232,8 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] HLS/DASH en cualquier página: la extensión ve los `.m3u8`/`.mpd` que carga la pestaña y los ofrece en el popup.
 - [x] Extensión 0.2.0: «Descargar vídeo con Ferry» en el clic derecho (página, vídeo, enlace) y «Vídeo de la página» en el popup. Si algún día se publica en las tiendas, esa parte no va (la tienda de Chrome prohíbe descargar de YouTube).
 - [x] Errores en palabras: vídeo privado, por edad, no disponible en tu país, hace falta iniciar sesión, yt-dlp desactualizado.
+- [ ] **Detección más rápida**: hoy cada vídeo pregunta a yt-dlp dos veces (`-J` para el diálogo y otra al descargar). Guardar el JSON de `-J` y descargar con `--load-info-json` (sin volver a extraer), empezar a preguntar en cuanto la extensión muestra el botón sobre un vídeo, y guardar unos minutos lo ya preguntado.
+- [ ] **Presets**: perfiles guardados («Mejor MP4», «1080p», «Solo audio MP3»…) y uno predeterminado. Con uno elegido, «Descargar» (en Ferry, el botón sobre los vídeos o el popup) empieza al momento sin abrir el diálogo; el diálogo queda para «Elegir calidad…». El botón sobre los vídeos podría ofrecer los presets al pasar el ratón.
 - Presentación: «vídeo de sitios web», sin nombrar YouTube en el README, el sitio ni las capturas. Licencias: yt-dlp es dominio público (Unlicense); ffmpeg (GPL) se baja aparte, no va dentro de Ferry.
 
 ### Fase 5 — Control avanzado
