@@ -3668,6 +3668,14 @@ fn main() {
                 save_settings(&cfg_dir, &s);
             }
 
+            // Video pages (with the video add-on): the video dialog asks what
+            // to get. No duplicate check: the page's address says nothing
+            // about the file ("watch"), and yt-dlp never overwrites.
+            let (vids, urls): (Vec<String>, Vec<String>) =
+                urls.into_iter().partition(|u| name.is_none() && video::installed() && video::candidate(u) && !aria2::debrid_candidate(u));
+            if !vids.is_empty() {
+                queue_videos(&ui, vids.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort }).collect());
+            }
             // Split into new links and links that were already downloaded.
             let mut fresh = vec![];
             let mut conflicts = VecDeque::new();
@@ -3691,12 +3699,6 @@ fn main() {
                 torrent::is_file(u)
                     && std::fs::read(torrent::path_of(u)).ok().and_then(|d| torrent::parse(&d)).is_some_and(|t| t.files.len() > 1)
             });
-            // Video pages (with the video add-on): the video dialog asks what to get.
-            let (vids, fresh): (Vec<String>, Vec<String>) =
-                fresh.into_iter().partition(|u| name.is_none() && video::installed() && video::candidate(u) && !aria2::debrid_candidate(u));
-            if !vids.is_empty() {
-                queue_videos(&ui, vids.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort }).collect());
-            }
             if !fresh.is_empty() {
                 send_adds(&tx, fresh, &name, conns, &dir, sort, false, false);
             }

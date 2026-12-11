@@ -258,7 +258,7 @@ fn num(v: &serde_json::Value, k: &str) -> u64 {
 pub fn probe(url: &str) -> Result<Probe, String> {
     let bin = ytdlp().ok_or("no yt-dlp")?;
     let mut cmd = quiet(&bin);
-    cmd.args(["--ignore-config", "-J", "--flat-playlist", "--no-warnings", "--no-colors"]).args(headers_args(url)).arg("--").arg(url);
+    cmd.args(["--ignore-config", "--encoding", "utf-8", "-J", "--flat-playlist", "--no-warnings", "--no-colors"]).args(headers_args(url)).arg("--").arg(url);
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| error_text(&String::from_utf8_lossy(&out.stderr)))?;
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -311,7 +311,9 @@ pub fn probe(url: &str) -> Result<Probe, String> {
 
 /// yt-dlp's error, in words where we know it.
 pub fn error_text(stderr: &str) -> String {
-    let line = stderr.lines().rev().find(|l| l.starts_with("ERROR:")).unwrap_or_else(|| stderr.lines().last().unwrap_or("")).trim_start_matches("ERROR:").trim();
+    // Ferry's own progress lines (FERRYPP…) say nothing about the error.
+    let mut lines = stderr.lines().filter(|l| !l.starts_with("FERRY") && !l.trim().is_empty());
+    let line = stderr.lines().rev().find(|l| l.starts_with("ERROR:")).or_else(|| lines.next_back()).unwrap_or("").trim_start_matches("ERROR:").trim();
     let l = line.to_ascii_lowercase();
     let known: [(&str, &str, &str); 12] = [
         ("private video", "This video is private.", "Este vídeo es privado."),
@@ -471,7 +473,9 @@ fn start(r: &Rec) {
     let Some(bin) = ytdlp() else { return };
     let opts = Opts::decode(&r.video);
     let mut cmd = quiet(&bin);
-    cmd.args(["--ignore-config", "--no-colors", "--newline", "--no-simulate", "--progress", "--no-playlist", "--continue", "--no-overwrites"])
+    // UTF-8 out: otherwise names come in the console's code page and a
+    // title with "•" or an emoji breaks the file name Ferry reads back.
+    cmd.args(["--ignore-config", "--encoding", "utf-8", "--no-colors", "--newline", "--no-simulate", "--progress", "--no-playlist", "--continue", "--no-overwrites"])
         .args(["--print", "after_move:FERRYFILE %(filepath)s"])
         .args(["--progress-template", "download:FERRYP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.status)s"])
         .args(["--progress-template", "postprocess:FERRYPP %(progress.status)s"])
@@ -490,6 +494,7 @@ fn start(r: &Rec) {
     }
     cmd.arg("--").arg(&r.url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let gid = r.gid.clone();
+    let (out_id, out_dir) = (r.out.clone(), r.dir.clone());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -514,7 +519,17 @@ fn start(r: &Rec) {
         });
         let mut file = String::new();
         if let Some(o) = out {
-            for line in BufReader::new(o).lines().map_while(Result::ok) {
+            // Lossy: one odd byte must not stop the reading (and with it
+            // the progress and the file name).
+            let mut rd = BufReader::new(o);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match rd.read_until(b'\n', &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
                 if let Some(p) = line.strip_prefix("FERRYFILE ") {
                     file = p.trim().to_string();
                 } else if line.starts_with("FERRYPP ") {
@@ -564,6 +579,22 @@ fn start(r: &Rec) {
             s.retain(|g| g != &gid);
             was
         });
+        // Finished but its name didn't come through: the file with the
+        // site's id in its name.
+        if file.is_empty() && status.as_ref().is_ok_and(|s| s.success()) && !out_id.is_empty() {
+            let tag = format!("[{out_id}].");
+            if let Ok(rd) = std::fs::read_dir(&out_dir) {
+                file = rd
+                    .filter_map(|e| e.ok())
+                    .filter(|e| {
+                        let n = e.file_name().to_string_lossy().to_string();
+                        n.contains(&tag) && !n.ends_with(".part") && !n.ends_with(".ytdl") && !n.contains(".temp.")
+                    })
+                    .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+                    .map(|e| e.path().to_string_lossy().to_string())
+                    .unwrap_or_default();
+            }
+        }
         let end = if stopped.unwrap_or(false) {
             End::Stopped
         } else if status.is_ok_and(|s| s.success()) && !file.is_empty() {
@@ -858,5 +889,6 @@ mod tests {
     fn errors_in_words() {
         assert_eq!(error_text("WARNING: x\nERROR: [youtube] abc: Private video. Sign in"), "This video is private.");
         assert_eq!(error_text("ERROR: something odd"), "something odd");
+        assert_eq!(error_text("Traceback\nUnicodeEncodeError: x\nFERRYPP finished\n"), "UnicodeEncodeError: x");
     }
 }
