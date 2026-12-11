@@ -783,3 +783,9 @@ msgstr "Otro Chromium"
 
 msgid "Other Firefox-based"
 msgstr "Otro basado en Firefox"
+
+msgid "1. In the browser's address bar, paste this page (it's copied, Ctrl+V):"
+msgstr "1. En la barra de direcciones del navegador, pega esta página (está copiada, Ctrl+V):"
+
+msgid "2. Turn on “Developer mode”, click “Load unpacked” and pick this folder:"
+msgstr "2. Activa el «Modo de desarrollador», haz clic en «Cargar descomprimida» y elige esta carpeta:"

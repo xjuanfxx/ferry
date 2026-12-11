@@ -1739,6 +1739,9 @@ component SettingsDialog inherits Modal {
     in property <int> ext-browser: -1;
     in property <bool> ext-ff;
     in property <bool> ext-opened;
+    // The extensions page to paste (Chromium browsers).
+    in property <string> ext-page;
+    callback ext-copy-page();
     in property <bool> upd-busy;
     in property <int> upd-state; // 0 not checked · 1 up to date · 2 new version · 3 failed
     in property <string> upd-text;
@@ -1861,14 +1864,42 @@ component SettingsDialog inherits Modal {
                             VerticalLayout {
                                 padding: 14px;
                                 spacing: 8px;
+                                // Chromium browsers won't open their extensions page
+                                // from outside: step 1 is pasting its address.
+                                if !root.ext-ff : Text {
+                                    text: @tr("1. In the browser's address bar, paste this page (it's copied, Ctrl+V):");
+                                    wrap: word-wrap;
+                                    font-size: 13px;
+                                    color: Theme.text;
+                                }
+                                if !root.ext-ff : HorizontalLayout {
+                                    spacing: 6px;
+                                    Rectangle {
+                                        height: 32px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 6px;
+                                        background: Theme.input;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        Text {
+                                            x: 10px;
+                                            width: parent.width - 20px;
+                                            text: root.ext-page;
+                                            font-family: Theme.mono;
+                                            font-size: 11.5px;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                    TextBtn { text: @tr("Copy"); icon: "\u{E8C8}"; clicked => { root.ext-copy-page(); } }
+                                }
                                 Text {
                                     text: root.ext-ff
                                         ? (root.ext-opened
                                             ? @tr("Firefox opened its debugging page. Click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until Firefox closes):")
                                             : @tr("In your browser, open about:debugging#/runtime/this-firefox, click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until the browser closes):"))
-                                        : (root.ext-opened
-                                            ? @tr("The browser opened its extensions page. Turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):")
-                                            : @tr("In your browser, open its extensions page (chrome://extensions works in most), turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):"));
+                                        : @tr("2. Turn on “Developer mode”, click “Load unpacked” and pick this folder:");
                                     wrap: word-wrap;
                                     font-size: 13px;
                                     color: Theme.text;
@@ -2860,6 +2891,8 @@ export component AppWindow inherits Window {
     in property <[ExtRow]> ext-rows;
     in property <bool> ext-ff;
     in property <bool> ext-opened;
+    in property <string> ext-page;
+    callback ext-copy-page();
     in property <bool> upd-busy;
     in property <int> upd-state;
     in property <string> upd-text;
@@ -3598,6 +3631,8 @@ export component AppWindow inherits Window {
         ext-rows: root.ext-rows;
         ext-ff: root.ext-ff;
         ext-opened: root.ext-opened;
+        ext-page: root.ext-page;
+        ext-copy-page => { root.ext-copy-page(); }
         upd-busy: root.upd-busy;
         upd-state: root.upd-state;
         upd-text: root.upd-text;

@@ -2843,9 +2843,13 @@ fn main() {
             match extension::unpack(&dir, ff) {
                 Ok(path) => {
                     let p = path.to_string_lossy().to_string();
+                    // Chromium: the page comes first (it can't be opened from
+                    // here), so that is what gets copied; Firefox: the folder.
+                    let page = if ff { String::new() } else { known.map(extension::page).unwrap_or("chrome://extensions").to_string() };
                     if let Ok(mut c) = arboard::Clipboard::new() {
-                        let _ = c.set_text(p.clone());
+                        let _ = c.set_text(if page.is_empty() { p.clone() } else { page.clone() });
                     }
+                    ui.set_ext_page(page.into());
                     ui.set_ext_path(p.clone().into());
                     EXT_DIR.with(|d| *d.borrow_mut() = p);
                     ui.set_ext_browser(b);
@@ -2859,6 +2863,15 @@ fn main() {
                     ui.set_ext_browser(-1);
                     ui.set_ext_status(e.into());
                 }
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_ext_copy_page(move || {
+            let page = w.unwrap().get_ext_page().to_string();
+            if let Ok(mut c) = arboard::Clipboard::new() {
+                let _ = c.set_text(page);
             }
         });
     }
