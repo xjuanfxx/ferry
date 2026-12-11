@@ -1751,8 +1751,8 @@ component SettingsDialog inherits Modal {
     // Changes apply when the dialog closes, however it closes.
     dismiss => { root.save(); }
     // How much of the tab is hidden, and how far down it is scrolled (0…1).
-    // (The 20px under the last line only count once the tab scrolls anyway.)
-    property <length> hidden: max(0px, body.preferred-height - 20px - fl.height);
+    // (The 40px under the last line only count once the tab scrolls anyway.)
+    property <length> hidden: max(0px, body.preferred-height - 40px - fl.height);
     property <bool> scrolls: root.hidden > 1px;
     property <float> scrolled: root.scrolls ? clamp(-fl.content-y / root.hidden, 0, 1) : 0;
     changed tab => { fl.content-y = 0; }
@@ -1778,7 +1778,7 @@ component SettingsDialog inherits Modal {
                     alignment: start;
                     width: parent.width;
                     // Room so the last line can scroll clear of the bottom fade.
-                    padding-bottom: 20px;
+                    padding-bottom: 40px;
                     if root.tab == 2 : VerticalLayout {
                         spacing: 10px;
                         // Is the extension talking to Ferry?
@@ -2275,8 +2275,11 @@ component SettingsDialog inherits Modal {
             }
             Rectangle {
                 y: parent.height - self.height;
-                height: 48px;
-                background: @linear-gradient(0deg, root.card 0%, root.card.transparentize(15%) 25%, root.card.transparentize(55%) 55%, root.card.transparentize(85%) 80%, root.card.transparentize(100%) 100%);
+                // About four rows, falling off evenly: a fade of one or two
+                // rows just made the last row look greyed out (disabled),
+                // not like the list carries on below.
+                height: 104px;
+                background: @linear-gradient(0deg, root.card 0%, root.card.transparentize(10%) 10%, root.card.transparentize(35%) 35%, root.card.transparentize(62%) 62%, root.card.transparentize(85%) 85%, root.card.transparentize(100%) 100%);
                 opacity: root.scrolls && root.scrolled < 0.99 ? 1 : 0;
                 animate opacity { duration: 150ms; }
             }

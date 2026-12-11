@@ -1611,8 +1611,8 @@ fn item_url(gid: &str) -> Option<String> {
     ST.with(|s| s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.gid == gid).map(|i| i.url.clone())))
 }
 
-/// Minimizes a popup. Popups have no taskbar button, so give it one first:
-/// otherwise there'd be nothing to click to bring it back.
+/// Minimizes a popup (it has a taskbar button to bring it back; set again
+/// here in case the native window was not ready when it opened).
 pub fn minimize_popup<T: ComponentHandle>(c: &T) {
     #[cfg(windows)]
     {
@@ -1646,12 +1646,14 @@ fn native_setup<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool)
                     use slint::winit_030::winit::window::Icon;
                     win.set_undecorated_shadow(true);
                     win.set_corner_preference(CornerPreference::Round);
-                    if popup {
-                        win.set_skip_taskbar(true);
-                    } else if let Ok(icon) = Icon::from_resource(1, None) {
-                        // Taskbar and Alt+Tab icon, from the icon built into the exe (resource 1).
+                    // Taskbar and Alt+Tab icon, from the icon built into the exe
+                    // (resource 1). Browser windows get one too: each is its own
+                    // window ("file.zip — Ferry"), so one that ended up behind
+                    // another app can be brought back from the taskbar.
+                    if let Ok(icon) = Icon::from_resource(1, None) {
                         win.set_taskbar_icon(Some(icon));
                     }
+                    win.set_skip_taskbar(false);
                     if let Ok(h) = win.window_handle() {
                         if let RawWindowHandle::Win32(h) = h.as_raw() {
                             let kind = if popup { chrome::Kind::Popup } else { chrome::Kind::Main };
