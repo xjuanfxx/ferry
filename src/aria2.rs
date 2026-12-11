@@ -81,6 +81,9 @@ pub enum Cmd {
     /// `sort_base`: the download folder when category subfolders are on, so a
     /// name that only the debrid service knows still lands in the right one.
     Add { urls: Vec<String>, name: Option<String>, conns: u32, dir: String, overwrite: bool, paused: bool, sort_base: Option<String> },
+    /// A video from a website, run by yt-dlp (see video.rs). `opts` as
+    /// video::Opts::encode, `total` its approximate size (0 = unknown).
+    AddVideo { url: String, id: String, title: String, dir: String, opts: String, total: u64, paused: bool },
     /// A debrid service answered for the placeholder `ph` (see debrid.rs).
     Resolved { ph: String, job: Job, outcome: crate::debrid::Outcome },
     /// How many downloads run at the same time.
@@ -141,7 +144,7 @@ pub static PROXY_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// only so automatic tries and Retry still send its cookies. Never saved.
 static KEPT: std::sync::Mutex<Vec<(String, crate::browser::Extra)>> = std::sync::Mutex::new(Vec::new());
 
-fn browser_extra(url: &str) -> Option<crate::browser::Extra> {
+pub(crate) fn browser_extra(url: &str) -> Option<crate::browser::Extra> {
     let mut k = KEPT.lock().ok()?;
     if let Some(x) = crate::browser::take_extra(url) {
         k.retain(|(u, _)| u != url);
@@ -706,7 +709,7 @@ fn failed(hist: &mut History, gid: String, url: &str, dir: &str, name: String, c
 }
 
 /// Is this a link a debrid service might handle?
-fn debrid_candidate(url: &str) -> bool {
+pub(crate) fn debrid_candidate(url: &str) -> bool {
     let l = url.to_ascii_lowercase();
     crate::debrid::active() && (l.starts_with("http://") || l.starts_with("https://") || l.starts_with("magnet:")) && crate::debrid::wants(url)
 }
@@ -961,7 +964,12 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         Cmd::LimitItems(g, l) => Cmd::LimitItems(expand(hist, g), l),
         c => c,
     };
+    // Video downloads are yt-dlp's, not aria2's.
+    let Some(cmd) = crate::video::handle(hist, cmd) else { return };
     match cmd {
+        Cmd::AddVideo { url, id, title, dir, opts, total, paused } => {
+            crate::video::add(hist, &url, &id, &title, &dir, &crate::video::Opts::decode(&opts), total, paused);
+        }
         Cmd::Add { urls, name, conns, dir, overwrite, paused, sort_base } => {
             let single = urls.len() == 1;
             for u in urls {
@@ -1503,7 +1511,7 @@ fn drop_empty(folders: Vec<(String, String)>) {
     }
 }
 
-fn name_from_url(url: &str) -> String {
+pub(crate) fn name_from_url(url: &str) -> String {
     // A magnet: its display name (dn=), if it has one.
     if url.to_ascii_lowercase().starts_with("magnet:") {
         let dn = url.split(['?', '&']).find_map(|p| p.strip_prefix("dn=")).unwrap_or("");
@@ -1740,6 +1748,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             live.push(it);
         }
     }
+    ended.extend(crate::video::tick(hist));
     crate::notify::finished(group_notices(ended, hist));
     // Archives whose last part just finished: extract them (on their own thread).
     crate::extract::check(hist, &completed);
@@ -1752,7 +1761,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let present: HashSet<&str> = live.iter().map(|i| i.gid.as_str()).collect();
     let mut lost = false;
     for r in hist.recs.iter_mut() {
-        if !r.is_final() && r.status != "resolving" && r.status != "choosing" && !present.contains(r.gid.as_str()) {
+        if !r.is_final() && r.status != "resolving" && r.status != "choosing" && !crate::video::is_video(&r.gid) && !present.contains(r.gid.as_str()) {
             r.status = "error".into();
             r.error = "interrupted".into();
             r.finished = t;
@@ -1770,6 +1779,10 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     let mut done: Vec<&Rec> = hist.recs.iter().filter(|r| r.is_final()).collect();
     done.sort_by(|x, y| y.finished.cmp(&x.finished));
     let mut items = live;
+    let videos = crate::video::items(hist);
+    // Video downloads count in the total speed too.
+    let down = down + videos.iter().map(|v| v.speed).sum::<u64>();
+    items.extend(videos);
     // Links a debrid service is still working on.
     items.extend(hist.recs.iter().filter(|r| r.status == "resolving").map(|r| Item {
         gid: r.gid.clone(),
@@ -1999,6 +2012,7 @@ pub fn run_worker(
         }
     };
     let mut hist = History::load(data_dir.join("history.json"));
+    crate::video::restore(&mut hist);
     // Magnets still waiting for their files from the last run: ask again.
     if let Ok(mut m) = META.lock() {
         m.extend(hist.recs.iter().filter(|r| r.ask && !r.is_final() && r.status != "choosing").map(|r| r.gid.clone()));
@@ -2033,6 +2047,7 @@ pub fn run_worker(
                             }
                             if let Cmd::SetLimit(n) = c {
                                 limit = Some(n);
+                                crate::video::set_limit(n);
                             }
                             if let Cmd::SetProxy(p) = &c {
                                 proxy = Some(p.clone());
@@ -2086,6 +2101,7 @@ pub fn run_worker(
             }
         }
     }
+    crate::video::stop_all();
     hist.save();
     a.shutdown();
 }

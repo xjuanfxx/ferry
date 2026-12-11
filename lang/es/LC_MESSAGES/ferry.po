@@ -837,3 +837,51 @@ msgstr "Se queda cargada hasta que cierres el navegador; después, vuelve a carg
 
 msgid "File name:"
 msgstr "Nombre de archivo:"
+
+msgid "Looking for a video…"
+msgstr "Buscando un vídeo…"
+
+msgid "No video here"
+msgstr "No hay vídeo aquí"
+
+msgid "Download playlist"
+msgstr "Descargar lista"
+
+msgid "Download video"
+msgstr "Descargar vídeo"
+
+msgid "Asking yt-dlp what's on this page…"
+msgstr "Preguntando a yt-dlp qué hay en esta página…"
+
+msgid "VIDEOS"
+msgstr "VÍDEOS"
+
+msgid "Get"
+msgstr "Bajar"
+
+msgid "Audio only"
+msgstr "Solo audio"
+
+msgid "Quality"
+msgstr "Calidad"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Subtitles"
+msgstr "Subtítulos"
+
+msgid "Download as a file instead"
+msgstr "Descargar como archivo"
+
+msgid "Video from websites"
+msgstr "Vídeo de sitios web"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "With the add-on installed, links to video pages (pasted in New download or sent from the browser extension) ask which quality to get: video or audio only, MP4 or MKV, subtitles, and for playlists which videos. Downloads show in the list like any other: pause, resume, speed limit."
+msgstr "Con el complemento instalado, los enlaces a páginas de vídeo (pegados en Nueva descarga o enviados desde la extensión del navegador) preguntan qué calidad bajar: vídeo o solo audio, MP4 o MKV, subtítulos y, en listas, qué vídeos. Las descargas salen en la lista como cualquier otra: pausar, reanudar, límite de velocidad."
+
+msgid "It downloads yt-dlp (nightly builds, the ones its authors recommend) and ffmpeg from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 115 MB to download and 210 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to."
+msgstr "Descarga yt-dlp (las versiones nightly, las que recomiendan sus autores) y ffmpeg desde sus releases oficiales de GitHub, comprobados con sus checksums, a %LOCALAPPDATA%\\Ferry\\tools. Unos 115 MB de descarga y 210 MB en disco; Ferry sigue igual de ligero. yt-dlp se actualiza solo en segundo plano, porque los sitios cambian a menudo. Descarga solo lo que tengas derecho a descargar."

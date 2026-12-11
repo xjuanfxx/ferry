@@ -23,6 +23,7 @@ mod checksum;
 mod extract;
 mod autostart;
 mod theme;
+mod video;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -297,6 +298,8 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
     let st = state_of(i);
     let progress = progress_of(i);
     let status = match st {
+        0 if i.error == "merging" => tr("Joining video and audio…", "Uniendo vídeo y audio…"),
+        0 if i.error == "converting" => tr("Converting audio…", "Convirtiendo el audio…"),
         0 => tr("Downloading", "Descargando"),
         1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
         1 if i.error.starts_with("slot:") => waiting_for(&i.error[5..]),
@@ -378,6 +381,7 @@ fn done_text(i: &Item) -> String {
 fn source_of(i: &Item) -> String {
     match crate::debrid::Svc::from_id(&i.via) {
         Some(s) => s.name().to_string(),
+        None if i.via == "video" => tr("Video", "Vídeo"),
         None if !i.via.is_empty() => "Debrid".into(),
         None if i.torrent => "P2P".into(),
         None => String::new(),
@@ -434,6 +438,8 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             let hist = s.item_speeds.get(&i.gid);
             d.mode = 1;
             d.status = match st {
+                0 if i.error == "merging" => tr("Joining video and audio…", "Uniendo vídeo y audio…"),
+                0 if i.error == "converting" => tr("Converting audio…", "Convirtiendo el audio…"),
                 0 => tr("Downloading", "Descargando"),
                 1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
                 1 if i.error.starts_with("slot:") => waiting_for(&i.error[5..]),
@@ -1534,6 +1540,224 @@ fn cli_links() -> (Vec<String>, Option<String>) {
 }
 
 /// A download from the browser extension (or a second ferry.exe).
+// ---------- video from websites (see video.rs) ----------
+
+/// A video page's link waiting for its options in the video dialog.
+#[derive(Clone)]
+struct VideoJob {
+    url: String,
+    dir: String,
+    sort: bool,
+}
+
+thread_local! {
+    static VIDEO_Q: RefCell<VecDeque<VideoJob>> = const { RefCell::new(VecDeque::new()) };
+    /// The link the dialog shows, and what yt-dlp found there once it answered.
+    static VIDEO_CUR: RefCell<Option<(VideoJob, Option<video::Probe>)>> = const { RefCell::new(None) };
+    static VD_ENTRIES: Rc<VecModel<VEntry>> = Rc::new(VecModel::default());
+}
+
+/// Settings → Video: is the add-on there, and which yt-dlp.
+fn video_status(ui: &AppWindow) {
+    if !video::installed() {
+        ui.set_vid_state(0);
+        ui.set_vid_text(tr("Not installed · about {} MB to download", "No instalado · unos {} MB de descarga").replace("{}", &video::DOWNLOAD_MB.to_string()).into());
+        return;
+    }
+    ui.set_vid_state(2);
+    ui.set_vid_text(tr("Installed", "Instalado").into());
+    // Asking yt-dlp its version takes a moment: not on the UI thread.
+    let w = ui.as_weak();
+    std::thread::spawn(move || {
+        let v = video::version().unwrap_or_default();
+        let _ = w.upgrade_in_event_loop(move |ui| {
+            if ui.get_vid_state() == 2 && !v.is_empty() {
+                ui.set_vid_text(format!("{} · yt-dlp {v}", tr("Installed", "Instalado")).into());
+            }
+        });
+    });
+}
+
+fn saved_video_opts() -> video::Opts {
+    SETTINGS.with(|s| {
+        s.borrow().as_ref().and_then(|(s, _)| s.borrow().get("video").and_then(|v| v.as_str()).map(video::Opts::decode)).unwrap_or_default()
+    })
+}
+
+fn save_video_opts(o: &video::Opts) {
+    SETTINGS.with(|s| {
+        if let Some((s, dir)) = s.borrow().as_ref() {
+            let mut s = s.borrow_mut();
+            s["video"] = serde_json::json!(o.encode());
+            save_settings(dir, &s);
+        }
+    });
+}
+
+/// Video page links from New download or the extension: each one gets the
+/// video dialog, one after the other.
+fn queue_videos(ui: &AppWindow, jobs: Vec<VideoJob>) {
+    VIDEO_Q.with(|q| q.borrow_mut().extend(jobs));
+    if VIDEO_CUR.with(|c| c.borrow().is_none()) {
+        next_video(ui);
+    }
+}
+
+fn next_video(ui: &AppWindow) {
+    let Some(job) = VIDEO_Q.with(|q| q.borrow_mut().pop_front()) else {
+        VIDEO_CUR.with(|c| *c.borrow_mut() = None);
+        ui.set_show_video(false);
+        return;
+    };
+    ui.set_vd_loading(true);
+    ui.set_vd_error("".into());
+    ui.set_vd_link(job.url.clone().into());
+    VD_ENTRIES.with(|m| m.set_vec(vec![]));
+    ui.set_vd_entries(VD_ENTRIES.with(|m| ModelRc::from(m.clone())));
+    ui.set_show_video(true);
+    let url = job.url.clone();
+    VIDEO_CUR.with(|c| *c.borrow_mut() = Some((job, None)));
+    let w = ui.as_weak();
+    std::thread::spawn(move || {
+        let r = video::probe(&url);
+        let _ = w.upgrade_in_event_loop(move |ui| video_probed(&ui, &url, r));
+    });
+}
+
+fn duration_text(secs: u64) -> String {
+    if secs == 0 {
+        return String::new();
+    }
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
+/// yt-dlp answered for the link in the dialog.
+fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
+    let Some(job) = VIDEO_CUR.with(|c| c.borrow().as_ref().filter(|(j, _)| j.url == url).map(|(j, _)| j.clone())) else { return };
+    let p = match r {
+        Ok(p) => p,
+        Err(e) if e == "no video" || e == "empty playlist" => {
+            // Not a video page: a normal download, as before.
+            video_as_file(ui, &job);
+            next_video(ui);
+            return;
+        }
+        Err(e) => {
+            ui.set_vd_loading(false);
+            ui.set_vd_error(e.into());
+            return;
+        }
+    };
+    let o = saved_video_opts();
+    let mut quals = vec![tr("Best", "La mejor")];
+    let mut sizes = vec![if p.best > 0 { format!("≈ {}", human(p.best)) } else { String::new() }];
+    let mut pick = 0;
+    for (h, sz) in p.heights.iter().filter(|(h, _)| *h >= 144) {
+        quals.push(format!("{h}p"));
+        sizes.push(if *sz > 0 { format!("≈ {}", human(*sz)) } else { String::new() });
+        if o.height == *h {
+            pick = quals.len() - 1;
+        }
+    }
+    // Long lists don't fit: the best and the usual heights.
+    if quals.len() > 7 {
+        let keep: Vec<usize> = (0..quals.len()).filter(|&i| i == 0 || ["2160p", "1440p", "1080p", "720p", "480p", "360p"].contains(&quals[i].as_str())).collect();
+        let picked = quals[pick].clone();
+        quals = keep.iter().map(|&i| quals[i].clone()).collect();
+        sizes = keep.iter().map(|&i| sizes[i].clone()).collect();
+        pick = quals.iter().position(|q| *q == picked).unwrap_or(0);
+    }
+    let mut info = vec![];
+    // yt-dlp's extractor names: "YoutubeTab" → "YouTube".
+    let site = p.site.trim_end_matches("Tab").trim_end_matches("Playlist");
+    if !site.is_empty() && site != "Generic" {
+        info.push(if site.eq_ignore_ascii_case("youtube") { "YouTube".to_string() } else { site.to_string() });
+    }
+    if p.entries.is_empty() {
+        let d = duration_text(p.duration);
+        if !d.is_empty() {
+            info.push(d);
+        }
+    } else {
+        info.push(format!("{} {}", p.entries.len(), tr("videos", "vídeos")));
+    }
+    ui.set_vd_title(if p.title.is_empty() { p.url.clone() } else { p.title.clone() }.into());
+    ui.set_vd_info(info.join("  ·  ").into());
+    ui.set_vd_qualities(ModelRc::new(VecModel::from(quals.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+    ui.set_vd_sizes(ModelRc::new(VecModel::from(sizes.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+    ui.set_vd_quality(pick as i32);
+    ui.set_vd_kind(o.audio as i32);
+    ui.set_vd_vfmt(if o.container == "mkv" { 1 } else { 0 });
+    ui.set_vd_afmt(match o.container.as_str() { "mp3" => 1, "opus" => 2, _ => 0 });
+    ui.set_vd_subs(o.subs);
+    ui.set_vd_has_subs(!p.subs.is_empty() || !p.entries.is_empty());
+    ui.set_vd_audio_size(if p.audio > 0 { format!("≈ {}", human(p.audio)) } else { String::new() }.into());
+    let (vdir, adir) = (target_dir(&job.dir, "video.mp4", job.sort), target_dir(&job.dir, "audio.mp3", job.sort));
+    ui.set_vd_video_dir(vdir.clone().into());
+    ui.set_vd_audio_dir(adir.clone().into());
+    ui.set_vd_dir(if o.audio { adir } else { vdir }.into());
+    VD_ENTRIES.with(|m| m.set_vec(p.entries.iter().map(|(_, _, t, d)| VEntry { title: t.clone().into(), info: duration_text(*d).into(), on: true }).collect::<Vec<_>>()));
+    ui.set_vd_picked(p.entries.len() as i32);
+    ui.set_vd_loading(false);
+    VIDEO_CUR.with(|c| {
+        if let Some(cur) = c.borrow_mut().as_mut() {
+            cur.1 = Some(p);
+        }
+    });
+}
+
+/// The link goes on as a normal download (not a video page, or the user
+/// asked for the file).
+fn video_as_file(ui: &AppWindow, job: &VideoJob) {
+    APP_CTX.with(|a| {
+        if let Some((_, tx)) = a.borrow().as_ref() {
+            send_adds(tx, vec![job.url.clone()], &None, ui.get_default_conns().clamp(1, 16) as u32, &job.dir, job.sort, false, false);
+        }
+    });
+}
+
+/// Download pressed in the video dialog.
+fn video_download(ui: &AppWindow) {
+    let Some((_, Some(p))) = VIDEO_CUR.with(|c| c.borrow().clone()) else { return };
+    let audio = ui.get_vd_kind() == 1;
+    // The quality list skips some heights when long: find it by its label.
+    let label = ui.get_vd_qualities().row_data(ui.get_vd_quality().max(0) as usize).map(|s| s.to_string()).unwrap_or_default();
+    let height: u32 = label.trim_end_matches('p').parse().unwrap_or(0);
+    let o = video::Opts {
+        audio,
+        height: if audio { saved_video_opts().height } else { height },
+        container: if audio { ["m4a", "mp3", "opus"][ui.get_vd_afmt().clamp(0, 2) as usize] } else { ["mp4", "mkv"][ui.get_vd_vfmt().clamp(0, 1) as usize] }.to_string(),
+        subs: ui.get_vd_subs(),
+    };
+    save_video_opts(&o);
+    let dir = ui.get_vd_dir().trim().to_string();
+    remember_dir(&dir);
+    let size = if audio { p.audio } else if height == 0 { p.best } else { p.heights.iter().find(|(h, _)| *h == height).map(|x| x.1).unwrap_or(0) };
+    let mut cmds = vec![];
+    if p.entries.is_empty() {
+        cmds.push(Cmd::AddVideo { url: p.url.clone(), id: p.id.clone(), title: p.title.clone(), dir: dir.clone(), opts: o.encode(), total: size, paused: false });
+    } else {
+        let on: Vec<bool> = VD_ENTRIES.with(|m| m.iter().map(|e| e.on).collect());
+        for ((link, id, title, _), on) in p.entries.iter().zip(on) {
+            if on {
+                cmds.push(Cmd::AddVideo { url: link.clone(), id: id.clone(), title: title.clone(), dir: dir.clone(), opts: o.encode(), total: 0, paused: false });
+            }
+        }
+    }
+    if !cmds.is_empty() {
+        sound::play(sound::Sound::Ready);
+    }
+    APP_CTX.with(|a| {
+        if let Some((_, tx)) = a.borrow().as_ref() {
+            for c in cmds {
+                let _ = tx.send(c);
+            }
+        }
+    });
+    next_video(ui);
+}
+
 fn on_browser_add(add: browser::BrowserAdd) {
     APP_CTX.with(|a| {
         let a = a.borrow();
@@ -1541,6 +1765,19 @@ fn on_browser_add(add: browser::BrowserAdd) {
         let Some(ui) = w.upgrade() else { return };
         let name = if add.urls.len() == 1 { add.filename.clone() } else { String::new() };
         let dir = if add.dir.is_empty() { ui.get_default_dir().to_string() } else { add.dir.clone() };
+        // "Download video with Ferry" in the extension: the video dialog.
+        if add.video {
+            show_window(&ui);
+            if !video::installed() {
+                ui.invoke_open_settings();
+                ui.set_settings_tab(5);
+                ui.set_show_settings(true);
+                return;
+            }
+            let sort = SORT_FOLDERS.with(|c| c.get()) && ui.get_default_dir().as_str() == dir;
+            queue_videos(&ui, add.urls.iter().map(|u| VideoJob { url: u.clone(), dir: dir.clone(), sort }).collect());
+            return;
+        }
         if add.show {
             // A second ferry.exe with links: same as typing them in the link bar.
             show_window(&ui);
@@ -2903,6 +3140,110 @@ fn main() {
             }
         });
     }
+    // Settings → Video, and the video dialog.
+    video_status(&ui);
+    {
+        let w = ui.as_weak();
+        ui.on_vid_install(move || {
+            let ui = w.unwrap();
+            ui.set_vid_state(1);
+            ui.set_vid_progress(0.0);
+            ui.set_vid_text(tr("Downloading yt-dlp…", "Descargando yt-dlp…").into());
+            let w = ui.as_weak();
+            std::thread::spawn(move || {
+                let wp = w.clone();
+                let mut last = -1i32;
+                let r = video::install(move |p, step| {
+                    let pct = (p * 100.0) as i32;
+                    if pct == last {
+                        return;
+                    }
+                    last = pct;
+                    let _ = wp.upgrade_in_event_loop(move |ui| {
+                        ui.set_vid_progress(p);
+                        let what = if step == 0 { tr("Downloading yt-dlp…", "Descargando yt-dlp…") } else { tr("Downloading ffmpeg…", "Descargando ffmpeg…") };
+                        ui.set_vid_text(format!("{what} {pct} %").into());
+                    });
+                });
+                let _ = w.upgrade_in_event_loop(move |ui| match r {
+                    Ok(()) => video_status(&ui),
+                    Err(e) => {
+                        ui.set_vid_state(3);
+                        ui.set_vid_text(format!("{}: {e}", tr("Couldn't install", "No se pudo instalar")).into());
+                    }
+                });
+            });
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_vid_remove(move || {
+            let ui = w.unwrap();
+            if let Err(e) = video::remove() {
+                ui.set_vid_state(3);
+                ui.set_vid_text(format!("{}: {e}", tr("Couldn't remove it", "No se pudo quitar")).into());
+                return;
+            }
+            video_status(&ui);
+        });
+    }
+    // yt-dlp goes stale fast (sites change): check for a new nightly a
+    // minute after start and then every 12 hours.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        loop {
+            if video::installed() {
+                if let Err(e) = video::update() {
+                    eprintln!("Ferry: yt-dlp update: {e}");
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(12 * 3600));
+        }
+    });
+    {
+        let w = ui.as_weak();
+        ui.on_vd_cancel(move || next_video(&w.unwrap()));
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_vd_download(move || video_download(&w.unwrap()));
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_vd_as_file(move || {
+            let ui = w.unwrap();
+            if let Some((job, _)) = VIDEO_CUR.with(|c| c.borrow().clone()) {
+                video_as_file(&ui, &job);
+            }
+            next_video(&ui);
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_vd_toggle(move |i, v| {
+            VD_ENTRIES.with(|m| {
+                if let Some(mut e) = m.row_data(i as usize) {
+                    e.on = v;
+                    m.set_row_data(i as usize, e);
+                }
+                w.unwrap().set_vd_picked(m.iter().filter(|e| e.on).count() as i32);
+            });
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_vd_all(move |v| {
+            VD_ENTRIES.with(|m| {
+                for i in 0..m.row_count() {
+                    if let Some(mut e) = m.row_data(i) {
+                        e.on = v;
+                        m.set_row_data(i, e);
+                    }
+                }
+                w.unwrap().set_vd_picked(if v { m.row_count() as i32 } else { 0 });
+            });
+        });
+    }
     ui.on_ext_drag(|| {
         let p = EXT_DIR.with(|d| d.borrow().clone());
         if !p.is_empty() {
@@ -3350,6 +3691,12 @@ fn main() {
                 torrent::is_file(u)
                     && std::fs::read(torrent::path_of(u)).ok().and_then(|d| torrent::parse(&d)).is_some_and(|t| t.files.len() > 1)
             });
+            // Video pages (with the video add-on): the video dialog asks what to get.
+            let (vids, fresh): (Vec<String>, Vec<String>) =
+                fresh.into_iter().partition(|u| name.is_none() && video::installed() && video::candidate(u) && !aria2::debrid_candidate(u));
+            if !vids.is_empty() {
+                queue_videos(&ui, vids.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort }).collect());
+            }
             if !fresh.is_empty() {
                 send_adds(&tx, fresh, &name, conns, &dir, sort, false, false);
             }

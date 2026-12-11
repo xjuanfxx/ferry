@@ -19,6 +19,11 @@ const T = {
     open: "Open Ferry",
     opening: "Opening…",
     hint: "Right-click a link → “Download with Ferry”",
+    video: "Page video",
+    videoTip: "Download this page's video with Ferry (needs Settings → Video in Ferry)",
+    streams: "Video streams on this page",
+    send: "Download",
+    sent: "Sent",
   },
   es: {
     tagline: "gestor de descargas",
@@ -35,7 +40,12 @@ const T = {
     launchSub: "Si no, el navegador descarga como siempre.",
     open: "Abrir Ferry",
     opening: "Abriendo…",
-    hint: "Clic derecho en un enlace → “Download with Ferry”",
+    hint: "Clic derecho en un enlace → “Descargar con Ferry”",
+    video: "Vídeo de la página",
+    videoTip: "Descargar el vídeo de esta página con Ferry (necesita Ajustes → Vídeo en Ferry)",
+    streams: "Vídeos en streaming en esta página",
+    send: "Descargar",
+    sent: "Enviado",
   },
 };
 const t = T[(navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en"];
@@ -86,6 +96,40 @@ $("open").addEventListener("click", async () => {
   label.textContent = t.opening;
   await api.runtime.sendMessage({ cmd: "open" }).catch(() => null);
   window.close();
+});
+
+// The page's video (yt-dlp in Ferry), and streams the page loaded.
+$("video").title = t.videoTip;
+api.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+  const page = tab && /^https?:/i.test(tab.url || "") ? tab.url : "";
+  $("video").disabled = !page;
+  $("video").addEventListener("click", async () => {
+    await api.runtime.sendMessage({ cmd: "video", url: page, referrer: page }).catch(() => null);
+    window.close();
+  });
+  if (!tab) return;
+  const r = await api.runtime.sendMessage({ cmd: "streams", tabId: tab.id }).catch(() => null);
+  const list = (r && r.streams) || [];
+  if (!list.length) return;
+  const box = $("streams");
+  for (const url of list) {
+    const row = document.createElement("div");
+    row.className = "stream";
+    const name = document.createElement("span");
+    const u = new URL(url);
+    name.textContent = u.host + u.pathname.slice(u.pathname.lastIndexOf("/"));
+    name.title = url;
+    const b = document.createElement("button");
+    b.textContent = t.send;
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      await api.runtime.sendMessage({ cmd: "video", url, referrer: page }).catch(() => null);
+      b.textContent = t.sent;
+    });
+    row.append(name, b);
+    box.append(row);
+  }
+  box.hidden = false;
 });
 
 refresh();

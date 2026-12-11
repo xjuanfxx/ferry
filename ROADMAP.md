@@ -220,19 +220,19 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Panel de detalles: pares conectados, semillas, trackers, subido, ratio y velocidad de subida.
 - [x] Ajustes → Descargas → Torrents: DHT, PEX, solo conexiones cifradas, y seguir compartiendo al terminar hasta un ratio (1–10) o unas horas (0 = sin límite). Mientras comparte, el torrent sale como completado («Compartiendo · ↑ 1,2 MB/s»): se avisa y se extrae al terminar de bajar. Los cambios reinician el motor (las descargas siguen).
 
-### Fase 4 — Vídeo de sitios web (yt-dlp + ffmpeg) · siguiente
+### Fase 4 — Vídeo de sitios web (yt-dlp + ffmpeg) · hecha (sin publicar)
 Prioridad alta: es lo que más se pide en un gestor de descargas y cubre también HLS/DASH. Un complemento opcional: si no se instala, Ferry pesa y consume lo mismo que ahora, y yt-dlp/ffmpeg solo corren mientras descargan.
-- [ ] **Complemento «Vídeo»** (Ajustes): «Instalar» baja `yt-dlp.exe` de sus releases de GitHub (comprobado con su `SHA2-256SUMS`) y un build de ffmpeg, a `%LOCALAPPDATA%\Programs\Ferry\tools`. Dice el tamaño antes (~120 MB) y se puede quitar. No va en el instalador ni en el zip.
-- [ ] yt-dlp se actualiza solo (como el motor: al abrir y cada 12 h, con su checksum); los sitios cambian a menudo y uno viejo deja de funcionar. Motor de JavaScript (Deno) para los sitios que lo piden: el que esté instalado o bajado aparte, opcional.
-- [ ] Detección: al pegar un enlace en Nueva descarga, o desde la extensión, Ferry pregunta a yt-dlp (`-J`) si hay vídeo y muestra título, miniatura y duración.
-- [ ] Opciones: calidad (la mejor, 1080p, 720p…), solo audio (m4a, mp3, opus), contenedor (mp4, mkv), subtítulos (idiomas; incrustados o aparte), miniatura y metadatos. Se recuerdan las últimas elegidas.
-- [ ] Listas de reproducción: elegir qué vídeos bajar (como los archivos de un torrent); cada vídeo es una descarga en la lista.
-- [ ] Descarga: yt-dlp con el aria2-next de Ferry como descargador externo (velocidad y trozos como el resto), progreso en la lista normal (velocidad, tiempo, pausa y reanudación con `--continue`) y estado «Uniendo…» mientras ffmpeg junta audio y vídeo.
-- [ ] Cookies: las que manda la extensión (archivo temporal, se borra al terminar) para vídeos con sesión. Nunca leer los perfiles del navegador.
-- [ ] HLS/DASH en cualquier página: la extensión detecta `.m3u8`/`.mpd` y los manda a Ferry.
-- [ ] Extensión: «Descargar vídeo con Ferry» en el menú y el popup en páginas con vídeo. Si algún día se publica en las tiendas, esa parte no va (la tienda de Chrome prohíbe descargar de YouTube).
-- [ ] Errores en palabras: vídeo privado, por edad, no disponible en tu país, hace falta iniciar sesión, yt-dlp desactualizado (con «Actualizar»).
-- Presentación: «vídeo de sitios web», sin nombrar YouTube en el README, el sitio ni las capturas. Licencias: yt-dlp es dominio público; ffmpeg (GPL) se baja aparte, no va dentro de Ferry; se citan los dos en Acerca de.
+- [x] **Complemento «Vídeo»** (Ajustes → Vídeo): «Instalar» baja `yt-dlp.exe` nightly (la que recomiendan sus autores; comprobado con su `SHA2-256SUMS`) y el build de ffmpeg de yt-dlp (`checksums.sha256`), a `%LOCALAPPDATA%\Ferry\tools`. Unos 115 MB de descarga y 210 MB en disco, con barra de progreso; se puede quitar. No va en el instalador ni en el zip.
+- [x] yt-dlp se actualiza solo: un minuto después de abrir y cada 12 h, con su checksum. Deno no hace falta: sin él yt-dlp ya da todas las calidades (probado hasta 2160p).
+- [x] Detección: al pegar un enlace a una página (sin extensión de archivo) o un `.m3u8`/`.mpd` en Nueva descarga, o desde la extensión, Ferry pregunta a yt-dlp (`-J`). Si no hay vídeo, sigue como descarga normal; «Descargar como archivo» también.
+- [x] Opciones: calidad (la mejor y las alturas que tenga, con tamaño aproximado), solo audio (m4a, mp3, opus, con portada), contenedor (mp4 con H.264 primero, para que lo abra cualquier reproductor, o mkv), subtítulos incrustados (español e inglés) y metadatos. Se recuerdan las últimas elegidas; «Guardar en» va a la carpeta Vídeo o Música según lo elegido.
+- [x] Listas de reproducción: elegir qué vídeos bajar (Todos / Ninguno); cada vídeo es una descarga en la lista.
+- [x] Descarga: yt-dlp baja con trozos en paralelo (`-N 4`); progreso, velocidad y tiempo en la lista normal, pausa y reanudación (sigue con los `.part`, también al reabrir Ferry), límite de velocidad, dos a la vez, estados «Uniendo vídeo y audio…» y «Convirtiendo el audio…». No se usa aria2 como descargador externo: con él yt-dlp no informa el progreso.
+- [x] Cookies, página y user agent: los que manda la extensión, como cabeceras (`--add-headers`); nunca se leen los perfiles del navegador.
+- [x] HLS/DASH en cualquier página: la extensión ve los `.m3u8`/`.mpd` que carga la pestaña y los ofrece en el popup.
+- [x] Extensión 0.2.0: «Descargar vídeo con Ferry» en el clic derecho (página, vídeo, enlace) y «Vídeo de la página» en el popup. Si algún día se publica en las tiendas, esa parte no va (la tienda de Chrome prohíbe descargar de YouTube).
+- [x] Errores en palabras: vídeo privado, por edad, no disponible en tu país, hace falta iniciar sesión, yt-dlp desactualizado.
+- Presentación: «vídeo de sitios web», sin nombrar YouTube en el README, el sitio ni las capturas. Licencias: yt-dlp es dominio público (Unlicense); ffmpeg (GPL) se baja aparte, no va dentro de Ferry.
 
 ### Fase 5 — Control avanzado
 - [x] Límite de velocidad global y por descarga. El general, al hacer clic en la tarjeta de velocidad o desde el menú de la bandeja (sin límite, 1, 5, 10, 25 MB/s o personalizado); el de cada descarga, desde el menú de clic derecho. Los dos se guardan (el de cada descarga, también en la sesión de aria2) y se ven en la tarjeta y en los detalles.

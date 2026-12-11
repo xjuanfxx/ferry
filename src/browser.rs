@@ -36,6 +36,8 @@ pub struct BrowserAdd {
     pub show: bool,
     /// Size the browser reported (0 = unknown).
     pub size: u64,
+    /// "Download video with Ferry": the page's video, through yt-dlp.
+    pub video: bool,
 }
 
 /// Request headers to send with a link (cookies, referrer, user agent), so
@@ -250,7 +252,8 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
             crate::debrid::mark_direct(u);
         }
     }
-    Some(BrowserAdd { urls, filename, dir: s("dir"), show, size })
+    let video = v.get("video").and_then(Value::as_bool).unwrap_or(false);
+    Some(BrowserAdd { urls, filename, dir: s("dir"), show, size, video })
 }
 
 /// True when another Ferry is already running (for this user session).

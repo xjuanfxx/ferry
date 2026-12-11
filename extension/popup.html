@@ -70,6 +70,12 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   button.primary:hover { background: #f0c07e; }
   button svg { width: 15px; height: 15px; }
+  .video { margin: 0 12px; display: grid; gap: 6px; }
+  .video[hidden] { display: none; }
+  .video .label { color: var(--dim); font-size: 11.5px; margin: 0 2px; }
+  .stream { display: flex; align-items: center; gap: 8px; padding: 7px 9px 7px 11px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
+  .stream span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px "Cascadia Mono", Consolas, monospace; color: var(--dim); }
+  .stream button { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
   .hint { margin: 0 14px 12px; color: var(--faint); font-size: 11.5px; text-align: center; }
   kbd { font: 11px "Cascadia Mono", Consolas, monospace; color: var(--dim); }
 </style>
@@ -102,8 +108,12 @@
 
   <footer>
     <button class="primary" id="open"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2 6h12"/></svg><span data-t="open">Open Ferry</span></button>
+    <button id="video" title=""><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="9" height="9" rx="2"/><path d="m10.8 7 3.4-2v6l-3.4-2"/></svg><span data-t="video">Page video</span></button>
   </footer>
-  <p class="hint" data-t="hint">Right-click a link → “Download with Ferry”</p>
+  <div class="video" id="streams" hidden>
+    <div class="label" data-t="streams">Video streams on this page</div>
+  </div>
+  <p class="hint" data-t="hint" style="margin-top:12px">Right-click a link → “Download with Ferry”</p>
   <script src="popup.js"></script>
 </body>
 </html>

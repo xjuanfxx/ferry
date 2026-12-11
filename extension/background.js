@@ -162,20 +162,88 @@ if (api.downloads.onDeterminingFilename) {
   });
 }
 
-// Right-click menu on links and media.
+/** A video page (or stream) for Ferry's video add-on (yt-dlp): Ferry
+ *  asks which quality to get. */
+async function sendVideo(url, referrer) {
+  const body = await payload([url], "", referrer);
+  body.video = true;
+  if (await call("/add", body, 3000)) return true;
+  const { launch } = await settings();
+  return launch && !!(await viaHost({ cmd: "add", ...body }));
+}
+
+// Right-click menu on links and media, and "Download video" anywhere on a page.
+const es = (navigator.language || "").toLowerCase().startsWith("es");
 api.runtime.onInstalled.addListener(() => {
-  api.contextMenus.create({
-    id: "ferry-link",
-    title: "Download with Ferry",
-    contexts: ["link", "image", "video", "audio"],
+  api.contextMenus.removeAll(() => {
+    api.contextMenus.create({
+      id: "ferry-link",
+      title: es ? "Descargar con Ferry" : "Download with Ferry",
+      contexts: ["link", "image", "video", "audio"],
+    });
+    api.contextMenus.create({
+      id: "ferry-video",
+      title: es ? "Descargar vídeo con Ferry" : "Download video with Ferry",
+      contexts: ["page", "video", "link", "frame"],
+    });
   });
 });
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
+  const page = info.pageUrl || tab?.url || "";
+  if (info.menuItemId === "ferry-video") {
+    // A link to a video page, a <video> with a real address (not blob:),
+    // or else the page (or frame) itself.
+    const url = [info.linkUrl, info.srcUrl, info.frameUrl, page].find(catchable);
+    if (url) await sendVideo(url, page);
+    return;
+  }
   const url = info.linkUrl || info.srcUrl;
   if (!catchable(url)) return;
-  await sendToFerry([url], "", info.pageUrl || tab?.url || "");
+  await sendToFerry([url], "", page);
 });
+
+// Streaming video (HLS .m3u8, DASH .mpd) the page loads: kept per tab so
+// the popup can offer it. Chrome's worker sleeps, so they also go in
+// session storage where there is one.
+const streams = new Map();
+const isStream = (url) => /\.(m3u8|mpd)(\?|#|$)/i.test(new URL(url).pathname + "?");
+async function streamsOf(tabId) {
+  if (!streams.has(tabId) && api.storage.session) {
+    const v = await api.storage.session.get("s" + tabId);
+    if (v["s" + tabId]) streams.set(tabId, v["s" + tabId]);
+  }
+  return streams.get(tabId) || [];
+}
+async function saveStreams(tabId, list) {
+  streams.set(tabId, list);
+  if (api.storage.session) await api.storage.session.set({ ["s" + tabId]: list });
+}
+if (api.webRequest) {
+  api.webRequest.onBeforeRequest.addListener(
+    (d) => {
+      if (d.tabId < 0 || !catchable(d.url)) return;
+      try {
+        if (!isStream(d.url)) return;
+      } catch {
+        return;
+      }
+      streamsOf(d.tabId).then((list) => {
+        if (list.includes(d.url)) return;
+        // The first ones are usually the master playlists: keep a few.
+        if (list.length < 8) saveStreams(d.tabId, [...list, d.url]);
+      });
+    },
+    { urls: ["<all_urls>"], types: ["xmlhttprequest", "media", "other"] },
+  );
+  api.tabs.onUpdated.addListener((tabId, change) => {
+    if (change.url) saveStreams(tabId, []);
+  });
+  api.tabs.onRemoved.addListener((tabId) => {
+    streams.delete(tabId);
+    if (api.storage.session) api.storage.session.remove("s" + tabId);
+  });
+}
 
 // Say hello so Ferry's Settings → Browser shows the extension is there.
 // Chrome only wakes this script for an event, so code at the top alone ran
@@ -192,6 +260,14 @@ if (api.alarms) {
 
 // The popup's "Open Ferry" button: start Ferry if needed, then show it.
 api.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg && msg.cmd === "streams") {
+    streamsOf(msg.tabId).then((list) => reply({ streams: list }));
+    return true;
+  }
+  if (msg && msg.cmd === "video") {
+    sendVideo(msg.url, msg.referrer || "").then((ok) => reply({ ok }));
+    return true;
+  }
   if (msg && msg.cmd === "open") {
     (async () => {
       if (!(await call("/ping"))) await viaHost({ cmd: "ping" });
