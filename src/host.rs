@@ -151,6 +151,11 @@ pub fn take_hidden_flag() -> bool {
 
 /// Writes the host manifests next to the settings and points every browser at them.
 pub fn register() {
+    // A second Ferry for testing (FERRY_PORT) leaves the browsers pointing
+    // at the installed one.
+    if std::env::var_os("FERRY_PORT").is_some() {
+        return;
+    }
     #[cfg(windows)]
     {
         let Ok(exe) = std::env::current_exe() else { return };

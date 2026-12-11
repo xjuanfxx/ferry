@@ -120,6 +120,42 @@ pub fn refresh(data_dir: &std::path::Path) {
     }
 }
 
+/// Starts dragging the folder, as if from Explorer, so it can be dropped on
+/// a Chromium browser's extensions page (with developer mode on, a dropped
+/// folder loads as an unpacked extension). Returns when the drag ends.
+#[cfg(windows)]
+pub fn drag(path: &std::path::Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::System::Ole::{OleInitialize, DROPEFFECT_COPY};
+    use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFindLastID, ILFree, SHCreateDataObject, SHDoDragDrop};
+    const IID_IDATAOBJECT: GUID = GUID::from_u128(0x0000010e_0000_0000_c000_000000000046);
+    let wide = |p: &std::path::Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let Some(parent) = path.parent() else { return };
+    unsafe {
+        OleInitialize(std::ptr::null());
+        let folder = ILCreateFromPathW(wide(parent).as_ptr());
+        let full = ILCreateFromPathW(wide(path).as_ptr());
+        if !folder.is_null() && !full.is_null() {
+            let items = [ILFindLastID(full) as *const _];
+            let mut obj: *mut std::ffi::c_void = std::ptr::null_mut();
+            if SHCreateDataObject(folder, 1, items.as_ptr(), std::ptr::null_mut(), &IID_IDATAOBJECT, &mut obj) >= 0 && !obj.is_null() {
+                let mut effect = 0;
+                SHDoDragDrop(std::ptr::null_mut(), obj, std::ptr::null_mut(), DROPEFFECT_COPY, &mut effect);
+                // IUnknown::Release, the third entry of the vtable.
+                let vtbl = *(obj as *const *const usize);
+                let release: extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
+                release(obj);
+            }
+        }
+        ILFree(folder);
+        ILFree(full);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn drag(_: &std::path::Path) {}
+
 /// Its extensions page (helium://, edge://, …; Firefox: the debugging page).
 pub fn page(b: &Browser) -> &'static str {
     b.page

@@ -2842,16 +2842,24 @@ fn main() {
             let ff = known.map(|k| k.firefox).unwrap_or(b == -3);
             match extension::unpack(&dir, ff) {
                 Ok(path) => {
-                    let p = path.to_string_lossy().to_string();
-                    // Chromium: the page comes first (it can't be opened from
-                    // here), so that is what gets copied; Firefox: the folder.
-                    let page = if ff { String::new() } else { known.map(extension::page).unwrap_or("chrome://extensions").to_string() };
+                    // Firefox loads manifest.json (pasted in the file box);
+                    // Chromium the folder.
+                    let shown = if ff { path.join("manifest.json") } else { path.clone() };
+                    let shown = shown.to_string_lossy().to_string();
+                    // The first thing to paste gets copied: the extensions page
+                    // (Chromium can't open it from here; Firefox can when known),
+                    // otherwise the manifest path.
+                    let page = match (ff, known) {
+                        (true, Some(_)) => String::new(),
+                        (true, None) => "about:debugging#/runtime/this-firefox".to_string(),
+                        (false, k) => k.map(extension::page).unwrap_or("chrome://extensions").to_string(),
+                    };
                     if let Ok(mut c) = arboard::Clipboard::new() {
-                        let _ = c.set_text(if page.is_empty() { p.clone() } else { page.clone() });
+                        let _ = c.set_text(if page.is_empty() { shown.clone() } else { page.clone() });
                     }
                     ui.set_ext_page(page.into());
-                    ui.set_ext_path(p.clone().into());
-                    EXT_DIR.with(|d| *d.borrow_mut() = p);
+                    ui.set_ext_path(shown.into());
+                    EXT_DIR.with(|d| *d.borrow_mut() = path.to_string_lossy().to_string());
                     ui.set_ext_browser(b);
                     ui.set_ext_ff(ff);
                     ui.set_ext_opened(known.is_some());
@@ -2875,16 +2883,34 @@ fn main() {
             }
         });
     }
-    ui.on_ext_copy(|| {
-        let p = EXT_DIR.with(|d| d.borrow().clone());
-        if let Ok(mut c) = arboard::Clipboard::new() {
-            let _ = c.set_text(p);
-        }
-    });
-    ui.on_ext_folder(|| {
+    {
+        let w = ui.as_weak();
+        ui.on_ext_copy(move || {
+            let p = w.unwrap().get_ext_path().to_string();
+            if let Ok(mut c) = arboard::Clipboard::new() {
+                let _ = c.set_text(p);
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_ext_folder(move || {
+            let ui = w.unwrap();
+            let p = EXT_DIR.with(|d| d.borrow().clone());
+            if p.is_empty() {
+                return;
+            }
+            if ui.get_ext_ff() {
+                open_in_explorer(format!("/select,\"{}\"", ui.get_ext_path()));
+            } else {
+                open_in_explorer(format!("\"{p}\""));
+            }
+        });
+    }
+    ui.on_ext_drag(|| {
         let p = EXT_DIR.with(|d| d.borrow().clone());
         if !p.is_empty() {
-            open_in_explorer(format!("\"{p}\""));
+            extension::drag(std::path::Path::new(&p));
         }
     });
     // Settings → Updates: "Check now".

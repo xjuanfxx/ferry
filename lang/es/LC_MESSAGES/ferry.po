@@ -789,3 +789,51 @@ msgstr "1. En la barra de direcciones del navegador, pega esta página (está co
 
 msgid "2. Turn on “Developer mode”, click “Load unpacked” and pick this folder:"
 msgstr "2. Activa el «Modo de desarrollador», haz clic en «Cargar descomprimida» y elige esta carpeta:"
+
+msgid "Paste this page in the browser's address bar (it's copied, Ctrl+V) and press Enter."
+msgstr "Pega esta página en la barra de direcciones del navegador (está copiada, Ctrl+V) y pulsa Enter."
+
+msgid "Turn on “Developer mode”. It's a switch on the extensions page, usually at the top right (in some browsers, at the bottom left)."
+msgstr "Activa el «Modo de desarrollador». Es un interruptor en la página de extensiones, casi siempre arriba a la derecha (en algunos navegadores, abajo a la izquierda)."
+
+msgid "Drag this folder onto the extensions page and let go:"
+msgstr "Arrastra esta carpeta a la página de extensiones y suéltala:"
+
+msgid "Ferry extension"
+msgstr "Extensión de Ferry"
+
+msgid "Or click “Load unpacked” and pick this folder (paste its path in the folder box):"
+msgstr "O haz clic en «Cargar descomprimida» y elige esta carpeta (pega su ruta en el cuadro de carpeta):"
+
+msgid "Extensions"
+msgstr "Extensiones"
+
+msgid "Developer mode"
+msgstr "Modo de desarrollador"
+
+msgid "Load unpacked"
+msgstr "Cargar descomprimida"
+
+msgid "Drop here"
+msgstr "Suelta aquí"
+
+msgid "Firefox opened its debugging page. Click “Load Temporary Add-on…”."
+msgstr "Firefox abrió su página de depuración. Haz clic en «Cargar complemento temporal…»."
+
+msgid "Click “Load Temporary Add-on…”."
+msgstr "Haz clic en «Cargar complemento temporal…»."
+
+msgid "Load Temporary Add-on…"
+msgstr "Cargar complemento temporal…"
+
+msgid "In the window that opens, paste this path in “File name” and press Enter:"
+msgstr "En la ventana que se abre, pega esta ruta en «Nombre de archivo» y pulsa Enter:"
+
+msgid "In the window that opens, paste this path in “File name” (it's copied, Ctrl+V) and press Enter:"
+msgstr "En la ventana que se abre, pega esta ruta en «Nombre de archivo» (está copiada, Ctrl+V) y pulsa Enter:"
+
+msgid "It stays loaded until the browser closes; after that, load it again the same way."
+msgstr "Se queda cargada hasta que cierres el navegador; después, vuelve a cargarla igual."
+
+msgid "File name:"
+msgstr "Nombre de archivo:"
