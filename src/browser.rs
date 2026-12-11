@@ -47,6 +47,9 @@ pub struct Extra {
     pub cookie: String,
     pub referer: String,
     pub user_agent: String,
+    /// The page's cookies with their domains, as a Netscape cookies file
+    /// (for yt-dlp, which needs them per domain; empty = not sent).
+    pub jar: String,
 }
 
 fn extras() -> &'static Mutex<HashMap<String, Extra>> {
@@ -80,6 +83,30 @@ fn browser_name(origin: &str, ua: &str) -> &'static str {
     } else {
         "Chrome"
     }
+}
+
+/// The extension's cookie list as a Netscape cookies file.
+fn cookie_jar(v: Option<&Value>) -> String {
+    let Some(list) = v.and_then(Value::as_array).filter(|l| !l.is_empty()) else { return String::new() };
+    let clean = |x: &str| !x.contains(['\t', '\r', '\n']);
+    let mut out = String::from("# Netscape HTTP Cookie File\n");
+    for c in list {
+        let g = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let (mut domain, name, value) = (g("domain"), g("name"), g("value"));
+        let path = Some(g("path")).filter(|p| !p.is_empty()).unwrap_or_else(|| "/".into());
+        if domain.is_empty() || name.is_empty() || ![&domain, &name, &value, &path].iter().all(|x| clean(x)) {
+            continue;
+        }
+        let host_only = c.get("hostOnly").and_then(Value::as_bool).unwrap_or(false);
+        if !host_only && !domain.starts_with('.') {
+            domain.insert(0, '.');
+        }
+        let secure = c.get("secure").and_then(Value::as_bool).unwrap_or(false);
+        let expiry = c.get("expirationDate").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
+        let tf = |b: bool| if b { "TRUE" } else { "FALSE" };
+        out.push_str(&format!("{domain}\t{}\t{path}\t{}\t{expiry}\t{name}\t{value}\n", tf(domain.starts_with('.')), tf(secure)));
+    }
+    if out.lines().count() > 1 { out } else { String::new() }
 }
 
 /// Headers the browser gave for this link, if any (used once, when it is added).
@@ -230,8 +257,8 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
     if urls.is_empty() {
         return None;
     }
-    let extra = Extra { cookie: s("cookies"), referer: s("referrer"), user_agent: s("userAgent") };
-    if !extra.cookie.is_empty() || !extra.referer.is_empty() || !extra.user_agent.is_empty() {
+    let extra = Extra { cookie: s("cookies"), referer: s("referrer"), user_agent: s("userAgent"), jar: cookie_jar(v.get("cookieJar")) };
+    if !extra.cookie.is_empty() || !extra.referer.is_empty() || !extra.user_agent.is_empty() || !extra.jar.is_empty() {
         if let Ok(mut m) = extras().lock() {
             if m.len() > 500 {
                 m.clear();

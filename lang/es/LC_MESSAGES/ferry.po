@@ -885,3 +885,6 @@ msgstr "Con el complemento instalado, los enlaces a páginas de vídeo (pegados 
 
 msgid "It downloads yt-dlp (nightly builds, the ones its authors recommend) and ffmpeg from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 115 MB to download and 210 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to."
 msgstr "Descarga yt-dlp (las versiones nightly, las que recomiendan sus autores) y ffmpeg desde sus releases oficiales de GitHub, comprobados con sus checksums, a %LOCALAPPDATA%\\Ferry\\tools. Unos 115 MB de descarga y 210 MB en disco; Ferry sigue igual de ligero. yt-dlp se actualiza solo en segundo plano, porque los sitios cambian a menudo. Descarga solo lo que tengas derecho a descargar."
+
+msgid "Download audio"
+msgstr "Descargar audio"

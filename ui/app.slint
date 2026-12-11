@@ -1715,6 +1715,8 @@ component VideoDialog inherits Modal {
     // the switch until the user types another folder.
     in property <string> video-dir;
     in property <string> audio-dir;
+    // False on music sites: only "Audio only".
+    in property <bool> has-video: true;
     changed kind => {
         if (root.kind == 1 && root.dir == root.video-dir) { root.dir = root.audio-dir; }
         if (root.kind == 0 && root.dir == root.audio-dir) { root.dir = root.video-dir; }
@@ -1736,7 +1738,7 @@ component VideoDialog inherits Modal {
     VerticalLayout {
         padding: 20px;
         spacing: 14px;
-        DialogTitle { icon: "\u{E714}"; text: root.loading ? @tr("Looking for a video…") : root.error != "" ? @tr("No video here") : root.entries.length > 0 ? @tr("Download playlist") : @tr("Download video"); }
+        DialogTitle { icon: root.has-video || root.loading ? "\u{E714}" : "\u{E8D6}"; text: root.loading ? @tr("Looking for a video…") : root.error != "" ? @tr("No video here") : root.entries.length > 0 ? @tr("Download playlist") : root.has-video ? @tr("Download video") : @tr("Download audio"); }
         if root.loading || root.error != "" : VerticalLayout {
             spacing: 8px;
             vertical-stretch: 1;
@@ -1799,7 +1801,7 @@ component VideoDialog inherits Modal {
                 spacing-horizontal: 10px;
                 spacing-vertical: 9px;
                 vertical-stretch: 0;
-                Row {
+                if root.has-video : Row {
                     Text { text: @tr("Get"); font-size: 14px; color: Theme.dim; vertical-alignment: center; width: 90px; }
                     HorizontalLayout {
                         horizontal-stretch: 1;
@@ -3408,6 +3410,7 @@ export component AppWindow inherits Window {
     in property <string> vd-audio-size;
     in-out property <string> vd-dir;
     in property <string> vd-video-dir;
+    in property <bool> vd-has-video: true;
     in property <string> vd-audio-dir;
     in property <[VEntry]> vd-entries;
     in property <int> vd-picked;
@@ -4037,6 +4040,7 @@ export component AppWindow inherits Window {
         audio-size: root.vd-audio-size;
         dir <=> root.vd-dir;
         video-dir: root.vd-video-dir;
+        has-video: root.vd-has-video;
         audio-dir: root.vd-audio-dir;
         recent-dirs: root.recent-dirs;
         entries: root.vd-entries;

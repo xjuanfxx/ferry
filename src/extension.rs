@@ -8,6 +8,7 @@ const SHARED: &[(&str, &[u8])] = &[
     ("background.js", include_bytes!("../extension/background.js")),
     ("popup.html", include_bytes!("../extension/popup.html")),
     ("popup.js", include_bytes!("../extension/popup.js")),
+    ("content.js", include_bytes!("../extension/content.js")),
     ("icons/16.png", include_bytes!("../extension/icons/16.png")),
     ("icons/32.png", include_bytes!("../extension/icons/32.png")),
     ("icons/48.png", include_bytes!("../extension/icons/48.png")),

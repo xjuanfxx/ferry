@@ -1619,9 +1619,23 @@ fn next_video(ui: &AppWindow) {
     VIDEO_CUR.with(|c| *c.borrow_mut() = Some((job, None)));
     let w = ui.as_weak();
     std::thread::spawn(move || {
-        let r = video::probe(&url);
+        let r = match video::probe(&url) {
+            // No video, and a web page: say so instead of saving the page.
+            Err(e) if e == "no video" && is_web_page(&url) => Err(tr("No video found on this page.", "No se encontró ningún vídeo en esta página.")),
+            r => r,
+        };
         let _ = w.upgrade_in_event_loop(move |ui| video_probed(&ui, &url, r));
     });
+}
+
+/// Does the link answer with a web page (not a file)?
+fn is_web_page(url: &str) -> bool {
+    net::probe(url, "", "", "").is_ok_and(|r| {
+        r.headers.lines().any(|l| {
+            let l = l.to_ascii_lowercase();
+            l.starts_with("content-type:") && (l.contains("text/html") || l.contains("xhtml"))
+        })
+    })
 }
 
 fn duration_text(secs: u64) -> String {
@@ -1687,7 +1701,8 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
     ui.set_vd_qualities(ModelRc::new(VecModel::from(quals.into_iter().map(SharedString::from).collect::<Vec<_>>())));
     ui.set_vd_sizes(ModelRc::new(VecModel::from(sizes.into_iter().map(SharedString::from).collect::<Vec<_>>())));
     ui.set_vd_quality(pick as i32);
-    ui.set_vd_kind(o.audio as i32);
+    ui.set_vd_has_video(!p.audio_only);
+    ui.set_vd_kind((o.audio || p.audio_only) as i32);
     ui.set_vd_vfmt(if o.container == "mkv" { 1 } else { 0 });
     ui.set_vd_afmt(match o.container.as_str() { "mp3" => 1, "opus" => 2, _ => 0 });
     ui.set_vd_subs(o.subs);
@@ -1696,7 +1711,7 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
     let (vdir, adir) = (target_dir(&job.dir, "video.mp4", job.sort), target_dir(&job.dir, "audio.mp3", job.sort));
     ui.set_vd_video_dir(vdir.clone().into());
     ui.set_vd_audio_dir(adir.clone().into());
-    ui.set_vd_dir(if o.audio { adir } else { vdir }.into());
+    ui.set_vd_dir(if o.audio || p.audio_only { adir } else { vdir }.into());
     VD_ENTRIES.with(|m| m.set_vec(p.entries.iter().map(|(_, _, t, d)| VEntry { title: t.clone().into(), info: duration_text(*d).into(), on: true }).collect::<Vec<_>>()));
     ui.set_vd_picked(p.entries.len() as i32);
     ui.set_vd_loading(false);

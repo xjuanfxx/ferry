@@ -19,9 +19,12 @@ const T = {
     open: "Open Ferry",
     opening: "Opening…",
     hint: "Right-click a link → “Download with Ferry”",
-    video: "Page video",
-    videoTip: "Download this page's video with Ferry (needs Settings → Video in Ferry)",
-    streams: "Video streams on this page",
+    overlay: "Button on videos",
+    overlaySub: "“Download” over a video, on hover.",
+    videoCap: "Video on this page",
+    video: "Download this page's video",
+    videoSub: "Ferry asks which quality you want",
+    stream: (kind) => `${kind} stream`,
     send: "Download",
     sent: "Sent",
   },
@@ -41,9 +44,12 @@ const T = {
     open: "Abrir Ferry",
     opening: "Abriendo…",
     hint: "Clic derecho en un enlace → “Descargar con Ferry”",
-    video: "Vídeo de la página",
-    videoTip: "Descargar el vídeo de esta página con Ferry (necesita Ajustes → Vídeo en Ferry)",
-    streams: "Vídeos en streaming en esta página",
+    overlay: "Botón sobre los vídeos",
+    overlaySub: "«Descargar» encima de un vídeo, al pasar el ratón.",
+    videoCap: "Vídeo en esta página",
+    video: "Descargar el vídeo de esta página",
+    videoSub: "Ferry pregunta qué calidad quieres",
+    stream: (kind) => `Stream ${kind}`,
     send: "Descargar",
     sent: "Enviado",
   },
@@ -62,7 +68,7 @@ function human(b) {
 }
 
 const boxes = {};
-for (const [id, fallback] of [["enabled", true], ["launch", true]]) {
+for (const [id, fallback] of [["enabled", true], ["launch", true], ["overlay", true]]) {
   const box = (boxes[id] = $(id));
   api.storage.local.get(id).then((v) => {
     box.checked = v[id] ?? fallback;
@@ -99,37 +105,45 @@ $("open").addEventListener("click", async () => {
 });
 
 // The page's video (yt-dlp in Ferry), and streams the page loaded.
-$("video").title = t.videoTip;
 api.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
   const page = tab && /^https?:/i.test(tab.url || "") ? tab.url : "";
-  $("video").disabled = !page;
+  if (!page) {
+    $("video-section").hidden = true;
+    return;
+  }
   $("video").addEventListener("click", async () => {
     await api.runtime.sendMessage({ cmd: "video", url: page, referrer: page }).catch(() => null);
     window.close();
   });
-  if (!tab) return;
   const r = await api.runtime.sendMessage({ cmd: "streams", tabId: tab.id }).catch(() => null);
-  const list = (r && r.streams) || [];
-  if (!list.length) return;
-  const box = $("streams");
-  for (const url of list) {
-    const row = document.createElement("div");
-    row.className = "stream";
-    const name = document.createElement("span");
+  for (const url of (r && r.streams) || []) {
     const u = new URL(url);
-    name.textContent = u.host + u.pathname.slice(u.pathname.lastIndexOf("/"));
-    name.title = url;
-    const b = document.createElement("button");
-    b.textContent = t.send;
-    b.addEventListener("click", async () => {
-      b.disabled = true;
+    const kind = /\.mpd$/i.test(u.pathname) ? "DASH" : "HLS";
+    const row = document.createElement("div");
+    row.className = "item";
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = kind;
+    const text = document.createElement("span");
+    text.className = "text";
+    const b = document.createElement("b");
+    b.textContent = t.stream(kind);
+    const small = document.createElement("small");
+    small.textContent = u.host;
+    small.title = url;
+    text.append(b, small);
+    const go = document.createElement("button");
+    go.className = "small";
+    go.textContent = t.send;
+    go.addEventListener("click", async () => {
+      go.disabled = true;
       await api.runtime.sendMessage({ cmd: "video", url, referrer: page }).catch(() => null);
-      b.textContent = t.sent;
+      go.textContent = t.sent;
+      go.classList.add("done");
     });
-    row.append(name, b);
-    box.append(row);
+    row.append(tag, text, go);
+    $("video-list").append(row);
   }
-  box.hidden = false;
 });
 
 refresh();

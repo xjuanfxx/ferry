@@ -70,12 +70,23 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   button.primary:hover { background: #f0c07e; }
   button svg { width: 15px; height: 15px; }
-  .video { margin: 0 12px; display: grid; gap: 6px; }
-  .video[hidden] { display: none; }
-  .video .label { color: var(--dim); font-size: 11.5px; margin: 0 2px; }
-  .stream { display: flex; align-items: center; gap: 8px; padding: 7px 9px 7px 11px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
-  .stream span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px "Cascadia Mono", Consolas, monospace; color: var(--dim); }
-  .stream button { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
+  .section { margin: 12px 12px 0; }
+  .section[hidden] { display: none; }
+  .cap { margin: 0 3px 6px; font: 600 10.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: .6px; text-transform: uppercase; color: var(--faint); }
+  .list { border-radius: 11px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 10px 11px 10px 13px; }
+  .item + .item { border-top: 1px solid var(--line); }
+  button.item { width: 100%; height: auto; border: 0; border-radius: 0; background: transparent; justify-content: flex-start; text-align: left; font-weight: 400; }
+  button.item:hover { background: #ffffff06; }
+  button.item:active { transform: none; }
+  button.item:disabled { opacity: .45; cursor: default; }
+  .item .go { flex: none; color: var(--faint); }
+  .tag { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+         background: #7fa7e81a; color: #8fb4ee; font: 700 9.5px "Cascadia Mono", Consolas, monospace; }
+  .item .text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+  button.small { flex: none; height: 28px; padding: 0 11px; font-size: 12px; }
+  button.small.done { color: var(--ok); border-color: #74c08f44; }
   .hint { margin: 0 14px 12px; color: var(--faint); font-size: 11.5px; text-align: center; }
   kbd { font: 11px "Cascadia Mono", Consolas, monospace; color: var(--dim); }
 </style>
@@ -104,16 +115,27 @@
       <span class="text"><b data-t="launch">Open Ferry when it's closed</b><small data-t="launchSub">Otherwise the browser downloads as usual.</small></span>
       <input type="checkbox" id="launch">
     </label>
+    <label>
+      <span class="icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="9" height="9" rx="2"/><path d="m10.8 7 3.4-2v6l-3.4-2"/></svg></span>
+      <span class="text"><b data-t="overlay">Button on videos</b><small data-t="overlaySub">“Download” over a video, on hover.</small></span>
+      <input type="checkbox" id="overlay">
+    </label>
+  </div>
+  <div class="section" id="video-section">
+    <div class="cap" data-t="videoCap">Video on this page</div>
+    <div class="list" id="video-list">
+      <button class="item" id="video">
+        <span class="icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="9" height="9" rx="2"/><path d="m10.8 7 3.4-2v6l-3.4-2"/></svg></span>
+        <span class="text"><b data-t="video">Download this page's video</b><small data-t="videoSub" style="font-family:inherit;font-size:11.5px">Ferry asks which quality you want</small></span>
+        <svg class="go" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
+      </button>
+    </div>
   </div>
 
   <footer>
     <button class="primary" id="open"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2 6h12"/></svg><span data-t="open">Open Ferry</span></button>
-    <button id="video" title=""><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="9" height="9" rx="2"/><path d="m10.8 7 3.4-2v6l-3.4-2"/></svg><span data-t="video">Page video</span></button>
   </footer>
-  <div class="video" id="streams" hidden>
-    <div class="label" data-t="streams">Video streams on this page</div>
-  </div>
-  <p class="hint" data-t="hint" style="margin-top:12px">Right-click a link → “Download with Ferry”</p>
+  <p class="hint" data-t="hint">Right-click a link → “Download with Ferry”</p>
   <script src="popup.js"></script>
 </body>
 </html>

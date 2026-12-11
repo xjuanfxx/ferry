@@ -167,6 +167,15 @@ if (api.downloads.onDeterminingFilename) {
 async function sendVideo(url, referrer) {
   const body = await payload([url], "", referrer);
   body.video = true;
+  // Sites check their cookies per domain (Vimeo, Instagram…): send them
+  // whole so Ferry can hand yt-dlp a cookies file.
+  try {
+    const list = await api.cookies.getAll({ url });
+    body.cookieJar = list.map((c) => ({
+      domain: c.domain, path: c.path, secure: c.secure, hostOnly: c.hostOnly,
+      expirationDate: c.expirationDate || 0, name: c.name, value: c.value,
+    }));
+  } catch {}
   if (await call("/add", body, 3000)) return true;
   const { launch } = await settings();
   return launch && !!(await viaHost({ cmd: "add", ...body }));
@@ -229,9 +238,11 @@ if (api.webRequest) {
         return;
       }
       streamsOf(d.tabId).then((list) => {
-        if (list.includes(d.url)) return;
-        // The first ones are usually the master playlists: keep a few.
-        if (list.length < 8) saveStreams(d.tabId, [...list, d.url]);
+        // One per server: the first is the master playlist, the rest are
+        // its qualities (yt-dlp offers those from the master).
+        const host = new URL(d.url).host;
+        if (list.some((u) => new URL(u).host === host)) return;
+        if (list.length < 4) saveStreams(d.tabId, [...list, d.url]);
       });
     },
     { urls: ["<all_urls>"], types: ["xmlhttprequest", "media", "other"] },

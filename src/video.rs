@@ -207,26 +207,53 @@ pub struct Probe {
     /// Size of the best quality (0 = unknown) and of the best audio alone.
     pub best: u64,
     pub audio: u64,
+    /// Only sound there (music sites): no video to offer.
+    pub audio_only: bool,
     /// Subtitle languages it has (not automatic captions).
     pub subs: Vec<String>,
     /// A playlist: its videos (link, id, title, seconds).
     pub entries: Vec<(String, String, String, u64)>,
 }
 
-fn headers_args(url: &str) -> Vec<String> {
-    let mut a = vec![];
-    if let Some(x) = crate::aria2::browser_extra(url) {
-        if !x.cookie.is_empty() {
-            a.extend(["--add-headers".to_string(), format!("Cookie:{}", x.cookie)]);
-        }
-        if !x.referer.is_empty() {
-            a.extend(["--referer".to_string(), x.referer]);
-        }
-        if !x.user_agent.is_empty() {
-            a.extend(["--user-agent".to_string(), x.user_agent]);
+/// What the browser sent with the link, for yt-dlp: page, user agent and
+/// cookies. Cookies go in a temporary cookies file when the extension sent
+/// them with their domains (sites check them per domain); the file is
+/// deleted when this is dropped.
+struct Session {
+    args: Vec<String>,
+    file: Option<PathBuf>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(f) = &self.file {
+            let _ = std::fs::remove_file(f);
         }
     }
-    a
+}
+
+fn session(url: &str) -> Session {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let mut s = Session { args: vec![], file: None };
+    let Some(x) = crate::aria2::browser_extra(url) else { return s };
+    if !x.jar.is_empty() {
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let f = std::env::temp_dir().join(format!("ferry-cookies-{}-{n}.txt", std::process::id()));
+        if std::fs::write(&f, &x.jar).is_ok() {
+            s.args.extend(["--cookies".to_string(), f.to_string_lossy().to_string()]);
+            s.file = Some(f);
+        }
+    }
+    if s.file.is_none() && !x.cookie.is_empty() {
+        s.args.extend(["--add-headers".to_string(), format!("Cookie:{}", x.cookie)]);
+    }
+    if !x.referer.is_empty() {
+        s.args.extend(["--referer".to_string(), x.referer]);
+    }
+    if !x.user_agent.is_empty() {
+        s.args.extend(["--user-agent".to_string(), x.user_agent]);
+    }
+    s
 }
 
 /// A link worth asking yt-dlp about: a web page, not a file, a magnet or a
@@ -258,9 +285,15 @@ fn num(v: &serde_json::Value, k: &str) -> u64 {
 pub fn probe(url: &str) -> Result<Probe, String> {
     let bin = ytdlp().ok_or("no yt-dlp")?;
     let mut cmd = quiet(&bin);
-    cmd.args(["--ignore-config", "--encoding", "utf-8", "-J", "--flat-playlist", "--no-warnings", "--no-colors"]).args(headers_args(url)).arg("--").arg(url);
+    let sess = session(url);
+    cmd.args(["--ignore-config", "--encoding", "utf-8", "-J", "--flat-playlist", "--no-warnings", "--no-colors"]).args(&sess.args).arg("--").arg(url);
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| error_text(&String::from_utf8_lossy(&out.stderr)))?;
+    drop(sess);
+    // When it fails, yt-dlp prints "null": its error is the answer.
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .ok()
+        .filter(|v: &serde_json::Value| v.is_object())
+        .ok_or_else(|| error_text(&String::from_utf8_lossy(&out.stderr)))?;
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let mut p = Probe { url: url.to_string(), id: s("id"), title: s("title"), site: s("extractor_key"), duration: num(&v, "duration"), ..Default::default() };
     if s("_type") == "playlist" {
@@ -298,8 +331,9 @@ pub fn probe(url: &str) -> Result<Probe, String> {
         p.subs = subs.keys().filter(|k| *k != "live_chat").cloned().collect();
         p.subs.sort();
     }
+    p.audio_only = !formats.is_empty() && !formats.iter().any(|f| has(f, "vcodec"));
     // A plain file the generic extractor found is no video page.
-    let video = formats.iter().any(|f| has(f, "vcodec")) || !p.heights.is_empty() || p.site != "Generic";
+    let video = formats.iter().any(|f| has(f, "vcodec") || has(f, "acodec")) || !p.heights.is_empty() || p.site != "Generic";
     if !video || formats.is_empty() {
         return Err("no video".into());
     }
@@ -471,6 +505,8 @@ pub fn stop_all() {
 
 fn start(r: &Rec) {
     let Some(bin) = ytdlp() else { return };
+    // Lives until yt-dlp ends (its cookies file with it).
+    let sess = session(&r.url);
     let opts = Opts::decode(&r.video);
     let mut cmd = quiet(&bin);
     // UTF-8 out: otherwise names come in the console's code page and a
@@ -484,7 +520,7 @@ fn start(r: &Rec) {
         .arg(&r.dir)
         .args(["-o", "%(title).150B [%(id)s].%(ext)s"])
         .args(opts.args())
-        .args(headers_args(&r.url));
+        .args(&sess.args);
     if let Some(ff) = ffmpeg_dir() {
         cmd.arg("--ffmpeg-location").arg(ff);
     }
@@ -573,6 +609,7 @@ fn start(r: &Rec) {
             }
         }
         let status = child.wait();
+        drop(sess);
         let stderr = errs.join().unwrap_or_default();
         let stopped = STOPPING.lock().map(|mut s| {
             let was = s.iter().any(|g| g == &gid);
