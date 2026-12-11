@@ -220,7 +220,21 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Panel de detalles: pares conectados, semillas, trackers, subido, ratio y velocidad de subida.
 - [x] Ajustes → Descargas → Torrents: DHT, PEX, solo conexiones cifradas, y seguir compartiendo al terminar hasta un ratio (1–10) o unas horas (0 = sin límite). Mientras comparte, el torrent sale como completado («Compartiendo · ↑ 1,2 MB/s»): se avisa y se extrae al terminar de bajar. Los cambios reinician el motor (las descargas siguen).
 
-### Fase 4 — Control avanzado
+### Fase 4 — Vídeo de sitios web (yt-dlp + ffmpeg) · siguiente
+Prioridad alta: es lo que más se pide en un gestor de descargas y cubre también HLS/DASH. Un complemento opcional: si no se instala, Ferry pesa y consume lo mismo que ahora, y yt-dlp/ffmpeg solo corren mientras descargan.
+- [ ] **Complemento «Vídeo»** (Ajustes): «Instalar» baja `yt-dlp.exe` de sus releases de GitHub (comprobado con su `SHA2-256SUMS`) y un build de ffmpeg, a `%LOCALAPPDATA%\Programs\Ferry\tools`. Dice el tamaño antes (~120 MB) y se puede quitar. No va en el instalador ni en el zip.
+- [ ] yt-dlp se actualiza solo (como el motor: al abrir y cada 12 h, con su checksum); los sitios cambian a menudo y uno viejo deja de funcionar. Motor de JavaScript (Deno) para los sitios que lo piden: el que esté instalado o bajado aparte, opcional.
+- [ ] Detección: al pegar un enlace en Nueva descarga, o desde la extensión, Ferry pregunta a yt-dlp (`-J`) si hay vídeo y muestra título, miniatura y duración.
+- [ ] Opciones: calidad (la mejor, 1080p, 720p…), solo audio (m4a, mp3, opus), contenedor (mp4, mkv), subtítulos (idiomas; incrustados o aparte), miniatura y metadatos. Se recuerdan las últimas elegidas.
+- [ ] Listas de reproducción: elegir qué vídeos bajar (como los archivos de un torrent); cada vídeo es una descarga en la lista.
+- [ ] Descarga: yt-dlp con el aria2-next de Ferry como descargador externo (velocidad y trozos como el resto), progreso en la lista normal (velocidad, tiempo, pausa y reanudación con `--continue`) y estado «Uniendo…» mientras ffmpeg junta audio y vídeo.
+- [ ] Cookies: las que manda la extensión (archivo temporal, se borra al terminar) para vídeos con sesión. Nunca leer los perfiles del navegador.
+- [ ] HLS/DASH en cualquier página: la extensión detecta `.m3u8`/`.mpd` y los manda a Ferry.
+- [ ] Extensión: «Descargar vídeo con Ferry» en el menú y el popup en páginas con vídeo. Si algún día se publica en las tiendas, esa parte no va (la tienda de Chrome prohíbe descargar de YouTube).
+- [ ] Errores en palabras: vídeo privado, por edad, no disponible en tu país, hace falta iniciar sesión, yt-dlp desactualizado (con «Actualizar»).
+- Presentación: «vídeo de sitios web», sin nombrar YouTube en el README, el sitio ni las capturas. Licencias: yt-dlp es dominio público; ffmpeg (GPL) se baja aparte, no va dentro de Ferry; se citan los dos en Acerca de.
+
+### Fase 5 — Control avanzado
 - [x] Límite de velocidad global y por descarga. El general, al hacer clic en la tarjeta de velocidad o desde el menú de la bandeja (sin límite, 1, 5, 10, 25 MB/s o personalizado); el de cada descarga, desde el menú de clic derecho. Los dos se guardan (el de cada descarga, también en la sesión de aria2) y se ven en la tarjeta y en los detalles.
 - [x] Horario: descargar solo entre dos horas (Ajustes → Descargas, también cruzando la medianoche). Fuera de ese horario pausa lo que esté descargando y lo reanuda al llegar la hora; la tarjeta de velocidad dice «En pausa hasta las HH:MM».
 - [x] Al terminar todo: suspender o apagar el equipo (Ajustes → Descargas o menú de la bandeja), una sola vez, con un aviso de 60 s para cancelar.
@@ -236,7 +250,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Más servicios debrid: Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
 - [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
 
-### Fase 5 — Pulido y distribución
+### Fase 6 — Pulido y distribución
 - [x] Instalador propio (`crates/setup`, Slint, sin Inno ni NSIS): instala para el usuario en `%LOCALAPPDATA%\Programs\Ferry` sin admin, con acceso en Inicio, entrada en Configuración → Aplicaciones y desinstalador; opciones de escritorio, iniciar con Windows y torrents. Diseño tipo tarjeta. La versión portable (zip) sigue disponible.
 - [x] Actualización en un clic: un Ferry instalado baja el `Ferry-Setup.exe` nuevo, lo comprueba con `SHA256SUMS.txt` y lo ejecuta con `--update` (cierra, instala y vuelve a abrir). Ajustes → Actualizaciones: «Comprobar ahora» y búsqueda automática opcional. La búsqueda automática se hace nada más abrir (si no hay red, reintenta cada minuto durante un rato) y luego cada 12 h. Al actualizar desde Ferry, el instalador sale en una ventana pequeña solo con el progreso: sin opciones (se mantienen las que había) ni pantalla final; abre Ferry y se cierra. Al abrir, Ferry borra de `%TEMP%` los instaladores que dejaron las actualizaciones anteriores.
 - [x] El motor (aria2-next) se actualiza solo desde sus releases de GitHub: misma versión mayor, comprobado con su archivo de checksums, se cambia el exe y se reinicia cuando no hay descargas en curso (si el nuevo no arranca, vuelve al anterior). El instalador no reemplaza un motor más nuevo por el que lleva dentro.
@@ -246,7 +260,6 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [ ] Más idiomas.
 - [ ] Builds para Linux y macOS (Slint y aria2 son multiplataforma).
 - [ ] Exportar e importar la lista de descargas.
-- [ ] HLS/DASH (vídeos en streaming), si usamos `aria2-next`, que ya lo soporta.
 
 ## Presupuesto de rendimiento (no negociable)
 

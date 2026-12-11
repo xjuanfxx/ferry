@@ -156,6 +156,7 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 - Torrents: keep sharing up to a ratio or time, DHT, PEX, encryption-only, peers and upload in the details
 
 **Next**
+- Video from websites, as an optional add-on (yt-dlp + ffmpeg), streaming video (HLS/DASH) included
 - Export and import the download list
 - Several queues with priorities
 - Folder links (MEGA, 1fichier) and password-protected links
@@ -163,7 +164,6 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 - More debrid services: Debrid-Link, Offcloud, LinkSnappy
 
 **Later**
-- Streaming video (HLS/DASH)
 - A beta update channel and more languages
 - Linux and macOS builds
 - A code-signed `ferry.exe`
