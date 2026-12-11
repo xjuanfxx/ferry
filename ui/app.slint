@@ -2094,7 +2094,21 @@ component SettingsDialog inherits Modal {
                                         GuideText { n: 1; text: @tr("Paste this page in the browser's address bar (it's copied, Ctrl+V) and press Enter."); }
                                         CopyField { text: root.ext-page; TextBtn { text: @tr("Copy"); icon: "\u{E8C8}"; clicked => { root.ext-copy-page(); } } }
                                     }
-                                    MockWin { url: root.ext-page; url-hi: true; }
+                                    MockWin {
+                                        url: root.ext-page;
+                                        url-hi: true;
+                                        Rectangle {
+                                            x: (parent.width - self.width) / 2;
+                                            y: 50px;
+                                            width: 70px;
+                                            height: 26px;
+                                            border-radius: 5px;
+                                            background: Theme.el;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            Text { text: "Ctrl + V"; font-size: 11px; font-family: Theme.mono; color: Theme.bright; horizontal-alignment: center; vertical-alignment: center; }
+                                        }
+                                    }
                                 }
                                 HorizontalLayout {
                                     spacing: 14px;

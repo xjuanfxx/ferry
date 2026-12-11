@@ -160,16 +160,3 @@ pub fn drag(_: &std::path::Path) {}
 pub fn page(b: &Browser) -> &'static str {
     b.page
 }
-
-/// Opens the browser. Firefox and its forks open straight on the debugging
-/// page; Chromium browsers ignore internal pages (chrome://…) given from
-/// outside and only open a new tab, so they just start and the user pastes
-/// the page's address.
-pub fn open_browser(b: &Browser) {
-    let Some(exe) = exe(b) else { return };
-    let mut cmd = std::process::Command::new(exe);
-    if b.firefox {
-        cmd.arg(b.page);
-    }
-    let _ = cmd.spawn();
-}

@@ -2846,12 +2846,11 @@ fn main() {
                     // Chromium the folder.
                     let shown = if ff { path.join("manifest.json") } else { path.clone() };
                     let shown = shown.to_string_lossy().to_string();
-                    // The first thing to paste gets copied: the extensions page
-                    // (Chromium can't open it from here; Firefox can when known),
-                    // otherwise the manifest path.
+                    // Ferry doesn't open the browser (Chromium ones block their
+                    // internal pages from outside); the first thing to paste,
+                    // the extensions page, gets copied and the guide shows the rest.
                     let page = match (ff, known) {
-                        (true, Some(_)) => String::new(),
-                        (true, None) => "about:debugging#/runtime/this-firefox".to_string(),
+                        (true, _) => "about:debugging#/runtime/this-firefox".to_string(),
                         (false, k) => k.map(extension::page).unwrap_or("chrome://extensions").to_string(),
                     };
                     if let Ok(mut c) = arboard::Clipboard::new() {
@@ -2862,10 +2861,7 @@ fn main() {
                     EXT_DIR.with(|d| *d.borrow_mut() = path.to_string_lossy().to_string());
                     ui.set_ext_browser(b);
                     ui.set_ext_ff(ff);
-                    ui.set_ext_opened(known.is_some());
-                    if let Some(k) = known {
-                        extension::open_browser(k);
-                    }
+                    ui.set_ext_opened(false);
                 }
                 Err(e) => {
                     ui.set_ext_browser(-1);
