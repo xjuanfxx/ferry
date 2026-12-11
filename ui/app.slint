@@ -8,6 +8,16 @@ import { ListView } from "std-widgets.slint";
 // kind: 0 other, 1 video, 2 audio, 3 archive, 4 document, 5 program, 6 image, 7 disk image
 // One row of a torrent's file tree in Details: a folder (info = files
 // done / all) or a file (info = size, % or state).
+// A browser button in Settings → Browser (id: index in Ferry's list;
+// -2 another Chromium browser, -3 another Firefox-based one).
+export struct ExtBrowser {
+    name: string,
+    id: int,
+}
+export struct ExtRow {
+    items: [ExtBrowser],
+}
+
 export struct DetailFile {
     // The file's own download, in a torrent row whose files are separate
     // downloads (from a debrid service); "" for folders and plain torrents.
@@ -119,38 +129,38 @@ global Hit {
 export global Theme {
     // Light or dark (Settings → General → Theme), set from Rust.
     in-out property <bool> light;
-    out property <color> bg: light ? #f5f5f7 : #0c0c0e;
-    out property <color> side: light ? #ececf0 : #09090b;
-    out property <color> panel: light ? #f0f0f3 : #0a0a0c;
-    out property <color> el: light ? #ffffff : #17171a;
-    out property <color> el2: light ? #e9e9ee : #1e1e22;
-    out property <color> hover: light ? #e8e8ed : #141417;
-    out property <color> line: light ? #e0e0e6 : #1d1d22;
-    out property <color> border: light ? #d2d2d9 : #2a2a30;
-    out property <color> input: light ? #ffffff : #131316;
-    out property <color> text: light ? #1c1c21 : #ededef;
-    out property <color> bright: light ? #000000 : #ffffff;
-    out property <color> dim: light ? #5b5b66 : #8a8a94;
-    out property <color> faint: light ? #8b8b96 : #5f5f69;
-    out property <color> accent: light ? #b8792b : #e8b26a;
-    out property <color> on-accent: light ? #ffffff : #17130c;
-    out property <color> ok: light ? #2e8a52 : #74c08f;
-    out property <color> bad: light ? #c63e48 : #e5737b;
-    out property <color> paused: light ? #8b8b96 : #7a7a85;
-    out property <color> track: light ? #e1e1e7 : #232328;
-    out property <color> sel: light ? #f5ead9 : #1a1813;
-    out property <color> btn: light ? #ebebf0 : #1b1b1f;
-    out property <color> card: light ? #ffffff : #121215;
-    out property <color> menu: light ? #ffffff : #161619;
-    out property <color> input-focus: light ? #ffffff : #15151a;
-    out property <color> border-hover: light ? #b8b8c1 : #3a3a42;
-    out property <color> muted: light ? #b3b3bc : #4a4a53;
-    out property <color> press: light ? #00000014 : #ffffff17;
-    out property <color> soft: light ? #0000000a : #ffffff0d;
-    out property <color> bad-soft: light ? #fbe3e5 : #2a1719;
-    out property <color> scrim: light ? #0000004d : #000000b0;
-    out property <color> checked-bg: light ? #f7ecdb : #1d1a14;
-    out property <color> checked-border: light ? #dcbf93 : #5a4526;
+    out property <color> bg: light ? #efece6 : #0c0c0e;
+    out property <color> side: light ? #e7e3dc : #09090b;
+    out property <color> panel: light ? #ebe8e1 : #0a0a0c;
+    out property <color> el: light ? #f6f4ef : #17171a;
+    out property <color> el2: light ? #e3dfd7 : #1e1e22;
+    out property <color> hover: light ? #e5e1d9 : #141417;
+    out property <color> line: light ? #dcd7ce : #1d1d22;
+    out property <color> border: light ? #cfc9bf : #2a2a30;
+    out property <color> input: light ? #f6f4ef : #131316;
+    out property <color> text: light ? #3a3631 : #ededef;
+    out property <color> bright: light ? #1f1c19 : #ffffff;
+    out property <color> dim: light ? #6a645c : #8a8a94;
+    out property <color> faint: light ? #958e84 : #5f5f69;
+    out property <color> accent: light ? #a96e24 : #e8b26a;
+    out property <color> on-accent: light ? #fffaf2 : #17130c;
+    out property <color> ok: light ? #3b8150 : #74c08f;
+    out property <color> bad: light ? #b8434b : #e5737b;
+    out property <color> paused: light ? #958e84 : #7a7a85;
+    out property <color> track: light ? #dfdad1 : #232328;
+    out property <color> sel: light ? #ecdfc9 : #1a1813;
+    out property <color> btn: light ? #e6e2da : #1b1b1f;
+    out property <color> card: light ? #f4f1eb : #121215;
+    out property <color> menu: light ? #f6f4ef : #161619;
+    out property <color> input-focus: light ? #f9f7f3 : #15151a;
+    out property <color> border-hover: light ? #b9b2a6 : #3a3a42;
+    out property <color> muted: light ? #b8b1a6 : #4a4a53;
+    out property <color> press: light ? #3a2c1a14 : #ffffff17;
+    out property <color> soft: light ? #3a2c1a0a : #ffffff0d;
+    out property <color> bad-soft: light ? #f3dcd9 : #2a1719;
+    out property <color> scrim: light ? #2a20154d : #000000b0;
+    out property <color> checked-bg: light ? #f0e2cb : #1d1a14;
+    out property <color> checked-border: light ? #d4b685 : #5a4526;
     out property <string> icons: "Segoe Fluent Icons";
     out property <string> mono: "Cascadia Mono";
 
@@ -1723,8 +1733,12 @@ component SettingsDialog inherits Modal {
     in property <bool> ext-ok;
     in property <string> ext-status;
     in property <string> ext-path;
-    // -1 nothing picked yet · 0 Chrome · 1 Edge · 2 Brave / Vivaldi · 3 Firefox
+    // The installed browsers, three per row; the one picked (-1 none yet),
+    // whether it is Firefox-based and whether Ferry could open it.
+    in property <[ExtRow]> ext-rows;
     in property <int> ext-browser: -1;
+    in property <bool> ext-ff;
+    in property <bool> ext-opened;
     in property <bool> upd-busy;
     in property <int> upd-state; // 0 not checked · 1 up to date · 2 new version · 3 failed
     in property <string> upd-text;
@@ -1813,17 +1827,33 @@ component SettingsDialog inherits Modal {
                             font-size: 12.5px;
                             color: Theme.dim;
                         }
-                        HorizontalLayout {
+                        // The installed browsers in three equal columns (empty
+                        // slots keep the last row aligned), then the rest.
+                        VerticalLayout {
                             spacing: 8px;
-                            for b[i] in ["Chrome", "Edge", "Brave / Vivaldi", "Firefox"] : Btn {
-                                text: b;
-                                icon: "\u{E896}";
-                                primary: root.ext-browser == i;
-                                clicked => { root.ext-install(i); }
+                            for row in root.ext-rows : HorizontalLayout {
+                                spacing: 8px;
+                                for b in row.items : Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 34px;
+                                    if b.id >= 0 : Btn {
+                                        width: parent.width;
+                                        text: b.name;
+                                        icon: "\u{E896}";
+                                        primary: root.ext-browser == b.id;
+                                        clicked => { root.ext-install(b.id); }
+                                    }
+                                }
                             }
+                        }
+                        HorizontalLayout {
+                            spacing: 2px;
+                            Text { text: @tr("Not listed?"); font-size: 12.5px; color: Theme.faint; vertical-alignment: center; }
+                            TextBtn { text: @tr("Other Chromium"); clicked => { root.ext-install(-2); } }
+                            TextBtn { text: @tr("Other Firefox-based"); clicked => { root.ext-install(-3); } }
                             Rectangle { horizontal-stretch: 1; }
                         }
-                        if root.ext-browser >= 0 : Rectangle {
+                        if root.ext-browser != -1 : Rectangle {
                             border-radius: 9px;
                             background: Theme.card;
                             border-width: 1px;
@@ -1832,9 +1862,13 @@ component SettingsDialog inherits Modal {
                                 padding: 14px;
                                 spacing: 8px;
                                 Text {
-                                    text: root.ext-browser == 3
-                                        ? @tr("Firefox opened its debugging page. Click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until Firefox closes):")
-                                        : @tr("The browser opened its extensions page. Turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):");
+                                    text: root.ext-ff
+                                        ? (root.ext-opened
+                                            ? @tr("Firefox opened its debugging page. Click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until Firefox closes):")
+                                            : @tr("In your browser, open about:debugging#/runtime/this-firefox, click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until the browser closes):"))
+                                        : (root.ext-opened
+                                            ? @tr("The browser opened its extensions page. Turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):")
+                                            : @tr("In your browser, open its extensions page (chrome://extensions works in most), turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):"));
                                     wrap: word-wrap;
                                     font-size: 13px;
                                     color: Theme.text;
@@ -2823,6 +2857,9 @@ export component AppWindow inherits Window {
     in property <string> ext-status;
     in property <string> ext-path;
     in-out property <int> ext-browser: -1;
+    in property <[ExtRow]> ext-rows;
+    in property <bool> ext-ff;
+    in property <bool> ext-opened;
     in property <bool> upd-busy;
     in property <int> upd-state;
     in property <string> upd-text;
@@ -3558,6 +3595,9 @@ export component AppWindow inherits Window {
         ext-status: root.ext-status;
         ext-path: root.ext-path;
         ext-browser: root.ext-browser;
+        ext-rows: root.ext-rows;
+        ext-ff: root.ext-ff;
+        ext-opened: root.ext-opened;
         upd-busy: root.upd-busy;
         upd-state: root.upd-state;
         upd-text: root.upd-text;

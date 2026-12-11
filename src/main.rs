@@ -2824,9 +2824,23 @@ fn main() {
     {
         let w = ui.as_weak();
         let dir = cfg_dir.clone();
+        // The installed browsers, three per row, then "Other …" for the rest.
+        // (The last row is padded with empty slots, id -9, so columns line up.)
+        let btns: Vec<ExtBrowser> = extension::installed().into_iter().map(|i| ExtBrowser { name: extension::ALL[i].name.into(), id: i as i32 }).collect();
+        let rows: Vec<ExtRow> = btns
+            .chunks(3)
+            .map(|c| {
+                let mut v = c.to_vec();
+                v.resize(3, ExtBrowser { name: SharedString::new(), id: -9 });
+                ExtRow { items: Rc::new(VecModel::from(v)).into() }
+            })
+            .collect();
+        ui.set_ext_rows(Rc::new(VecModel::from(rows)).into());
         ui.on_ext_install(move |b| {
             let ui = w.unwrap();
-            match extension::unpack(&dir, b) {
+            let known = usize::try_from(b).ok().and_then(|i| extension::ALL.get(i));
+            let ff = known.map(|k| k.firefox).unwrap_or(b == -3);
+            match extension::unpack(&dir, ff) {
                 Ok(path) => {
                     let p = path.to_string_lossy().to_string();
                     if let Ok(mut c) = arboard::Clipboard::new() {
@@ -2835,7 +2849,11 @@ fn main() {
                     ui.set_ext_path(p.clone().into());
                     EXT_DIR.with(|d| *d.borrow_mut() = p);
                     ui.set_ext_browser(b);
-                    extension::open_browser(b);
+                    ui.set_ext_ff(ff);
+                    ui.set_ext_opened(known.is_some());
+                    if let Some(k) = known {
+                        extension::open_browser(k);
+                    }
                 }
                 Err(e) => {
                     ui.set_ext_browser(-1);

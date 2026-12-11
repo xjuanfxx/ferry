@@ -355,7 +355,7 @@ fn uninstall(o: &Opts, es: bool, report: &Report) -> Result<String, String> {
     reg_delete(UNINSTALL_KEY, None);
     reg_delete(RUN_KEY, Some("Ferry"));
     // Browser extension host (written by Ferry on every start).
-    for vendor in [r"Google\Chrome", r"Microsoft\Edge", r"BraveSoftware\Brave-Browser", "Chromium", "Vivaldi", "Mozilla"] {
+    for vendor in [r"Google\Chrome", r"Microsoft\Edge", r"BraveSoftware\Brave-Browser", "Chromium", "Vivaldi", "Mozilla", "LibreWolf", "Zen", "Floorp", "Waterfox"] {
         reg_delete(&format!(r"HKCU\Software\{vendor}\NativeMessagingHosts\{HOST_NAME}"), None);
     }
     let _ = std::fs::remove_dir_all(data_dir().join("native"));

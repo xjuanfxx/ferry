@@ -179,12 +179,17 @@ pub fn register() {
         let ok_f = std::fs::write(&fpath, serde_json::to_vec_pretty(&firefox).unwrap_or_default()).is_ok();
         let key = |vendor: &str| format!("Software\\{vendor}\\NativeMessagingHosts\\{HOST_NAME}");
         if ok_c {
+            // Opera reads Chrome's key, Helium and Thorium Chromium's.
             for vendor in ["Google\\Chrome", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser", "Chromium", "Vivaldi"] {
                 set_default_value(&key(vendor), &cpath.to_string_lossy());
             }
         }
         if ok_f {
-            set_default_value(&key("Mozilla"), &fpath.to_string_lossy());
+            // Firefox forks read Mozilla's key unless they renamed it
+            // (LibreWolf does on other systems): both, to be sure.
+            for vendor in ["Mozilla", "LibreWolf", "Zen", "Floorp", "Waterfox"] {
+                set_default_value(&key(vendor), &fpath.to_string_lossy());
+            }
         }
     }
 }

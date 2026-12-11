@@ -16,14 +16,87 @@ const SHARED: &[(&str, &[u8])] = &[
 const CHROME_MANIFEST: &[u8] = include_bytes!("../extension/manifest.json");
 const FIREFOX_MANIFEST: &[u8] = include_bytes!("../extension/manifest.firefox.json");
 
-/// 0 Chrome · 1 Edge · 2 Brave / Vivaldi · 3 Firefox
-pub fn is_firefox(browser: i32) -> bool {
-    browser == 3
+/// A browser Settings → Browser knows: where its exe usually is (under
+/// %LOCALAPPDATA%, %ProgramFiles% or %ProgramFiles(x86)%) and the page to
+/// open in it.
+pub struct Browser {
+    pub name: &'static str,
+    pub firefox: bool,
+    page: &'static str,
+    paths: &'static [&'static str],
+}
+
+const CHROME_PAGE: &str = "chrome://extensions";
+const FIREFOX_PAGE: &str = "about:debugging#/runtime/this-firefox";
+
+/// In order of how common they are.
+pub const ALL: &[Browser] = &[
+    Browser { name: "Chrome", firefox: false, page: CHROME_PAGE, paths: &["Google\\Chrome\\Application\\chrome.exe"] },
+    Browser { name: "Edge", firefox: false, page: "edge://extensions", paths: &["Microsoft\\Edge\\Application\\msedge.exe"] },
+    Browser { name: "Firefox", firefox: true, page: FIREFOX_PAGE, paths: &["Mozilla Firefox\\firefox.exe"] },
+    Browser { name: "Brave", firefox: false, page: "brave://extensions", paths: &["BraveSoftware\\Brave-Browser\\Application\\brave.exe"] },
+    Browser { name: "Opera", firefox: false, page: "opera://extensions", paths: &["Programs\\Opera\\opera.exe"] },
+    Browser { name: "Opera GX", firefox: false, page: "opera://extensions", paths: &["Programs\\Opera GX\\opera.exe"] },
+    Browser { name: "Vivaldi", firefox: false, page: "vivaldi://extensions", paths: &["Vivaldi\\Application\\vivaldi.exe"] },
+    Browser { name: "Zen", firefox: true, page: FIREFOX_PAGE, paths: &["Zen Browser\\zen.exe"] },
+    Browser { name: "Helium", firefox: false, page: "helium://extensions", paths: &["imput\\Helium\\Application\\chrome.exe"] },
+    Browser { name: "Chromium", firefox: false, page: CHROME_PAGE, paths: &["Chromium\\Application\\chrome.exe"] },
+    Browser { name: "LibreWolf", firefox: true, page: FIREFOX_PAGE, paths: &["LibreWolf\\librewolf.exe"] },
+    Browser { name: "Floorp", firefox: true, page: FIREFOX_PAGE, paths: &["Ablaze Floorp\\floorp.exe", "Floorp\\floorp.exe"] },
+    Browser { name: "Waterfox", firefox: true, page: FIREFOX_PAGE, paths: &["Waterfox\\waterfox.exe"] },
+    Browser { name: "Thorium", firefox: false, page: CHROME_PAGE, paths: &["Thorium\\Application\\thorium.exe"] },
+];
+
+/// Where that browser is installed, if it is: its usual folders, then
+/// Windows' App Paths (installs on another drive or folder). An App Paths
+/// entry counts only if it ends like one of its usual paths: Helium, for
+/// one, registers itself as chrome.exe.
+pub fn exe(b: &Browser) -> Option<PathBuf> {
+    let usual = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v))
+        .flat_map(|base| b.paths.iter().map(move |p| PathBuf::from(&base).join(p)))
+        .find(|p| p.is_file());
+    usual.or_else(|| {
+        b.paths.iter().find_map(|p| {
+            let file = p.rsplit('\\').next()?;
+            let found = app_path(file)?;
+            let ok = found.to_lowercase().ends_with(&p.to_lowercase());
+            Some(PathBuf::from(found)).filter(|f| ok && f.is_file())
+        })
+    })
+}
+
+/// The path Windows has registered for an exe name (App Paths), if any.
+#[cfg(windows)]
+fn app_path(file: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let key: Vec<u16> = format!("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{file}").encode_utf16().chain(Some(0)).collect();
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let mut buf = [0u16; 520];
+        let mut len = (buf.len() * 2) as u32;
+        let r = unsafe { RegGetValueW(root, key.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut len) };
+        if r == 0 {
+            let n = buf.iter().position(|&c| c == 0).unwrap_or(0);
+            let v = String::from_utf16_lossy(&buf[..n]);
+            return Some(v.trim_matches('"').to_string());
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn app_path(_: &str) -> Option<String> {
+    None
+}
+
+/// The installed ones, as indexes into ALL.
+pub fn installed() -> Vec<usize> {
+    (0..ALL.len()).filter(|&i| exe(&ALL[i]).is_some()).collect()
 }
 
 /// Writes the extension for that browser family and returns its folder.
-pub fn unpack(data_dir: &std::path::Path, browser: i32) -> Result<PathBuf, String> {
-    let ff = is_firefox(browser);
+pub fn unpack(data_dir: &std::path::Path, ff: bool) -> Result<PathBuf, String> {
     let dir = data_dir.join(if ff { "extension-firefox" } else { "extension-chrome" });
     std::fs::create_dir_all(dir.join("icons")).map_err(|e| e.to_string())?;
     for (name, data) in SHARED {
@@ -37,31 +110,21 @@ pub fn unpack(data_dir: &std::path::Path, browser: i32) -> Result<PathBuf, Strin
 /// Ferry carries a different extension. The browser loads the new files when
 /// it restarts (or with Reload on its extensions page).
 pub fn refresh(data_dir: &std::path::Path) {
-    for (folder, manifest, browser) in [("extension-chrome", CHROME_MANIFEST, 0), ("extension-firefox", FIREFOX_MANIFEST, 3)] {
+    for (folder, manifest, ff) in [("extension-chrome", CHROME_MANIFEST, false), ("extension-firefox", FIREFOX_MANIFEST, true)] {
         let dir = data_dir.join(folder);
         let Ok(old) = std::fs::read(dir.join("manifest.json")) else { continue };
         let stale = old != manifest || SHARED.iter().any(|(name, data)| std::fs::read(dir.join(name)).ok().as_deref() != Some(*data));
         if stale {
-            let _ = unpack(data_dir, browser);
+            let _ = unpack(data_dir, ff);
         }
     }
 }
 
-/// Opens the browser on its extensions page (or Firefox's debugging page).
-pub fn open_browser(browser: i32) {
-    let (exe, page) = match browser {
-        1 => ("msedge", "edge://extensions"),
-        2 => ("brave", "brave://extensions"),
-        3 => ("firefox", "about:debugging#/runtime/this-firefox"),
-        _ => ("chrome", "chrome://extensions"),
-    };
-    // `start` finds the browser through Windows' App Paths.
-    let mut cmd = std::process::Command::new("cmd");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.raw_arg(format!("/c start \"\" {exe} \"{page}\""));
-        cmd.creation_flags(0x0800_0000);
-    }
+/// Opens the browser on its extensions page (Firefox and its forks: the
+/// debugging page, where temporary add-ons are loaded).
+pub fn open_browser(b: &Browser) {
+    let Some(exe) = exe(b) else { return };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg(b.page);
     let _ = cmd.spawn();
 }

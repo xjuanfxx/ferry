@@ -768,3 +768,18 @@ msgstr "horas (0 = sin límite)"
 
 msgid "Ratio: how much you upload compared to the torrent's size (1 = as much as you downloaded). A finished torrent shows as done while it shares. Changes apply on OK; downloads carry on."
 msgstr "Ratio: cuánto subes comparado con el tamaño del torrent (1 = lo mismo que bajaste). Un torrent terminado aparece como completado mientras comparte. Los cambios se aplican al dar OK; las descargas siguen."
+
+msgid "In your browser, open about:debugging#/runtime/this-firefox, click “Load Temporary Add-on…” and pick manifest.json in this folder (it stays until the browser closes):"
+msgstr "En tu navegador, abre about:debugging#/runtime/this-firefox, haz clic en «Cargar complemento temporal…» y elige manifest.json en esta carpeta (se queda hasta que cierres el navegador):"
+
+msgid "In your browser, open its extensions page (chrome://extensions works in most), turn on “Developer mode”, click “Load unpacked” and pick this folder (its path is copied, paste it with Ctrl+V):"
+msgstr "En tu navegador, abre su página de extensiones (chrome://extensions sirve en casi todos), activa el «Modo de desarrollador», haz clic en «Cargar descomprimida» y elige esta carpeta (su ruta está copiada, pégala con Ctrl+V):"
+
+msgid "Not listed?"
+msgstr "¿No está?"
+
+msgid "Other Chromium"
+msgstr "Otro Chromium"
+
+msgid "Other Firefox-based"
+msgstr "Otro basado en Firefox"

@@ -148,7 +148,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Sonidos (los mismos de LiquidCat y AeTint, sintetizados): al empezar, al terminar y al fallar. Se desactivan en Ajustes.
 - [x] Minimizar en las ventanas «Añadir descarga» y de progreso; minimizadas aparecen en la barra de tareas.
 - [x] Una sola instancia: abrir la app otra vez enfoca la ventana existente y le pasa las URLs (mutex `Local\Ferry.SingleInstance` + `POST /add` o `/show` al endpoint local).
-- [x] Tema claro / oscuro / según el sistema (Ajustes → General → Tema). Con «Sistema» sigue el modo de apps de Windows y cambia solo si lo cambias en Windows. Todas las ventanas y el borde fino de las ventanas sin marco lo siguen.
+- [x] Tema claro / oscuro / según el sistema (Ajustes → General → Tema). El claro es un tono papel cálido, sin blanco puro y con texto gris oscuro, para que no canse la vista. Con «Sistema» sigue el modo de apps de Windows y cambia solo si lo cambias en Windows. Todas las ventanas y el borde fino de las ventanas sin marco lo siguen.
 
 ### Fase 2 — Integración con el navegador
 - [x] Extensión para Chrome/Edge (Manifest V3) que intercepta descargas y las manda a Ferry (`extension/`, se carga sin empaquetar). Cancela la descarga del navegador y manda el enlace con cookies, página de origen y user agent; si Ferry está cerrado, el navegador descarga normal. Menú contextual «Download with Ferry» e interruptor en el botón de la barra.
@@ -165,6 +165,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Varias descargas seguidas desde el navegador: cada «Añadir descarga» y cada ventana de progreso lleva el nombre del archivo en su título («archivo.zip — Ferry»), tiene su propio botón en la barra de tareas y sale en Alt+Tab (antes, si hacías clic en otra ventana, quedaba detrás sin forma de volver), y se escalonan 40 px para que la nueva no tape a las anteriores.
 - [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
 - [x] Manejador del protocolo `magnet:` y asociación con archivos `.torrent` (opción del instalador: aparece en «Abrir con» y solo se queda con lo que ningún otro programa abre).
+- [x] **Ajustes → Navegador** muestra los navegadores instalados (Chrome, Edge, Firefox, Brave, Opera, Opera GX, Vivaldi, Zen, Helium, Chromium, LibreWolf, Floorp, Waterfox, Thorium), detectados en sus carpetas habituales o en App Paths, y abre cada uno en su página de extensiones (helium://, opera://…). «¿No está? Otro Chromium / Otro basado en Firefox» para el resto. El host de native messaging se registra también para las variantes de Firefox.
 - [x] **Ajustes → Navegador:** Ferry lleva la extensión dentro; al elegir el navegador la escribe en una carpeta, copia su ruta y abre la página de extensiones. Muestra si la extensión está conectada (y desde qué navegador). Al abrir, Ferry reescribe la carpeta de la extensión si quedó vieja tras una actualización (el navegador la carga al reiniciarse o con «Recargar»).
 - [x] Popup de la extensión rediseñado con el estilo de la app: estado en vivo (descargas activas y velocidad), botón «Abrir Ferry», en inglés y español.
 
