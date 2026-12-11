@@ -77,10 +77,16 @@ fn forget_version() {
 
 /// Downloads `url` into `path`, telling how far it got (0…1).
 fn fetch_to(url: &str, path: &Path, progress: impl FnMut(f32)) -> Result<(), String> {
+    if !crate::update::from_github(url) {
+        return Err("unexpected download address".into());
+    }
     crate::net::download_to(url, path, progress)
 }
 
 fn check_sum(path: &Path, sums_url: &str, asset: &str) -> Result<(), String> {
+    if !crate::update::from_github(sums_url) {
+        return Err("unexpected download address".into());
+    }
     let sums = crate::net::fetch(sums_url, 256 << 10)?;
     let want = crate::update::checksum_for(&String::from_utf8_lossy(&sums), asset).ok_or("no checksum")?;
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -400,7 +406,8 @@ impl Opts {
             match kv.split_once('=') {
                 Some(("a", v)) => o.audio = v == "1",
                 Some(("h", v)) => o.height = v.parse().unwrap_or(0),
-                Some(("c", v)) if !v.is_empty() => o.container = v.to_string(),
+                // Only the formats Ferry offers (it becomes a yt-dlp argument).
+                Some(("c", v)) if ["mp4", "mkv", "m4a", "mp3", "opus"].contains(&v) => o.container = v.to_string(),
                 Some(("s", v)) => o.subs = v == "1",
                 _ => {}
             }
@@ -772,6 +779,14 @@ pub fn items(hist: &History) -> Vec<crate::aria2::Item> {
 
 /// After a restart: downloads that were running wait to start again.
 pub fn restore(hist: &mut History) {
+    // Cookies files left by a Ferry that didn't close normally.
+    if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with("ferry-cookies-") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
     for r in hist.recs.iter_mut().filter(|r| is_video(&r.gid) && r.status == "active") {
         r.status = "waiting".into();
     }

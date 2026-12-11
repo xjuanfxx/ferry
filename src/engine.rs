@@ -85,6 +85,9 @@ pub fn check(current: &str) -> Result<Option<Release>, String> {
 /// Downloads, checks and swaps in the new engine. The running one keeps
 /// going until the worker restarts it.
 pub fn install(rel: &Release, bin: &Path) -> Result<(), String> {
+    if !crate::update::from_github(&rel.exe_url) || !crate::update::from_github(&rel.sums_url) {
+        return Err("unexpected download address".into());
+    }
     let sums = crate::net::fetch(&rel.sums_url, 64 << 10)?;
     let want = crate::update::checksum_for(&String::from_utf8_lossy(&sums), &rel.asset).ok_or("no checksum for the engine")?;
     let data = crate::net::fetch(&rel.exe_url, 100 << 20)?;

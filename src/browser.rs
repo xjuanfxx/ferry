@@ -140,6 +140,7 @@ fn reply(mut s: TcpStream, status: &str, body: &Value) {
 
 fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let Ok(clone) = stream.try_clone() else { return };
     let mut r = BufReader::new(clone);
     let mut line = String::new();
@@ -168,7 +169,14 @@ fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
         }
     }
     let origin = headers.get("origin").map(String::as_str).unwrap_or("");
-    if method == "OPTIONS" || origin.starts_with("http:") || origin.starts_with("https:") || !headers.contains_key("x-ferry") {
+    // Only this PC by its own name: a web page that points its domain at
+    // 127.0.0.1 (DNS rebinding) sends its own name here.
+    let host = headers.get("host").map(|h| h.to_ascii_lowercase()).unwrap_or_default();
+    let local = [format!("127.0.0.1:{}", port()), format!("localhost:{}", port())].contains(&host);
+    // Chromium: only Ferry's extension (its id is fixed by the key in its
+    // manifest), not any other extension the browser has.
+    let other_ext = origin.starts_with("chrome-extension:") && origin.trim_end_matches('/') != format!("chrome-extension://{}", crate::host::CHROME_ID);
+    if method == "OPTIONS" || !local || other_ext || origin.starts_with("http:") || origin.starts_with("https:") || origin == "null" || !headers.contains_key("x-ferry") {
         return reply(stream, "403 Forbidden", &json!({ "error": "forbidden" }));
     }
     if origin.starts_with("chrome-extension:") || origin.starts_with("moz-extension:") {
@@ -280,7 +288,10 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
         }
     }
     let video = v.get("video").and_then(Value::as_bool).unwrap_or(false);
-    Some(BrowserAdd { urls, filename, dir: s("dir"), show, size, video })
+    // No folder from the request: anything on this PC that can reach the
+    // port (another extension, a program) could otherwise have a file
+    // saved anywhere, the Startup folder included.
+    Some(BrowserAdd { urls, filename, dir: String::new(), show, size, video })
 }
 
 /// True when another Ferry is already running (for this user session).

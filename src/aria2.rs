@@ -593,8 +593,24 @@ impl Aria2 {
     }
 }
 
+/// A file name from outside (a server, a debrid service, a torrent, the
+/// browser) made safe to save inside the download folder: subfolders stay
+/// ("Disc 1/cover.jpg") but not "..", drives, absolute paths, streams
+/// (":") or characters Windows doesn't allow.
+pub(crate) fn safe_out(out: &str) -> String {
+    out.split(['/', '\\'])
+        .map(|part| {
+            let p: String = part.chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*')).collect();
+            p.trim().trim_end_matches(['.', ' ']).to_string()
+        })
+        .filter(|p| !p.is_empty() && p != "." && p != "..")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool, origin: &str) -> Option<String> {
     let conns = conns.clamp(1, 16);
+    let out = &safe_out(out);
     let mut opts = json!({
         "dir": dir,
         "split": conns.to_string(),
@@ -2109,6 +2125,17 @@ pub fn run_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn safe_names() {
+        assert_eq!(safe_out("..\\..\\AppData\\Roaming\\Microsoft\\x.exe"), "AppData/Roaming/Microsoft/x.exe");
+        assert_eq!(safe_out("C:\\Windows\\evil.dll"), "C/Windows/evil.dll");
+        assert_eq!(safe_out("/etc/passwd"), "etc/passwd");
+        assert_eq!(safe_out("Disc 1/cover.jpg"), "Disc 1/cover.jpg");
+        assert_eq!(safe_out("file.txt:stream"), "file.txtstream");
+        assert_eq!(safe_out("name. "), "name");
+        assert_eq!(safe_out("normal.zip"), "normal.zip");
+    }
 
     #[test]
     fn free_names() {

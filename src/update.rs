@@ -114,14 +114,24 @@ pub fn installed() -> bool {
 
 /// Downloads and checks the new installer, then starts it. The caller quits
 /// Ferry right after, so the installer can replace it.
+/// Only files from GitHub's own release downloads.
+pub fn from_github(url: &str) -> bool {
+    url.starts_with("https://github.com/") || url.starts_with("https://objects.githubusercontent.com/")
+}
+
 pub fn download_and_run(setup_url: &str, sums_url: &str, version: &str) -> Result<(), String> {
+    if !from_github(setup_url) || !from_github(sums_url) {
+        return Err("unexpected download address".into());
+    }
     let sums = crate::net::fetch(sums_url, 64 << 10)?;
     let want = checksum_for(&String::from_utf8_lossy(&sums), SETUP).ok_or("no checksum for the installer")?;
     let data = crate::net::fetch(setup_url, 200 << 20)?;
     if sha256_hex(&data).as_deref() != Some(want.as_str()) {
         return Err("the download is damaged (checksum mismatch)".into());
     }
-    let path = std::env::temp_dir().join(format!("Ferry-Setup-{}.exe", version.trim_start_matches('v')));
+    // The version goes in a file name: digits and dots only.
+    let version: String = version.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+    let path = std::env::temp_dir().join(format!("Ferry-Setup-{version}.exe"));
     std::fs::write(&path, &data).map_err(|e| e.to_string())?;
     std::process::Command::new(&path).arg("--update").spawn().map_err(|e| e.to_string())?;
     Ok(())
