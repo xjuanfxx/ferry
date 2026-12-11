@@ -1751,8 +1751,8 @@ component SettingsDialog inherits Modal {
     // Changes apply when the dialog closes, however it closes.
     dismiss => { root.save(); }
     // How much of the tab is hidden, and how far down it is scrolled (0…1).
-    // (The 40px under the last line only count once the tab scrolls anyway.)
-    property <length> hidden: max(0px, body.preferred-height - 40px - fl.height);
+    // (The 12px under the last line only count once the tab scrolls anyway.)
+    property <length> hidden: max(0px, body.preferred-height - 12px - fl.height);
     property <bool> scrolls: root.hidden > 1px;
     property <float> scrolled: root.scrolls ? clamp(-fl.content-y / root.hidden, 0, 1) : 0;
     changed tab => { fl.content-y = 0; }
@@ -1764,7 +1764,7 @@ component SettingsDialog inherits Modal {
             Rectangle { horizontal-stretch: 1; }
             Segment { options: [@tr("General"), @tr("Downloads"), @tr("Browser"), "Debrid", @tr("Updates")]; current <=> root.tab; }
         }
-        // No scroll bar: the edges fade where there is more, and the pill
+        // No scroll bar: a hairline marks an edge with more, and the pill
         // next to the buttons shows how far down you are (see below).
         Rectangle {
             vertical-stretch: 1;
@@ -1777,8 +1777,8 @@ component SettingsDialog inherits Modal {
                 body := VerticalLayout {
                     alignment: start;
                     width: parent.width;
-                    // Room so the last line can scroll clear of the bottom fade.
-                    padding-bottom: 40px;
+                    // A little room under the last line.
+                    padding-bottom: 12px;
                     if root.tab == 2 : VerticalLayout {
                         spacing: 10px;
                         // Is the extension talking to Ferry?
@@ -2264,22 +2264,19 @@ component SettingsDialog inherits Modal {
                     }
                 }
             }
-            // Tall, eased fades (a short straight one looked like a cut edge).
+            // A hairline at an edge with more beyond it (gradient fades showed
+            // bands); the pill below says how far down you are.
             Rectangle {
                 y: 0;
-                height: 40px;
-                // The card's own colour (Settings uses Ferry's background).
-                background: @linear-gradient(180deg, root.card 0%, root.card.transparentize(15%) 25%, root.card.transparentize(55%) 55%, root.card.transparentize(85%) 80%, root.card.transparentize(100%) 100%);
+                height: 1px;
+                background: Theme.line;
                 opacity: root.scrolled > 0.01 ? 1 : 0;
                 animate opacity { duration: 150ms; }
             }
             Rectangle {
-                y: parent.height - self.height;
-                // About four rows, falling off evenly: a fade of one or two
-                // rows just made the last row look greyed out (disabled),
-                // not like the list carries on below.
-                height: 104px;
-                background: @linear-gradient(0deg, root.card 0%, root.card.transparentize(10%) 10%, root.card.transparentize(35%) 35%, root.card.transparentize(62%) 62%, root.card.transparentize(85%) 85%, root.card.transparentize(100%) 100%);
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
                 opacity: root.scrolls && root.scrolled < 0.99 ? 1 : 0;
                 animate opacity { duration: 150ms; }
             }

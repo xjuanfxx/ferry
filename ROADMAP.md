@@ -209,7 +209,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   Además, Ferry extrae **varios a la vez**: en el uso real, dos 7z terminaron con 2 s de diferencia y se extrajeron en paralelo, cada uno con su 7-Zip (≈3 GB de RAM juntos). Cada extracción empieza 1–2 s después de terminar la descarga (el sondeo de 1 s).
   Hecho: dos modos en Ajustes → Descargas. **Ligero** (por defecto): un comprimido a la vez (los demás dicen «Esperando para extraer»), 7-Zip con `-mmt2` y prioridad por debajo de lo normal. **Rápido**: como antes, todos a la vez con todos los hilos.
 - [x] Al quitar una descarga ya extraída, una segunda casilla en el aviso, desmarcada: «Borrar también la carpeta extraída (Nombre)». «Borrar también los archivos» sigue borrando solo lo descargado.
-- [x] Ajustes: el difuminado al hacer scroll ya no corta en seco: degradados más altos (40 px arriba; abajo, unas cuatro filas, para que no parezca una fila desactivada) y suavizados por tramos, y 20 px de aire bajo la última línea cuando la pestaña hace scroll.
+- [x] Ajustes: sin difuminado al hacer scroll (los degradados se veían con franjas). Ahora una línea fina marca el borde de arriba o de abajo cuando hay más, junto a la pastilla «Más abajo / Volver arriba».
 - [x] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar`, se abre y se borra) y `.gz`, `.bz2`, `.xz` sueltos.
 - [x] Al quitar una descarga con «Borrar también los archivos del disco», se borran para siempre en lugar de ir a la papelera (el aviso dice que no se puede deshacer). Ya no se usa la librería `trash`.
 
