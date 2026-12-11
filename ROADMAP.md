@@ -162,7 +162,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] En Chromium la descarga se toma en `onDeterminingFilename`: antes de escribir el archivo y antes del diálogo «Guardar como».
 - [x] ID fijo de la extensión (clave en el manifiesto): `ebcelebbmdemhjeiemjlphphofkflbeo`.
 - [x] Las ventanas sin marco ya no se agrandan dos veces al pasar a un monitor con otra escala (winit y Slint reescalaban los dos).
-- [x] Varias descargas seguidas desde el navegador: cada «Añadir descarga» y cada ventana de progreso lleva el nombre del archivo en su título («archivo.zip — Ferry»), así se distinguen en la barra de tareas y con Alt+Tab, y se escalonan 40 px para que la nueva no tape a las anteriores.
+- [x] Varias descargas seguidas desde el navegador: cada «Añadir descarga» y cada ventana de progreso lleva el nombre del archivo en su título («archivo.zip — Ferry»), tiene su propio botón en la barra de tareas y sale en Alt+Tab (antes, si hacías clic en otra ventana, quedaba detrás sin forma de volver), y se escalonan 40 px para que la nueva no tape a las anteriores.
 - [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
 - [x] Manejador del protocolo `magnet:` y asociación con archivos `.torrent` (opción del instalador: aparece en «Abrir con» y solo se queda con lo que ningún otro programa abre).
 - [x] **Ajustes → Navegador:** Ferry lleva la extensión dentro; al elegir el navegador la escribe en una carpeta, copia su ruta y abre la página de extensiones. Muestra si la extensión está conectada (y desde qué navegador). Al abrir, Ferry reescribe la carpeta de la extensión si quedó vieja tras una actualización (el navegador la carga al reiniciarse o con «Recargar»).
@@ -209,7 +209,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   Además, Ferry extrae **varios a la vez**: en el uso real, dos 7z terminaron con 2 s de diferencia y se extrajeron en paralelo, cada uno con su 7-Zip (≈3 GB de RAM juntos). Cada extracción empieza 1–2 s después de terminar la descarga (el sondeo de 1 s).
   Hecho: dos modos en Ajustes → Descargas. **Ligero** (por defecto): un comprimido a la vez (los demás dicen «Esperando para extraer»), 7-Zip con `-mmt2` y prioridad por debajo de lo normal. **Rápido**: como antes, todos a la vez con todos los hilos.
 - [x] Al quitar una descarga ya extraída, una segunda casilla en el aviso, desmarcada: «Borrar también la carpeta extraída (Nombre)». «Borrar también los archivos» sigue borrando solo lo descargado.
-- [x] Ajustes: el difuminado al hacer scroll ya no corta en seco: degradados más altos (40 px arriba, 48 abajo) y suavizados por tramos, y 20 px de aire bajo la última línea cuando la pestaña hace scroll.
+- [x] Ajustes: el difuminado al hacer scroll ya no corta en seco: degradados más altos (40 px arriba; abajo, unas cuatro filas, para que no parezca una fila desactivada) y suavizados por tramos, y 20 px de aire bajo la última línea cuando la pestaña hace scroll.
 - [x] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar`, se abre y se borra) y `.gz`, `.bz2`, `.xz` sueltos.
 - [x] Al quitar una descarga con «Borrar también los archivos del disco», se borran para siempre en lugar de ir a la papelera (el aviso dice que no se puede deshacer). Ya no se usa la librería `trash`.
 
