@@ -148,7 +148,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Sonidos (los mismos de LiquidCat y AeTint, sintetizados): al empezar, al terminar y al fallar. Se desactivan en Ajustes.
 - [x] Minimizar en las ventanas «Añadir descarga» y de progreso; minimizadas aparecen en la barra de tareas.
 - [x] Una sola instancia: abrir la app otra vez enfoca la ventana existente y le pasa las URLs (mutex `Local\Ferry.SingleInstance` + `POST /add` o `/show` al endpoint local).
-- [ ] Tema claro / oscuro / según el sistema.
+- [x] Tema claro / oscuro / según el sistema (Ajustes → General → Tema). Con «Sistema» sigue el modo de apps de Windows y cambia solo si lo cambias en Windows. Todas las ventanas y el borde fino de las ventanas sin marco lo siguen.
 
 ### Fase 2 — Integración con el navegador
 - [x] Extensión para Chrome/Edge (Manifest V3) que intercepta descargas y las manda a Ferry (`extension/`, se carga sin empaquetar). Cancela la descarga del navegador y manda el enlace con cookies, página de origen y user agent; si Ferry está cerrado, el navegador descarga normal. Menú contextual «Download with Ferry» e interruptor en el botón de la barra.
@@ -162,9 +162,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] En Chromium la descarga se toma en `onDeterminingFilename`: antes de escribir el archivo y antes del diálogo «Guardar como».
 - [x] ID fijo de la extensión (clave en el manifiesto): `ebcelebbmdemhjeiemjlphphofkflbeo`.
 - [x] Las ventanas sin marco ya no se agrandan dos veces al pasar a un monitor con otra escala (winit y Slint reescalaban los dos).
-- [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente).
-- [ ] Ajuste: no mostrar la ventana de progreso; ignorar archivos pequeños o ciertos sitios.
-- [ ] Varias descargas seguidas desde el navegador: que cada «Añadir descarga» sea claramente una ventana independiente. Hoy ya se abre una por descarga, en cascada (28 px más abajo y a la derecha), pero todas se llaman «Ferry» y quedan encimadas en el centro. Idea: el nombre del archivo en el título (para verlas en la barra de tareas y con Alt+Tab), que la nueva no tape del todo a las anteriores y que contestar una no mueva ni cierre las demás. Probarlo con varias descargas reales.
+- [x] Varias descargas seguidas desde el navegador: cada «Añadir descarga» y cada ventana de progreso lleva el nombre del archivo en su título («archivo.zip — Ferry»), así se distinguen en la barra de tareas y con Alt+Tab, y se escalonan 40 px para que la nueva no tape a las anteriores.
 - [x] Extensión para Firefox (Manifest V2, `tools/pack_extension.py` genera `dist/extension-firefox`). Falta firmarla en AMO.
 - [x] Manejador del protocolo `magnet:` y asociación con archivos `.torrent` (opción del instalador: aparece en «Abrir con» y solo se queda con lo que ningún otro programa abre).
 - [x] **Ajustes → Navegador:** Ferry lleva la extensión dentro; al elegir el navegador la escribe en una carpeta, copia su ruta y abre la página de extensiones. Muestra si la extensión está conectada (y desde qué navegador). Al abrir, Ferry reescribe la carpeta de la extensión si quedó vieja tras una actualización (el navegador la carga al reiniciarse o con «Recargar»).
@@ -192,15 +190,15 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Una sola sesión de red para toda la app: guarda el proxy que encontró Windows y reusa conexiones (la prueba del enlace del navegador ya no empieza de cero).
 - [x] Botones en el orden de ABDM: en «Añadir descarga», Añadir en pausa · Descargar a la izquierda y Cancelar a la derecha; en el progreso, Abrir · Abrir carpeta (o Pausar, Reintentar) a la izquierda y Cerrar / Cancelar a la derecha.
 - [x] La extensión toma la descarga más rápido: la prueba del enlace ya confirma que Ferry está abierto (sin un /ping antes) y las cookies se leen una sola vez.
-- [ ] Límites de cada servicio debrid, para no romper sus términos: hoy un enlace de debrid baja como cualquier otro (hasta 16 conexiones por archivo y las descargas a la vez del ajuste, 5 por defecto). Buscar en la documentación y los términos de Real-Debrid, AllDebrid, Premiumize y TorBox cuántas conexiones por archivo y cuántas descargas simultáneas permiten, y que Ferry respete el menor de los dos (el del servicio y el del usuario), mostrándolo en Ajustes → Debrid. Comprobado en uso real (2026-12-10): un archivo de Rapidgator por partes vía debrid bajó y se extrajo bien.
-- [ ] Controles por archivo dentro de un torrent agrupado (pausar, reanudar o quitar uno solo).
+- [x] Límites de cada servicio debrid, para no romper sus términos. Sus términos y ayudas (revisados el 2026-12-10) no dan cifras de conexiones; lo que sí dan sus API se respeta: Real-Debrid dice con cada enlace cuántas conexiones permite para ese archivo (`chunks`) y AllDebrid limita algunas descargas a la vez por servidor (`limitSimuDl`). Además, Ajustes → Debrid: conexiones por archivo (8 por defecto) y descargas a la vez por servicio (4); las demás esperan («Esperando a Real-Debrid») y empiezan solas cuando termina una. Los errores de «demasiadas descargas» de Real-Debrid (21) y AllDebrid se explican en la fila. Comprobado con un Real-Debrid de prueba local: con `chunks` 2 y «2 a la vez», nunca hubo más de 2 conexiones por archivo ni más de 2 archivos a la vez. En uso real (2026-12-10) un archivo de Rapidgator por partes vía debrid bajó y se extrajo bien.
+- [x] Controles por archivo dentro de un torrent agrupado: al pasar el ratón por un archivo, pausar / reanudar / reintentar y quitar (con el aviso de siempre).
 - [x] Extraer automáticamente con el 7-Zip incluido (7z.exe + 7z.dll 26.06, del `.msi` oficial x64, comprobado por SHA-256 en el build): ZIP, RAR, 7z y TAR, también por partes (`.part1.rar`, `.r00`, `.7z.001`, `.z01`). Empieza cuando todas las partes de ese comprimido que hay en la lista están completas y está la primera; extrae en una carpeta nueva con su nombre («Nombre», «Nombre (2)»…). La fila dice «Extrayendo… 45 %», «Extraído» o por qué no se pudo (contraseña, falta una parte, sin espacio). Ajustes → Descargas: extraer (activado) y después borrar los comprimidos (desactivado). «Extraer» en el menú de una descarga la vuelve a intentar. Abrir / Mostrar en carpeta van a la carpeta extraída.
 - [x] Contraseñas para comprimidos: primero sin contraseña, luego las guardadas en Ajustes → Descargas → Contraseñas, en orden (cifradas con DPAPI, como las claves de debrid). Si ninguna sirve, la fila dice que tiene contraseña y el menú ofrece «Extraer con contraseña…» (con «probarla también en otros comprimidos», que la guarda). Van a 7-Zip por su entrada (`-sccUTF-8`, sirven ñ y €), nunca en la línea de comandos. En Ajustes la lista va plegada en una línea («Contraseñas guardadas (2)») y se despliega al hacer clic.
 - [x] Borrar los comprimidos solo si la extracción salió limpia: 7-Zip comprueba el CRC de cada archivo al extraer; con un error o un aviso, el comprimido se queda.
 - [x] Sonidos propios al extraer (tres notas que suben, Mi-Sol#-Si) y al fallar (dos notas graves a medio tono), sintetizados como los demás.
 - [x] El difuminado arriba y abajo de Ajustes usa el color del diálogo (antes se veía una franja más clara).
-- [ ] Reanudar una extracción cortada al cerrar Ferry.
-- [ ] **Extraer gasta muchos recursos** (medido el 2026-12-10 en la PC del autor: i5-10300H, 4 núcleos / 8 hilos, NVMe). Un 7z de prueba de 573 MiB → 1 GiB, con el comando exacto de Ferry y el 7-Zip 26.06 incluido:
+- [x] Reanudar una extracción cortada al cerrar Ferry o apagar la PC: el historial guarda «extrayendo», y al abrir Ferry la vuelve a empezar. La carpeta a medias lleva un archivo oculto `.ferry-extracting` y se reemplaza en vez de crear «Nombre (2)».
+- [x] **Extraer gasta muchos recursos** (medido el 2026-12-10 en la PC del autor: i5-10300H, 4 núcleos / 8 hilos, NVMe). Un 7z de prueba de 573 MiB → 1 GiB, con el comando exacto de Ferry y el 7-Zip 26.06 incluido:
 
   | 7-Zip | Tiempo | CPU media / pico | RAM pico |
   |---|---|---|---|
@@ -209,17 +207,17 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
   | `-mmt1` | 9,1 s | 11 % / 13 % | 43 MB |
 
   Además, Ferry extrae **varios a la vez**: en el uso real, dos 7z terminaron con 2 s de diferencia y se extrajeron en paralelo, cada uno con su 7-Zip (≈3 GB de RAM juntos). Cada extracción empieza 1–2 s después de terminar la descarga (el sondeo de 1 s).
-  Ideas: una extracción a la vez (cola); `-mmt2` o la mitad de los hilos (la RAM baja 4×, ~35 % más lento); 7-Zip con prioridad baja de CPU y de disco (modo segundo plano de Windows) para que la PC no se trabe; quizá esperar a que no haya descargas activas.
-- [ ] Al quitar una descarga ya extraída, una segunda casilla en el aviso, desmarcada: «Borrar también la carpeta extraída (Nombre)». Hoy «Borrar también los archivos» solo borra lo descargado (comprimido, partes, `.aria2`), nunca la carpeta extraída, que puede tener cosas tuyas.
-- [ ] Ajustes: el difuminado al hacer scroll aún se ve raro (0.2.0): arriba el texto se corta en seco bajo las pestañas y abajo se nota el borde del área. Revisar alto del degradado, dónde empieza el recorte y que se funda con el color real de la tarjeta.
-- [ ] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar` y luego su contenido) y `.gz`, `.bz2`, `.xz` sueltos.
+  Hecho: dos modos en Ajustes → Descargas. **Ligero** (por defecto): un comprimido a la vez (los demás dicen «Esperando para extraer»), 7-Zip con `-mmt2` y prioridad por debajo de lo normal. **Rápido**: como antes, todos a la vez con todos los hilos.
+- [x] Al quitar una descarga ya extraída, una segunda casilla en el aviso, desmarcada: «Borrar también la carpeta extraída (Nombre)». «Borrar también los archivos» sigue borrando solo lo descargado.
+- [x] Ajustes: el difuminado al hacer scroll ya no corta en seco: degradados más altos (40 px arriba, 48 abajo) y suavizados por tramos, y 20 px de aire bajo la última línea cuando la pestaña hace scroll.
+- [x] Extraer también `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz` (dos pasos: sale el `.tar`, se abre y se borra) y `.gz`, `.bz2`, `.xz` sueltos.
 - [x] Al quitar una descarga con «Borrar también los archivos del disco», se borran para siempre en lugar de ir a la papelera (el aviso dice que no se puede deshacer). Ya no se usa la librería `trash`.
 
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).
 - [x] Selección de archivos dentro del torrent: «Elegir archivos…» en el menú de clic derecho (cuando ya se conocen los archivos). Ferry pausa, cambia `select-file` y reanuda. aria2-next guarda los trozos de lo que no elegiste en un archivo oculto `.<hash>.parts`, que Ferry borra al terminar. Al abrir un `.torrent` con varios archivos, Ferry pregunta antes qué archivos bajar. Con un magnet pregunta en cuanto llegan los metadatos (`--pause-metadata`): la descarga espera en pausa hasta que eliges; si se cancela, se queda en pausa en la lista. Si cierras Ferry sin contestar, vuelve a preguntar al abrirlo. Antes de reanudar un magnet así, Ferry fija `select-file`: aria2-next 3.1 deja colgadas al 100 % (nunca «completadas») las descargas paradas por `pause-metadata` si se reanudan sin cambiarlo.
-- [ ] Panel de detalles: peers, trackers, ratio, subida.
-- [ ] Ajustes: DHT, PEX, cifrado, límite de ratio, sembrar hasta X.
+- [x] Panel de detalles: pares conectados, semillas, trackers, subido, ratio y velocidad de subida.
+- [x] Ajustes → Descargas → Torrents: DHT, PEX, solo conexiones cifradas, y seguir compartiendo al terminar hasta un ratio (1–10) o unas horas (0 = sin límite). Mientras comparte, el torrent sale como completado («Compartiendo · ↑ 1,2 MB/s»): se avisa y se extrae al terminar de bajar. Los cambios reinician el motor (las descargas siguen).
 
 ### Fase 4 — Control avanzado
 - [x] Límite de velocidad global y por descarga. El general, al hacer clic en la tarjeta de velocidad o desde el menú de la bandeja (sin límite, 1, 5, 10, 25 MB/s o personalizado); el de cada descarga, desde el menú de clic derecho. Los dos se guardan (el de cada descarga, también en la sesión de aria2) y se ven en la tarjeta y en los detalles.
@@ -275,4 +273,11 @@ Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/rele
 - [x] Licencia GPL-3.0-only (Slint se usa con su licencia GPL-3.0). aria2-next (GPL-2.0-or-later) va como programa aparte con su licencia y enlace a su código; las demás crates son MIT/Apache/BSD/Zlib/ISC y sus avisos van en `THIRD-PARTY-LICENSES.txt`.
 - [x] GitHub Actions compila en cada push y, con una etiqueta `v*`, publica el zip, las extensiones y `SHA256SUMS.txt` en Releases.
 - [x] Página web en `docs/` (GitHub Pages): https://xjuanfxx.github.io/ferry/
-- [ ] Firmar el exe (evita avisos de SmartScreen/Defender).
+- [ ] Firmar el exe (evita avisos de SmartScreen/Defender). Aplicar a la SignPath Foundation cuando el proyecto tenga uso (estrellas, descargas, comunidad); plan B, el certificado de Certum para código abierto.
+
+## Para el final
+
+Lo que cuesta dinero o no urge; se deja para cuando todo lo demás esté hecho.
+
+- [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente). La tienda de Chrome cobra una cuota.
+- [ ] Ajuste: no mostrar la ventana de progreso; ignorar archivos pequeños o ciertos sitios.

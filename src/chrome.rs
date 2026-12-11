@@ -35,15 +35,27 @@ const WM_FIX_SIZE: u32 = WM_APP + 0x46;
 pub fn install(hwnd: HWND, kind: Kind) {
     unsafe {
         DPI.with(|d| d.borrow_mut().insert(hwnd as isize, GetDpiForWindow(hwnd)));
-        // A thin, dark border instead of Windows' lighter default (Windows 11).
-        let color: u32 = 0x002b_2626; // COLORREF 0x00BBGGRR = #26262b
-        windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            hwnd,
-            windows_sys::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR as u32,
-            &color as *const u32 as *const _,
-            4,
-        );
+        border(hwnd);
         SetWindowSubclass(hwnd, Some(proc), 1, kind as usize);
+    }
+}
+
+/// A thin border in the theme's colour instead of Windows' default (Windows 11).
+unsafe fn border(hwnd: HWND) {
+    let color: u32 = crate::theme::border();
+    windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+        hwnd,
+        windows_sys::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR as u32,
+        &color as *const u32 as *const _,
+        4,
+    );
+}
+
+/// Light or dark changed: every frameless window's border follows.
+pub fn recolor() {
+    let all: Vec<isize> = DPI.with(|d| d.borrow().keys().copied().collect());
+    for h in all {
+        unsafe { border(h as HWND) };
     }
 }
 

@@ -18,6 +18,12 @@ use std::time::Duration;
 
 pub const PORT: u16 = 17860;
 
+/// The port in use: 17860, or FERRY_PORT for a second Ferry used in
+/// development (it also gets its own single-instance lock).
+pub fn port() -> u16 {
+    std::env::var("FERRY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(PORT)
+}
+
 /// A download sent by the browser.
 #[derive(Debug, Clone, Default)]
 pub struct BrowserAdd {
@@ -82,8 +88,8 @@ pub fn take_extra(url: &str) -> Option<Extra> {
 /// Starts the endpoint in a background thread. `on_add` and `on_show` run on
 /// the Slint event loop.
 pub fn serve(on_add: fn(BrowserAdd), on_show: fn()) -> bool {
-    let Ok(listener) = TcpListener::bind(("127.0.0.1", PORT)) else {
-        eprintln!("Ferry: port {PORT} is busy, the browser extension will not work");
+    let Ok(listener) = TcpListener::bind(("127.0.0.1", port())) else {
+        eprintln!("Ferry: port {} is busy, the browser extension will not work", port());
         return false;
     };
     std::thread::spawn(move || {
@@ -252,7 +258,8 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
 pub fn another_instance() -> bool {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
-    let name: Vec<u16> = "Local\\Ferry.SingleInstance".encode_utf16().chain(Some(0)).collect();
+    let lock = if port() == PORT { "Local\\Ferry.SingleInstance".to_string() } else { format!("Local\\Ferry.SingleInstance.{}", port()) };
+    let name: Vec<u16> = lock.encode_utf16().chain(Some(0)).collect();
     unsafe {
         // The handle is kept for the life of the process on purpose.
         let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
@@ -290,7 +297,7 @@ pub fn is_running() -> bool {
 pub fn post(path: &str, body: &Value, timeout: Duration) -> Option<Value> {
     let agent = ureq::AgentBuilder::new().timeout(timeout).build();
     agent
-        .post(&format!("http://127.0.0.1:{PORT}{path}"))
+        .post(&format!("http://127.0.0.1:{}{path}", port()))
         .set("X-Ferry", "1")
         .send_json(body.clone())
         .ok()?
@@ -300,7 +307,7 @@ pub fn post(path: &str, body: &Value, timeout: Duration) -> Option<Value> {
 
 /// Second instance: give the links (or just "show yourself") to the running one.
 pub fn forward(urls: Vec<String>, dir: Option<String>) {
-    let base = format!("http://127.0.0.1:{PORT}");
+    let base = format!("http://127.0.0.1:{}", port());
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(3)).build();
     let res = if urls.is_empty() {
         agent.post(&format!("{base}/show")).set("X-Ferry", "1").send_string("")

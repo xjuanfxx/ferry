@@ -211,7 +211,7 @@
       <div class="faq">
         <details data-rv>
           <summary>How can it use so little memory?</summary>
-          <div class="faq-a"><p>The interface is native Rust drawn by the CPU with <a href="https://slint.dev">Slint</a>, instead of a hidden web browser. The downloading is done by <a href="https://github.com/AnInsomniacy/aria2-next">aria2-next</a>, a small, battle-tested engine that runs next to it.</p><p>Extracting archives is the exception: for a few seconds, the bundled 7-Zip can use around a third of the CPU and, on big 7z archives, more than a gigabyte of memory (1.6&nbsp;GB peak for a 1&nbsp;GB 7z on an 8-thread laptop). It closes when it's done, and you can turn extraction off in Settings.</p></div>
+          <div class="faq-a"><p>The interface is native Rust drawn by the CPU with <a href="https://slint.dev">Slint</a>, instead of a hidden web browser. The downloading is done by <a href="https://github.com/AnInsomniacy/aria2-next">aria2-next</a>, a small, battle-tested engine that runs next to it.</p><p>Extracting archives is the exception. In the default <em>Light</em> mode the bundled 7-Zip extracts one archive at a time with two threads at low priority (about 20% CPU and 0.4&nbsp;GB for a 1&nbsp;GB 7z on an 8-thread laptop). <em>Fast</em> mode uses every thread (about a third of the CPU and up to 1.6&nbsp;GB). It closes when it's done, and you can turn extraction off in Settings.</p></div>
         </details>
         <details data-rv>
           <summary>Windows or my antivirus warned me about ferry.exe.</summary>

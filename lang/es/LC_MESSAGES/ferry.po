@@ -697,3 +697,74 @@ msgstr "Después, borrar los comprimidos si todos los archivos salen bien"
 
 msgid "Saved passwords ({})"
 msgstr "Contraseñas guardadas ({})"
+
+msgid "Connections per file"
+msgstr "Conexiones por archivo"
+
+msgid "Downloads at once"
+msgstr "Descargas a la vez"
+
+msgid "per service; the rest wait their turn"
+msgstr "por servicio; las demás esperan su turno"
+
+msgid "Debrid services can limit how many connections you use. Ferry also follows the limits a service gives with each link (Real-Debrid per file, AllDebrid per hoster)."
+msgstr "Los servicios debrid pueden limitar cuántas conexiones usas. Ferry también respeta los límites que da el servicio con cada enlace (Real-Debrid por archivo, AllDebrid por servidor)."
+
+msgid "Light"
+msgstr "Ligero"
+
+msgid "Fast"
+msgstr "Rápido"
+
+msgid "Light: one archive at a time, with little memory and low priority, so the PC stays usable."
+msgstr "Ligero: un comprimido a la vez, con poca memoria y prioridad baja, para que la PC siga usable."
+
+msgid "Fast: every archive at once, with all the processor and memory 7-Zip wants (over a gigabyte for big 7z archives)."
+msgstr "Rápido: todos los comprimidos a la vez, con todo el procesador y la memoria que pida 7-Zip (más de un gigabyte en 7z grandes)."
+
+msgid "Theme"
+msgstr "Tema"
+
+msgctxt "theme"
+msgid "Light"
+msgstr "Claro"
+
+msgctxt "theme"
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Waiting to extract"
+msgstr "Esperando para extraer"
+
+msgid "Peers"
+msgstr "Pares"
+
+msgid "Uploaded"
+msgstr "Subido"
+
+msgid "Torrents"
+msgstr "Torrents"
+
+msgid "Find peers without trackers (DHT)"
+msgstr "Buscar pares sin trackers (DHT)"
+
+msgid "Get peers from other peers (PEX)"
+msgstr "Conseguir pares a través de otros pares (PEX)"
+
+msgid "Only encrypted connections (fewer peers)"
+msgstr "Solo conexiones cifradas (menos pares)"
+
+msgid "Keep sharing when a torrent finishes"
+msgstr "Seguir compartiendo cuando termine un torrent"
+
+msgid "until ratio"
+msgstr "hasta ratio"
+
+msgid "or for"
+msgstr "o durante"
+
+msgid "hours (0 = no limit)"
+msgstr "horas (0 = sin límite)"
+
+msgid "Ratio: how much you upload compared to the torrent's size (1 = as much as you downloaded). A finished torrent shows as done while it shares. Changes apply on OK; downloads carry on."
+msgstr "Ratio: cuánto subes comparado con el tamaño del torrent (1 = lo mismo que bajaste). Un torrent terminado aparece como completado mientras comparte. Los cambios se aplican al dar OK; las descargas siguen."

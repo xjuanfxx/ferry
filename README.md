@@ -41,13 +41,13 @@ An extension for **Chrome, Edge, Brave, Vivaldi and Firefox** hands each downloa
 <td valign="top">
 
 ### 🧲 Torrents too
-Magnet links and `.torrent` files, peer to peer. Pick only the files you want, and they stop when they're complete. Ferry can also be the program that opens them.
+Magnet links and `.torrent` files, peer to peer. Pick only the files you want; they stop when they're complete, or keep sharing up to a ratio or a time you choose. DHT, peer exchange and encryption-only in Settings, and peers, trackers and upload in the details. Ferry can also be the program that opens them.
 
 </td>
 <td valign="top">
 
 ### 💎 Debrid services
-**Real-Debrid, AllDebrid, Premiumize and TorBox**, like JDownloader's multihosters. Paste a hoster link and it downloads at full speed through your premium account ([how it decides](#-how-debrid-is-used)).
+**Real-Debrid, AllDebrid, Premiumize and TorBox**, like JDownloader's multihosters. Paste a hoster link and it downloads at full speed through your premium account ([how it decides](#-how-debrid-is-used)), within each service's connection limits.
 
 </td>
 </tr>
@@ -55,7 +55,7 @@ Magnet links and `.torrent` files, peer to peer. Pick only the files you want, a
 <td valign="top">
 
 ### 🗂️ Sorted for you
-Video, audio, archives, documents, programs, images and disk images, each in its own subfolder if you like. Finished archives (ZIP, RAR, 7z, TAR, also in parts) are extracted into their own folder with the 7-Zip that comes with Ferry. Tabs for active, queued, done and failed, plus a duplicate check: keep both, replace, show or skip.
+Video, audio, archives, documents, programs, images and disk images, each in its own subfolder if you like. Finished archives (ZIP, RAR, 7z, TAR, `.tar.gz` and friends, also in parts) are extracted into their own folder with the 7-Zip that comes with Ferry. Tabs for active, queued, done and failed, plus a duplicate check: keep both, replace, show or skip.
 
 </td>
 <td valign="top">
@@ -140,9 +140,10 @@ Ferry's own private memory is 11–13 MB; the rest of its working set is shared 
 
 | | Time | 7-Zip CPU (average / peak) | 7-Zip memory (peak) |
 |---|---|---|---|
-| Extracting, as Ferry does it today | 4.1 s | 33% / 71% | up to 1.6 GB |
+| *Fast* mode (all threads) | 4.1 s | 33% / 71% | up to 1.6 GB |
+| *Light* mode (2 threads, low priority) | 5.5 s | 20% / 25% | 0.4 GB |
 
-It's over in seconds and 7-Zip closes when it's done. Two archives that finish downloading together are extracted at the same time, each with its own 7-Zip. Lighter extraction (one at a time, fewer threads, low priority) is [on the roadmap](ROADMAP.md); you can turn extraction off in *Settings → Downloads*.
+It's over in seconds and 7-Zip closes when it's done. *Light* is the default: one archive at a time, two threads, below-normal priority, so the PC stays responsive. *Fast* extracts everything at once with every thread. Pick one, or turn extraction off, in *Settings → Downloads*.
 
 ## 🛠️ Build
 

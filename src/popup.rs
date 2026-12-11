@@ -2,7 +2,7 @@
 //! window per download (on top only as it opens), stacked above the taskbar's corner.
 
 use crate::aria2::{Cmd, Item};
-use crate::{human, kind_of, state_of, to_row, AddWindow, DownloadPopup};
+use crate::{human, kind_of, state_of, to_row, AddWindow, DownloadPopup, Theme};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use slint::ComponentHandle;
@@ -52,6 +52,7 @@ fn forget(id: u64) {
 /// Asks where to save a download from the browser (like ABDM's Add Download).
 pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, conns: u32, tx: Rc<Sender<Cmd>>) {
     let Ok(win) = AddWindow::new() else { return };
+    win.global::<Theme>().set_light(crate::theme::is_light());
     let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
     win.set_url(url.into());
     win.set_filename(name.into());
@@ -165,7 +166,7 @@ fn center(win: &AddWindow, nth: usize) {
         let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
         let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
         // Several at once: each one a little lower and to the right.
-        let off = (nth % 6) as f32 * 28.0 * s;
+        let off = (nth % 6) as f32 * 40.0 * s;
         win.window().set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
     }
     #[cfg(not(windows))]
@@ -283,8 +284,16 @@ fn close(gid: &str) {
     });
 }
 
+/// Light or dark changed: the open popups follow.
+pub fn retheme() {
+    let light = crate::theme::is_light();
+    OPEN.with(|o| o.borrow().iter().for_each(|p| p.win.global::<Theme>().set_light(light)));
+    ASKING.with(|a| a.borrow().iter().for_each(|(_, w)| w.global::<Theme>().set_light(light)));
+}
+
 fn open_popup(i: &Item) {
     let Ok(win) = DownloadPopup::new() else { return };
+    win.global::<Theme>().set_light(crate::theme::is_light());
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let gid = i.gid.clone();
@@ -357,7 +366,7 @@ fn place(win: &DownloadPopup, slot: usize) {
         let s = GetDpiForSystem().max(96) as f32 / 96.0;
         let x = wa.left as f32 + ((wa.right - wa.left) as f32 - W * s) / 2.0;
         let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - H * s) / 2.0;
-        let off = (slot % 6) as f32 * 28.0 * s;
+        let off = (slot % 6) as f32 * 40.0 * s;
         win.window().set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
     }
     #[cfg(not(windows))]

@@ -27,6 +27,9 @@ pub struct Rec {
     pub limit: u64,
     /// Paused by the schedule (not by the user): resumed when the window opens.
     pub held: bool,
+    /// From a debrid service that already has as many downloads running as
+    /// it allows: kept paused until one of them ends (see aria2::slots).
+    pub slot: bool,
     /// Automatic tries after a network failure, and when the next one is due
     /// (Unix seconds, 0 = none).
     pub tries: u32,
@@ -90,6 +93,7 @@ fn rec_from(v: &Value) -> Option<Rec> {
         origin: s("origin"),
         limit: n("limit"),
         held: v.get("held").and_then(|x| x.as_bool()).unwrap_or(false),
+        slot: v.get("slot").and_then(|x| x.as_bool()).unwrap_or(false),
         tries: n("tries") as u32,
         retry_at: n("retry_at"),
         select: s("select"),
@@ -107,7 +111,7 @@ fn rec_to(r: &Rec) -> Value {
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
         "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
-        "limit": r.limit, "held": r.held, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask, "via": r.via, "group": r.group, "group_name": r.group_name, "base": r.base, "extract": r.extract,
+        "limit": r.limit, "held": r.held, "slot": r.slot, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask, "via": r.via, "group": r.group, "group_name": r.group_name, "base": r.base, "extract": r.extract,
     })
 }
 

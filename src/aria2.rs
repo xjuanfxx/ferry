@@ -51,6 +51,13 @@ pub struct Item {
     pub archive: bool,
     /// Its extraction: "", "run:45", "ok:<folder>" or "err:<why>".
     pub extract: String,
+    /// Torrents: sent to others so far, upload speed, seeders among the
+    /// peers, trackers, and whether it is only sharing now (its files done).
+    pub up_len: u64,
+    pub up_speed: u64,
+    pub seeds: u32,
+    pub trackers: u32,
+    pub seeder: bool,
 }
 
 #[derive(Default)]
@@ -326,13 +333,80 @@ fn parse_item(v: &Value) -> Item {
         files: (0, 0),
         archive: false,
         extract: String::new(),
+        up_len: num(&v["uploadLength"]),
+        up_speed: num(&v["uploadSpeed"]),
+        seeds: num(&v["numSeeders"]) as u32,
+        trackers: v
+            .pointer("/bittorrent/announceList")
+            .and_then(|l| l.as_array())
+            .map(|l| l.iter().filter_map(|t| t.as_array()).map(|t| t.len() as u32).sum())
+            .unwrap_or(0),
+        seeder: s("seeder") == "true",
     }
 }
 
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 17] = [
     "gid", "status", "totalLength", "completedLength", "downloadSpeed",
     "files", "dir", "errorMessage", "bittorrent", "errorCode", "connections", "followedBy", "infoHash",
+    "uploadLength", "uploadSpeed", "numSeeders", "seeder",
 ];
+
+/// Settings → Downloads → Torrents.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TorrentOpts {
+    /// Find peers without trackers (DHT) and through other peers (PEX).
+    pub dht: bool,
+    pub pex: bool,
+    /// Only encrypted connections with peers.
+    pub crypto: bool,
+    /// Keep sharing once the files are done, until this ratio (uploaded ÷
+    /// size) or for these hours (0 = no time limit), whichever comes first.
+    pub seed: bool,
+    pub ratio: u32,
+    pub hours: u32,
+}
+
+impl Default for TorrentOpts {
+    fn default() -> Self {
+        TorrentOpts { dht: true, pex: true, crypto: false, seed: false, ratio: 1, hours: 0 }
+    }
+}
+
+static TORRENT: std::sync::Mutex<TorrentOpts> = std::sync::Mutex::new(TorrentOpts { dht: true, pex: true, crypto: false, seed: false, ratio: 1, hours: 0 });
+
+/// New torrent settings; true when they differ (aria2 needs a restart to
+/// use them, see Cmd::RestartEngine).
+pub fn set_torrent(o: TorrentOpts) -> bool {
+    TORRENT.lock().map(|mut t| std::mem::replace(&mut *t, o) != o).unwrap_or(false)
+}
+
+/// aria2's options for them.
+fn torrent_args() -> Vec<String> {
+    let o = TORRENT.lock().map(|t| *t).unwrap_or_default();
+    let mut v = vec![
+        format!("--enable-dht={}", o.dht),
+        format!("--enable-dht6={}", o.dht),
+        format!("--enable-peer-exchange={}", o.pex),
+    ];
+    if o.crypto {
+        v.push("--bt-require-crypto=true".into());
+        v.push("--bt-min-crypto-level=arc4".into());
+    }
+    if o.seed {
+        v.push(format!("--seed-ratio={}.0", o.ratio.max(1)));
+        if o.hours > 0 {
+            v.push(format!("--seed-time={}", o.hours * 60));
+        }
+    } else {
+        // Done when the files are complete (nothing shared afterwards).
+        v.push("--seed-time=0".into());
+    }
+    v
+}
+
+/// Torrents sharing after they finished: their upload, by gid (they show
+/// as done in the list, see merge).
+static SHARING: std::sync::Mutex<Option<HashMap<String, (u64, u64, u32)>>> = std::sync::Mutex::new(None);
 
 impl Aria2 {
     pub fn start(bin: &Path, data_dir: &Path, download_dir: &str) -> Result<Self, String> {
@@ -375,11 +449,11 @@ impl Aria2 {
             "--auto-file-renaming=true".to_string(),
             "--console-log-level=error".to_string(),
             "--summary-interval=0".to_string(),
-            // Torrents: finish when the files are complete (no seeding, so they
-            // don't stay "active" forever), and keep .torrent links in memory.
-            "--seed-time=0".to_string(),
+            // Keep .torrent links in memory.
             "--follow-torrent=mem".to_string(),
         ]);
+        // Torrents: DHT, PEX, encryption, and sharing or not once done.
+        cmd.args(torrent_args());
         // aria2-next keeps resume data in a state folder instead of .aria2
         // files next to each download; keep it with Ferry's own data.
         let is_next = bin.file_name().map(|n| n.to_string_lossy().contains("aria2-next")).unwrap_or(false);
@@ -751,13 +825,18 @@ fn add_links(a: &Aria2, hist: &mut History, job: &Job, links: Vec<crate::debrid:
             Some(sub) => std::path::Path::new(&dir).join(sub).to_string_lossy().to_string(),
             None => dir,
         };
-        add_one(a, hist, &l.url, &dir, &out, job.conns, job.overwrite, job.paused, &job.url);
+        // The service's limits: connections for this file, and downloads at
+        // once (the rest wait, paused, for a free slot).
+        let conns = crate::debrid::conns_for(job.conns, l.chunks);
+        let wait = !job.paused && crate::debrid::slot(&job.via, &job.url).is_some_and(|(key, n)| busy(hist, &key) >= n as usize);
+        add_one(a, hist, &l.url, &dir, &out, conns, job.overwrite, job.paused || wait, &job.url);
         // Size from the service, so the list shows it before aria2 knows.
         if let Some(r) = hist.recs.last_mut().filter(|r| r.url == l.url) {
             if r.total == 0 {
                 r.total = l.size;
             }
             r.via = job.via.clone();
+            r.slot = wait;
             if base != dir {
                 r.base = base.clone();
             }
@@ -996,6 +1075,12 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
         }
         Cmd::Pause(gids) => {
+            for g in &gids {
+                if let Some(r) = hist.get_mut(g).filter(|r| r.slot) {
+                    r.slot = false;
+                    hist.touch();
+                }
+            }
             let calls: Vec<_> = gids
                 .iter()
                 .filter(|g| matches!(st(g), "active" | "waiting"))
@@ -1031,7 +1116,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
             let calls: Vec<_> = gids
                 .iter()
-                .filter(|g| st(g) == "paused")
+                .filter(|g| st(g) == "paused" && !hist.get(g).is_some_and(|r| r.slot))
                 .map(|g| ("aria2.unpause", vec![json!(g)]))
                 .collect();
             if !calls.is_empty() {
@@ -1254,6 +1339,57 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
     }
 }
 
+/// Downloads of this limit (see debrid::slot) running or about to.
+fn busy(hist: &History, key: &str) -> usize {
+    hist.recs
+        .iter()
+        .filter(|r| !r.slot && !r.is_final() && matches!(r.status.as_str(), "active" | "waiting"))
+        .filter(|r| crate::debrid::slot(&r.via, &r.origin).is_some_and(|(k, _)| k == key))
+        .count()
+}
+
+/// Debrid downloads waiting for a slot: start them, oldest first, as the
+/// service's downloads at once allow.
+fn slots(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
+    if crate::schedule::closed_now() || !hist.recs.iter().any(|r| r.slot) {
+        return;
+    }
+    let mut free: HashMap<String, usize> = HashMap::new();
+    let mut start = vec![];
+    for i in 0..hist.recs.len() {
+        let r = &hist.recs[i];
+        if !r.slot {
+            continue;
+        }
+        let Some((key, n)) = crate::debrid::slot(&r.via, &r.origin) else {
+            start.push(i);
+            continue;
+        };
+        let left = free.entry(key.clone()).or_insert_with(|| (n as usize).saturating_sub(busy(hist, &key)));
+        if *left > 0 {
+            *left -= 1;
+            start.push(i);
+        }
+    }
+    if start.is_empty() {
+        return;
+    }
+    let calls: Vec<_> = start
+        .iter()
+        .map(|&i| hist.recs[i].gid.clone())
+        .filter(|g| status.get(g).is_some_and(|s| s == "paused"))
+        .map(|g| ("aria2.unpause", vec![json!(g)]))
+        .collect();
+    if !calls.is_empty() {
+        let _ = a.multicall(calls);
+    }
+    for i in start {
+        hist.recs[i].slot = false;
+        hist.recs[i].status = "waiting".into();
+    }
+    hist.touch();
+}
+
 /// The schedule: outside its window pause what runs and mark it held; inside,
 /// resume what it held (see schedule.rs).
 fn hold(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
@@ -1454,6 +1590,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     });
     let mut handed: Vec<String> = vec![];
     let mut pick: Vec<(String, String)> = vec![];
+    let mut shares: HashMap<String, (u64, u64, u32)> = HashMap::new();
     for it in &items {
         if let (Some(next), "complete") = (&it.followed_by, it.status.as_str()) {
             if let Some(rec) = hist.get_mut(&it.gid) {
@@ -1531,6 +1668,13 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         if !rec.origin.is_empty() {
             it.url = rec.origin.clone();
         }
+        // A torrent whose files are done and that only shares now: done for
+        // Ferry (notified, extracted), while aria2 keeps it to upload.
+        let sharing = it.torrent && it.seeder && it.status == "active";
+        if sharing {
+            it.status = "complete".into();
+            shares.insert(it.gid.clone(), (it.up_speed, it.up_len, it.connections));
+        }
         let was_final = rec.is_final();
         rec.status = it.status.clone();
         if it.status == "complete" && !was_final {
@@ -1574,14 +1718,25 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             } else {
                 it.error.clone()
             };
-            rec.finished = t;
-            finished.push(it.gid.clone());
+            if !(sharing && was_final) {
+                rec.finished = t;
+            }
+            // Still in aria2 while it shares; its result goes once it stops.
+            if !sharing {
+                finished.push(it.gid.clone());
+            } else if !was_final {
+                hist.touch();
+            }
         } else {
             it.added = rec.added;
             it.conns = rec.conns;
             it.limit = rec.limit;
             it.via = via_of(rec);
             it.group = rec.group.clone();
+            if rec.slot && it.status == "paused" {
+                it.status = "waiting".into();
+                it.error = format!("slot:{}", crate::debrid::Svc::from_id(&rec.via).map(|s| s.name()).unwrap_or("debrid"));
+            }
             live.push(it);
         }
     }
@@ -1608,6 +1763,10 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         hist.touch();
     }
 
+    if let Ok(mut s) = SHARING.lock() {
+        *s = Some(shares);
+    }
+    let share = |g: &str| SHARING.lock().ok().and_then(|s| s.as_ref().and_then(|m| m.get(g).copied()));
     let mut done: Vec<&Rec> = hist.recs.iter().filter(|r| r.is_final()).collect();
     done.sort_by(|x, y| y.finished.cmp(&x.finished));
     let mut items = live;
@@ -1653,7 +1812,6 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         added: r.added,
         finished: r.finished,
         conns: r.conns,
-        connections: 0,
         limit: 0,
         followed_by: None,
         code: String::new(),
@@ -1664,6 +1822,12 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         files: (0, 0),
         archive: r.status == "complete" && crate::extract::is_archive(&r.name),
         extract: crate::extract::state(r),
+        up_speed: share(&r.gid).map(|s| s.0).unwrap_or(0),
+        up_len: share(&r.gid).map(|s| s.1).unwrap_or(0),
+        connections: share(&r.gid).map(|s| s.2).unwrap_or(0),
+        seeder: share(&r.gid).is_some(),
+        seeds: 0,
+        trackers: 0,
     }));
     if let Ok(mut q) = ASK_NEXT.lock() {
         pick.append(&mut q);
@@ -1881,6 +2045,7 @@ pub fn run_worker(
             Err(RecvTimeoutError::Timeout) => {}
         }
         hold(&a, &mut hist, &status);
+        slots(&a, &mut hist, &status);
         retry_due(&a, &mut hist);
         match a.poll() {
             Ok(snap) => {
@@ -1956,7 +2121,7 @@ mod tests {
 
     #[test]
     fn wanted_files() {
-        let link = |name: &str, size| crate::debrid::Link { url: String::new(), name: name.into(), size, svc: None, path: String::new() };
+        let link = |name: &str, size| crate::debrid::Link { url: String::new(), name: name.into(), size, svc: None, path: String::new(), chunks: 0 };
         let want = vec![("Disc 1/Cover.jpg".to_string(), 100), ("movie.mkv".to_string(), 0)];
         assert!(wanted(&link("cover.jpg", 100), &want));
         assert!(!wanted(&link("cover.jpg", 200), &want)); // Disc 2's cover
@@ -1964,7 +2129,7 @@ mod tests {
         assert!(wanted(&link("Movie.mkv", 5), &want));
         assert!(!wanted(&link("sample.mkv", 100), &want));
         // Same name and size, told apart by folder.
-        let at = |path: &str| crate::debrid::Link { url: String::new(), name: "cover.jpg".into(), size: 100, svc: None, path: path.into() };
+        let at = |path: &str| crate::debrid::Link { url: String::new(), name: "cover.jpg".into(), size: 100, svc: None, path: path.into(), chunks: 0 };
         let want = vec![("Pack/Disc 1/Cover.jpg".to_string(), 100)];
         assert!(wanted(&at("Disc 1/cover.jpg"), &want));
         assert!(!wanted(&at("Pack/Disc 2/cover.jpg"), &want));

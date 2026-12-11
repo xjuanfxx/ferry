@@ -22,6 +22,7 @@ mod power;
 mod checksum;
 mod extract;
 mod autostart;
+mod theme;
 
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -265,12 +266,40 @@ fn progress_of(i: &Item) -> f32 {
     }
 }
 
+/// Settings → Downloads → Torrents, as saved.
+fn torrent_opts(s: &serde_json::Value) -> aria2::TorrentOpts {
+    let b = |k: &str, d: bool| s.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
+    let n = |k: &str, d: u64| s.get(k).and_then(|v| v.as_u64()).unwrap_or(d) as u32;
+    aria2::TorrentOpts {
+        dht: b("torrent_dht", true),
+        pex: b("torrent_pex", true),
+        crypto: b("torrent_crypto", false),
+        seed: b("seed", false),
+        ratio: n("seed_ratio", 1).clamp(1, 10),
+        hours: n("seed_hours", 0).min(72),
+    }
+}
+
+/// Light or dark changed: every window follows.
+fn retheme(ui: &AppWindow) {
+    ui.global::<Theme>().set_light(theme::is_light());
+    popup::retheme();
+    #[cfg(windows)]
+    chrome::recolor();
+}
+
+/// A debrid download waiting until the service allows one more at once.
+fn waiting_for(svc: &str) -> String {
+    tr("Waiting for {}", "Esperando a {}").replace("{}", svc)
+}
+
 fn to_row(i: &Item, selected: bool) -> TaskData {
     let st = state_of(i);
     let progress = progress_of(i);
     let status = match st {
         0 => tr("Downloading", "Descargando"),
         1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
+        1 if i.error.starts_with("slot:") => waiting_for(&i.error[5..]),
         1 => tr("Queued", "En cola"),
         2 => tr("Paused", "Pausada"),
         3 => {
@@ -316,7 +345,18 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
 /// A finished download: "Completed", or what happened to its archive.
 fn done_text(i: &Item) -> String {
     let e = i.extract.as_str();
+    if i.seeder {
+        return if i.up_speed > 0 {
+            format!("{} · ↑ {}/s", tr("Sharing", "Compartiendo"), human(i.up_speed))
+        } else {
+            tr("Sharing", "Compartiendo")
+        };
+    }
+    if e == "run:wait" {
+        return tr("Waiting to extract", "Esperando para extraer");
+    }
     if let Some(p) = e.strip_prefix("run:") {
+        let p = if p.is_empty() { "0" } else { p };
         return format!("{} {p}%", tr("Extracting…", "Extrayendo…"));
     }
     if e.starts_with("ok:") {
@@ -396,6 +436,7 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             d.status = match st {
                 0 => tr("Downloading", "Descargando"),
                 1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
+                1 if i.error.starts_with("slot:") => waiting_for(&i.error[5..]),
                 1 => tr("Queued", "En cola"),
                 2 => tr("Paused", "Pausada"),
                 3 => tr("Failed", "Error"),
@@ -469,6 +510,24 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
                 format!("{} {}", tr("up to", "hasta"), i.conns.max(1))
             };
             d.conns = if i.limit > 0 { format!("{conns} · ≤ {}", limit_text(i.limit)) } else { conns }.into();
+            if i.torrent && (st == 0 || i.seeder) {
+                let mut p = vec![format!("{} {}", i.connections, tr("connected", "conectados"))];
+                if i.seeds > 0 {
+                    p.push(format!("{} {}", i.seeds, tr("seeds", "semillas")));
+                }
+                if i.trackers > 0 {
+                    p.push(format!("{} trackers", i.trackers));
+                }
+                d.peers = p.join(" · ").into();
+            }
+            if i.torrent && (i.up_len > 0 || i.seeder) {
+                let ratio = if i.total > 0 { i.up_len as f64 / i.total as f64 } else { 0.0 };
+                let mut u = format!("{} · ratio {ratio:.2}", human(i.up_len));
+                if i.up_speed > 0 {
+                    u.push_str(&format!(" · ↑ {}/s", human(i.up_speed)));
+                }
+                d.upload = u.into();
+            }
             (d, Some(i.gid.clone()))
         }
         n => {
@@ -739,6 +798,11 @@ fn item_path(gid: &str) -> Option<(String, String)> {
     })
 }
 
+thread_local! {
+    /// Extracted folders of the downloads in the remove dialog.
+    static EXTRACTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
 /// The folder its archive was extracted to, if it's still there.
 fn extracted_folder(gid: &str) -> Option<String> {
     ST.with(|s| {
@@ -835,6 +899,20 @@ fn ask_remove(ui: &AppWindow, pending: &RefCell<Vec<String>>, sel: Vec<String>, 
         .into(),
     );
     ui.set_confirm_checked(trash);
+    // Archives already extracted: their folder can go too, if asked (it
+    // isn't something Ferry downloaded, so never by default).
+    let folders: Vec<String> = pending.borrow().iter().filter_map(|g| extracted_folder(g)).collect();
+    ui.set_confirm_check2(match folders.as_slice() {
+        [] => String::new(),
+        [one] => {
+            let name = Path::new(one).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            tr(&format!("Also delete the extracted folder ({name})"), &format!("Borrar también la carpeta extraída ({name})"))
+        }
+        many => tr(&format!("Also delete the {} extracted folders", many.len()), &format!("Borrar también las {} carpetas extraídas", many.len())),
+    }
+    .into());
+    ui.set_confirm_checked2(false);
+    EXTRACTED.with(|e| *e.borrow_mut() = folders);
     ui.set_confirm_ok(tr("Remove", "Quitar").into());
     ui.set_confirm_ok_checked(tr("Remove and delete files", "Quitar y borrar archivos").into());
     ui.set_show_confirm(true);
@@ -1858,6 +1936,7 @@ fn tree_of(s: &UiState, gid: &str) -> Option<(Vec<FRow>, Vec<DetailFile>)> {
                 let got: u64 = inside.iter().map(|i| if state_of(i) == 4 { i.total } else { i.done }).sum();
                 let open = DETAIL_FOLDED.with(|f| !f.borrow().contains(&format!("{gid}|{key}")));
                 DetailFile {
+                    gid: SharedString::new(),
                     name: key.rsplit('\\').next().unwrap_or(key).into(),
                     info: format!("{done}/{}", inside.len()).into(),
                     state: if done == inside.len() { 4 } else if inside.iter().any(|i| state_of(i) == 0) { 0 } else { 1 },
@@ -1880,6 +1959,7 @@ fn tree_of(s: &UiState, gid: &str) -> Option<(Vec<FRow>, Vec<DetailFile>)> {
                 };
                 let rel = rel_path(&list[*n], &dir);
                 DetailFile {
+                    gid: i.gid.clone().into(),
                     name: rel.rsplit('\\').next().unwrap_or(&rel).into(),
                     info: info.into(),
                     state: st,
@@ -2361,11 +2441,40 @@ fn main() {
             s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true),
             s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or(""),
         );
+        debrid::set_limits(
+            s.get("debrid_conns").and_then(|v| v.as_u64()).unwrap_or(8) as u32,
+            s.get("debrid_at_once").and_then(|v| v.as_u64()).unwrap_or(4) as u32,
+        );
     }
     let lang = settings.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     apply_language(lang);
+    theme::set_mode(settings.get("theme").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
     let scale = system_scale();
     let ui = AppWindow::new().expect("window");
+    ui.global::<Theme>().set_light(theme::is_light());
+    {
+        // Picked in Settings: shown at once (saved with the rest on OK).
+        let w = ui.as_weak();
+        ui.on_theme_picked(move |m| {
+            theme::set_mode(m);
+            if let Some(ui) = w.upgrade() {
+                retheme(&ui);
+            }
+        });
+    }
+    {
+        // "System": follow Windows when its light/dark setting changes.
+        let w = ui.as_weak();
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || {
+            if theme::mode() == 0 && theme::refresh() {
+                if let Some(ui) = w.upgrade() {
+                    retheme(&ui);
+                }
+            }
+        });
+        std::mem::forget(t);
+    }
     initial_size(&ui, scale);
     let start_dir = settings
         .get("last_dir")
@@ -2413,6 +2522,8 @@ fn main() {
             s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false),
         );
         extract::set_passwords(archive_passwords(&s));
+        extract::set_light(s.get("extract_mode").and_then(|v| v.as_str()) != Some("fast"));
+        aria2::set_torrent(torrent_opts(&s));
     }
     // "0.1.7+1" (Cargo has no fourth number) shows as 0.1.7.1.
     ui.set_app_version(env!("CARGO_PKG_VERSION").replace('+', ".").into());
@@ -2935,10 +3046,20 @@ fn main() {
     {
         let tx = tx.clone();
         let pending = pending.clone();
+        let w = ui.as_weak();
         ui.on_confirm_yes(move |trash: bool| {
             let gids = std::mem::take(&mut *pending.borrow_mut());
             if !gids.is_empty() {
                 let _ = tx.send(Cmd::Remove(gids, trash));
+            }
+            // The extracted folders, when that was ticked (for good, like the files).
+            let folders = EXTRACTED.with(|e| std::mem::take(&mut *e.borrow_mut()));
+            if w.upgrade().is_some_and(|ui| ui.get_confirm_checked2()) && !folders.is_empty() {
+                std::thread::spawn(move || {
+                    for f in folders {
+                        let _ = std::fs::remove_dir_all(&f);
+                    }
+                });
             }
         });
     }
@@ -3042,9 +3163,17 @@ fn main() {
     {
         // Buttons on a row act on that row only.
         let tx = tx.clone();
+        let w = ui.as_weak();
+        let pending = pending.clone();
         ui.on_row_quick(move |gid: SharedString, action: SharedString| {
             let g = vec![gid.to_string()];
             match action.as_str() {
+                // One file of a grouped torrent: asked first, like any removal.
+                "remove" => {
+                    if let Some(ui) = w.upgrade() {
+                        ask_remove(&ui, &pending, g, false);
+                    }
+                }
                 "pause" => { let _ = tx.send(Cmd::Pause(g)); }
                 "resume" => { let _ = tx.send(Cmd::Resume(g)); }
                 "retry" => { let _ = tx.send(Cmd::Retry(g)); }
@@ -3316,6 +3445,7 @@ fn main() {
             }
             *draft.borrow_mut() = accts;
             ui.set_set_lang(s.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
+            ui.set_set_theme(theme::mode());
             ui.set_set_folder(ui.get_default_dir());
             ui.set_set_conns(ui.get_default_conns());
             ui.set_set_parallel(s.get("parallel").and_then(|v| v.as_i64()).unwrap_or(5) as i32);
@@ -3328,6 +3458,8 @@ fn main() {
                 ui.set_set_notify(s.get("notify").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_torrents(s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_skip(s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or("").into());
+                ui.set_set_debrid_conns(s.get("debrid_conns").and_then(|v| v.as_u64()).unwrap_or(8) as i32);
+                ui.set_set_debrid_at_once(s.get("debrid_at_once").and_then(|v| v.as_u64()).unwrap_or(4) as i32);
                 let t = |k: &str, d: u32| schedule::fmt(s.get(k).and_then(|v| v.as_str()).and_then(schedule::parse).unwrap_or(d));
                 ui.set_set_sched_on(s.get("sched_on").and_then(|v| v.as_bool()).unwrap_or(false));
                 ui.set_set_sched_from(t("sched_from", 60).into());
@@ -3335,6 +3467,14 @@ fn main() {
                 ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
                 ui.set_set_extract(s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_extract_delete(s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false));
+                let t = torrent_opts(&s);
+                ui.set_set_bt_dht(t.dht);
+                ui.set_set_bt_pex(t.pex);
+                ui.set_set_bt_crypto(t.crypto);
+                ui.set_set_bt_seed(t.seed);
+                ui.set_set_bt_ratio(t.ratio as i32);
+                ui.set_set_bt_hours(t.hours as i32);
+                ui.set_set_extract_mode(if s.get("extract_mode").and_then(|v| v.as_str()) == Some("fast") { 1 } else { 0 });
                 PW_LIST.with(|m| m.set_vec(archive_passwords(&s).into_iter().map(SharedString::from).collect::<Vec<_>>()));
                 ui.set_set_proxy(s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").into());
                 ui.set_set_when_done(power::get());
@@ -3357,6 +3497,7 @@ fn main() {
         ui.on_save_settings(move || {
             let ui = w.unwrap();
             let lang = ui.get_set_lang();
+            let theme_mode = ui.get_set_theme();
             let folder = ui.get_set_folder().trim().to_string();
             let conns = ui.get_set_conns().clamp(1, 16);
             let parallel = ui.get_set_parallel().clamp(1, 10);
@@ -3370,6 +3511,9 @@ fn main() {
             let debrid_torrents = ui.get_set_debrid_torrents();
             let debrid_skip = debrid::skip_list(&ui.get_set_debrid_skip()).join(", ");
             debrid::set_rules(debrid_torrents, &debrid_skip);
+            let debrid_conns = ui.get_set_debrid_conns().clamp(1, 16);
+            let debrid_at_once = ui.get_set_debrid_at_once().clamp(1, 16);
+            debrid::set_limits(debrid_conns as u32, debrid_at_once as u32);
             let sched_on = ui.get_set_sched_on();
             let from = schedule::parse(&ui.get_set_sched_from()).unwrap_or(60);
             let to = schedule::parse(&ui.get_set_sched_to()).unwrap_or(420);
@@ -3384,6 +3528,20 @@ fn main() {
             aria2::set_retries(retries as u32);
             let (extract_on, extract_delete) = (ui.get_set_extract(), ui.get_set_extract_delete());
             extract::set(extract_on, extract_delete);
+            let extract_fast = ui.get_set_extract_mode() == 1;
+            extract::set_light(!extract_fast);
+            let bt = aria2::TorrentOpts {
+                dht: ui.get_set_bt_dht(),
+                pex: ui.get_set_bt_pex(),
+                crypto: ui.get_set_bt_crypto(),
+                seed: ui.get_set_bt_seed(),
+                ratio: ui.get_set_bt_ratio().clamp(1, 10) as u32,
+                hours: ui.get_set_bt_hours().clamp(0, 72) as u32,
+            };
+            // aria2 takes these when it starts: restart it (downloads go on).
+            if aria2::set_torrent(bt) {
+                let _ = tx.send(Cmd::RestartEngine);
+            }
             let passwords: Vec<String> = PW_LIST.with(|m| m.iter().map(|p| p.to_string()).collect());
             extract::set_passwords(passwords.clone());
             power::set(ui.get_set_when_done());
@@ -3414,8 +3572,16 @@ fn main() {
                 s["retries"] = serde_json::json!(retries);
                 s["extract"] = serde_json::json!(extract_on);
                 s["extract_delete"] = serde_json::json!(extract_delete);
+                s["extract_mode"] = serde_json::json!(if extract_fast { "fast" } else { "light" });
+                s["torrent_dht"] = serde_json::json!(bt.dht);
+                s["torrent_pex"] = serde_json::json!(bt.pex);
+                s["torrent_crypto"] = serde_json::json!(bt.crypto);
+                s["seed"] = serde_json::json!(bt.seed);
+                s["seed_ratio"] = serde_json::json!(bt.ratio);
+                s["seed_hours"] = serde_json::json!(bt.hours);
                 s["zip_passwords"] = serde_json::json!(passwords.iter().map(|p| net::protect(p)).collect::<Vec<_>>());
                 s["lang"] = serde_json::json!(lang);
+                s["theme"] = serde_json::json!(theme_mode);
                 s["conns"] = serde_json::json!(conns);
                 s["parallel"] = serde_json::json!(parallel);
                 s["sort"] = serde_json::json!(sort);
@@ -3425,6 +3591,8 @@ fn main() {
                 s["notify"] = serde_json::json!(notify_on);
                 s["debrid_torrents"] = serde_json::json!(debrid_torrents);
                 s["debrid_skip"] = serde_json::json!(debrid_skip);
+                s["debrid_conns"] = serde_json::json!(debrid_conns);
+                s["debrid_at_once"] = serde_json::json!(debrid_at_once);
                 if let Some(o) = s.as_object_mut() {
                     o.remove("tray");
                 }

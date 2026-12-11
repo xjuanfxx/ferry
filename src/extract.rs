@@ -4,8 +4,17 @@
 //! the archive files can be deleted afterwards.
 //!
 //! The state of each download's archive travels as a short string:
-//! "run:45" while 7-Zip works, then "ok:<folder>" or "err:<why>" (kept in
-//! the history, see `Rec::extract`).
+//! "run:wait" while waiting its turn, "run:45" while 7-Zip works, then
+//! "ok:<folder>" or "err:<why>" (kept in the history, see `Rec::extract`).
+//!
+//! Two ways to extract (Settings → Downloads): light, the default, one
+//! archive at a time with 7-Zip on two threads and below-normal priority
+//! (about a quarter of the memory, the PC stays usable); fast, every archive
+//! at once with all the threads 7-Zip wants.
+//!
+//! An extraction cut short (Ferry closed or the PC went off) starts again
+//! the next time Ferry opens: the half-written folder carries a marker file
+//! and is replaced.
 //!
 //! An archive with a password: first without one, then each password saved
 //! in Settings, or the one typed in "Extract with password…". Passwords go
@@ -21,6 +30,14 @@ use std::sync::{LazyLock, Mutex};
 
 static ON: AtomicBool = AtomicBool::new(true);
 static DELETE: AtomicBool = AtomicBool::new(false);
+/// Light extraction (see above); false = fast.
+static LIGHT: AtomicBool = AtomicBool::new(true);
+/// Held by the extraction running in light mode: the next one waits.
+static ONE: Mutex<()> = Mutex::new(());
+/// Extractions cut short last time were looked for (once per run).
+static RESUMED: AtomicBool = AtomicBool::new(false);
+/// In a folder 7-Zip is still writing; gone once it came out right.
+const PARTIAL: &str = ".ferry-extracting";
 /// Settings → Downloads → passwords to try, in order.
 static PASSWORDS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// States set by the extraction threads, by gid, until the aria2 thread
@@ -31,6 +48,11 @@ static STATE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex:
 pub fn set(on: bool, delete: bool) {
     ON.store(on, Ordering::Relaxed);
     DELETE.store(delete, Ordering::Relaxed);
+}
+
+/// Settings → Downloads → how to extract: light (true) or fast.
+pub fn set_light(light: bool) {
+    LIGHT.store(light, Ordering::Relaxed);
 }
 
 pub fn set_passwords(list: Vec<String>) {
@@ -77,6 +99,8 @@ pub fn volume(name: &str) -> Option<(String, u32, usize)> {
             Some((l.clone(), 0, stem.len()))
         }
         "7z" | "zip" | "tar" => Some((l.clone(), 0, stem.len())),
+        // name.tar.gz / .tgz … (the folder is "name"), and a loose name.gz.
+        "gz" | "bz2" | "xz" | "tgz" | "tbz" | "tbz2" | "txz" => Some((l.clone(), 0, stem.strip_suffix(".tar").unwrap_or(stem).len())),
         // Old RAR volumes after name.rar (name.r00…), and split ZIP volumes
         // before name.zip (name.z01…): 7-Zip opens the .rar / .zip.
         _ if ext.len() == 3 && (ext.starts_with('r') || ext.starts_with('z')) && digits(&ext[1..]) => {
@@ -117,21 +141,53 @@ pub fn state(r: &Rec) -> String {
     STATE.lock().ok().and_then(|m| m.get(&r.gid).cloned()).unwrap_or_else(|| r.extract.clone())
 }
 
-/// Saves the finished extractions in the history. True when something changed.
+/// Saves the extractions in the history: the finished ones, and "run:" for
+/// those under way (so one cut short is known next time). True when
+/// something changed.
 pub fn collect(hist: &mut History) -> bool {
-    let done: Vec<(String, String)> = match STATE.lock() {
+    let mut changed = resume(hist);
+    let (done, running): (Vec<(String, String)>, Vec<String>) = match STATE.lock() {
         Ok(mut m) => {
+            let running = m.iter().filter(|(_, v)| v.starts_with("run:")).map(|(k, _)| k.clone()).collect();
             let keys: Vec<String> = m.iter().filter(|(_, v)| !v.starts_with("run:")).map(|(k, _)| k.clone()).collect();
-            keys.into_iter().filter_map(|k| m.remove(&k).map(|v| (k, v))).collect()
+            (keys.into_iter().filter_map(|k| m.remove(&k).map(|v| (k, v))).collect(), running)
         }
-        Err(_) => return false,
+        Err(_) => return changed,
     };
     for (gid, st) in &done {
         if let Some(r) = hist.get_mut(gid) {
             r.extract = st.clone();
+            changed = true;
         }
     }
-    !done.is_empty()
+    for gid in &running {
+        if let Some(r) = hist.get_mut(gid).filter(|r| r.extract != "run:") {
+            r.extract = "run:".into();
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The first time round: archives whose extraction was cut short (the
+/// history still says "run:" but no 7-Zip is on them) go again.
+fn resume(hist: &mut History) -> bool {
+    if RESUMED.swap(true, Ordering::Relaxed) {
+        return false;
+    }
+    let cut: Vec<String> = hist.recs.iter().filter(|r| r.extract.starts_with("run:")).map(|r| r.gid.clone()).collect();
+    if cut.is_empty() {
+        return false;
+    }
+    for r in hist.recs.iter_mut().filter(|r| r.extract.starts_with("run:")) {
+        r.extract.clear();
+    }
+    for g in cut {
+        if let Some(r) = hist.recs.iter().find(|r| r.gid == g) {
+            start(hist, r, false, None);
+        }
+    }
+    true
 }
 
 /// Downloads that just finished: extract each archive whose parts are now
@@ -231,6 +287,13 @@ fn start(hist: &History, r: &Rec, by_hand: bool, password: Option<String>) -> bo
     };
     std::thread::spawn(move || {
         let multi = paths.len() > 1;
+        // Light: one archive at a time, the others wait their turn here.
+        let _turn = if LIGHT.load(Ordering::Relaxed) {
+            put(&gids, "run:wait");
+            Some(ONE.lock().unwrap_or_else(|e| e.into_inner()))
+        } else {
+            None
+        };
         let mut result: Result<(PathBuf, bool), String> = Err("password".to_string());
         for pw in &tries {
             put(&gids, "run:0");
@@ -244,6 +307,7 @@ fn start(hist: &History, r: &Rec, by_hand: bool, password: Option<String>) -> bo
                 crate::sound::play(crate::sound::Sound::Extracted);
                 // Only when 7-Zip checked every file (CRC) and had nothing
                 // to warn about: otherwise the archive stays, just in case.
+                let _ = std::fs::remove_file(out.join(PARTIAL));
                 if clean && DELETE.load(Ordering::Relaxed) {
                     for p in &paths {
                         let _ = std::fs::remove_file(p);
@@ -270,11 +334,25 @@ fn put(gids: &[String], st: &str) {
 }
 
 /// A new folder next to the archive, named after it ("Name", "Name (2)"…).
+/// Hides the marker file in Explorer.
+#[cfg(windows)]
+fn hide(p: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    let w: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(w.as_ptr(), windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN);
+    }
+}
+
 fn new_folder(target: &Path, stem: &str) -> PathBuf {
     let dir = target.parent().unwrap_or(Path::new("."));
     let stem = if stem.trim().is_empty() { "Extracted" } else { stem.trim_end_matches(['.', ' ']) };
     let mut out = dir.join(stem);
     let mut n = 2;
+    // A folder left half-written by an extraction cut short: replace it.
+    if out.join(PARTIAL).is_file() {
+        let _ = std::fs::remove_dir_all(&out);
+    }
     while out.exists() && n < 1000 {
         out = dir.join(format!("{stem} ({n})"));
         n += 1;
@@ -286,12 +364,60 @@ fn new_folder(target: &Path, stem: &str) -> PathBuf {
 /// progress in the row: the folder, and whether it came out clean (every
 /// file's checksum fine, no warnings). On failure the new folder is removed.
 fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String], password: Option<&str>) -> Result<(PathBuf, bool), String> {
+    let out = new_folder(target, stem);
+    if std::fs::create_dir_all(&out).is_ok() {
+        let _ = std::fs::write(out.join(PARTIAL), b"Ferry is extracting into this folder.\r\n");
+        #[cfg(windows)]
+        hide(&out.join(PARTIAL));
+    }
+    let res = seven(exe, target, &out, multi, gids, password).and_then(|clean| {
+        // name.tar.gz and the like: 7-Zip gives the .tar, which is opened too.
+        match inner_tar(target, &out) {
+            Some(tar) => {
+                let again = seven(exe, &tar, &out, false, gids, None)?;
+                let _ = std::fs::remove_file(&tar);
+                Ok(clean && again)
+            }
+            None => Ok(clean),
+        }
+    });
+    match res {
+        Ok(clean) => Ok((out, clean)),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&out);
+            Err(e)
+        }
+    }
+}
+
+/// The .tar that came out of a compressed tar (name.tar.gz, .tgz…), when it
+/// is the only thing in the folder.
+fn inner_tar(archive: &Path, out: &Path) -> Option<PathBuf> {
+    let name = archive.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let (stem, ext) = name.rsplit_once('.')?;
+    let tarred = matches!(ext, "tgz" | "tbz" | "tbz2" | "txz") || (matches!(ext, "gz" | "bz2" | "xz") && stem.ends_with(".tar"));
+    if !tarred {
+        return None;
+    }
+    let files: Vec<PathBuf> = std::fs::read_dir(out).ok()?.flatten().map(|e| e.path()).filter(|p| !p.ends_with(PARTIAL)).collect();
+    match files.as_slice() {
+        [one] if one.is_file() && one.extension().is_some_and(|e| e.eq_ignore_ascii_case("tar")) => Some(one.clone()),
+        _ => None,
+    }
+}
+
+/// One 7-Zip run: `archive` into `out`. True when it came out clean.
+fn seven(exe: &Path, target: &Path, out: &Path, multi: bool, gids: &[String], password: Option<&str>) -> Result<bool, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    let out = new_folder(target, stem);
+    let light = LIGHT.load(Ordering::Relaxed);
     let mut cmd = Command::new(exe);
     // x: keep the folders inside; -bsp1: progress on stdout.
     cmd.arg("x").arg("-y").arg("-bso0").arg("-bsp1");
+    if light {
+        // Two threads: decompressing LZMA2 needs memory per thread.
+        cmd.arg("-mmt2");
+    }
     match password {
         // A made-up password, so an encrypted archive fails ("Wrong
         // password") instead of waiting for one.
@@ -312,7 +438,8 @@ fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String], pass
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        // CREATE_NO_WINDOW, and BELOW_NORMAL_PRIORITY_CLASS when light.
+        cmd.creation_flags(0x0800_0000 | if light { 0x0000_4000 } else { 0 });
     }
     let mut child = cmd.spawn().map_err(|_| "no7z".to_string())?;
     if let (Some(p), Some(mut input)) = (password, child.stdin.take()) {
@@ -347,9 +474,8 @@ fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String], pass
     // 0 = fine (7-Zip checks each file's CRC as it goes), 1 = warnings
     // (something couldn't be set up exactly; the rest is out).
     if code <= 1 {
-        return Ok((out, code == 0));
+        return Ok(code == 0);
     }
-    let _ = std::fs::remove_dir_all(&out);
     Err(why(&errors.to_ascii_lowercase(), multi).into())
 }
 
@@ -400,6 +526,9 @@ mod tests {
         assert_eq!(volume("Song.mp3"), None);
         assert_eq!(volume("data.001"), None);
         assert_eq!(volume("Setup.exe"), None);
+        assert_eq!(volume("src-1.2.tar.gz"), Some(("src-1.2.tar.gz".into(), 0, 7)));
+        assert_eq!(volume("Data.tgz"), Some(("data.tgz".into(), 0, 4)));
+        assert_eq!(volume("log.txt.xz"), Some(("log.txt.xz".into(), 0, 7)));
     }
 
     #[test]

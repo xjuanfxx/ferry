@@ -86,6 +86,9 @@ pub struct Link {
     /// of the same name in different folders can be told apart. Empty when
     /// the service doesn't say.
     pub path: String,
+    /// The most connections the service allows for this file (Real-Debrid
+    /// says it with each link), 0 = it doesn't say.
+    pub chunks: u32,
 }
 
 pub enum Outcome {
@@ -98,6 +101,55 @@ pub enum Outcome {
 }
 
 static ACCOUNTS: Mutex<Vec<Account>> = Mutex::new(Vec::new());
+/// Connections per file and downloads at once for links from a service
+/// (Settings > Debrid). The services' terms give no numbers, so these are
+/// kept modest; the limits a service's API states are followed on top.
+static LIMITS: Mutex<(u32, u32)> = Mutex::new((8, 4));
+/// AllDebrid's own limit of downloads at once for some hosters (its
+/// /user/hosts `limitSimuDl`), by domain.
+static HOST_SLOTS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+pub fn set_limits(conns: u32, at_once: u32) {
+    if let Ok(mut l) = LIMITS.lock() {
+        *l = (conns.clamp(1, 16), at_once.clamp(1, 16));
+    }
+}
+
+/// Connections for one file from a service: what was asked, no more than
+/// the setting, and no more than the service allows for that file.
+pub fn conns_for(asked: u32, chunks: u32) -> u32 {
+    let cap = LIMITS.lock().map(|l| l.0).unwrap_or(8);
+    let mut n = asked.clamp(1, 16).min(cap);
+    if chunks > 0 {
+        n = n.min(chunks);
+    }
+    n.max(1)
+}
+
+/// Which downloads share a limit, and how many of them may run at once:
+/// all the links of one service, or, where AllDebrid limits a hoster on its
+/// own, the links of that hoster.
+pub fn slot(via: &str, origin: &str) -> Option<(String, u32)> {
+    let svc = Svc::from_id(via)?;
+    let n = LIMITS.lock().map(|l| l.1).unwrap_or(4);
+    if svc == Svc::AllDebrid {
+        let host = host_of(origin);
+        let own = HOST_SLOTS.lock().ok().and_then(|m| {
+            m.as_ref()?.iter().find(|(d, _)| matches(&host, std::slice::from_ref(d))).map(|(_, v)| *v)
+        });
+        if let Some(h) = own.filter(|h| *h > 0) {
+            if h < n {
+                return Some((format!("{}:{host}", svc.id()), h));
+            }
+        }
+    }
+    Some((svc.id().to_string(), n))
+}
+
+/// Real-Debrid's `chunks` (the most connections it allows for that link).
+fn chunks_of(v: &Value) -> u32 {
+    v.get("chunks").and_then(Value::as_i64).filter(|c| *c > 0).map(|c| c.min(16) as u32).unwrap_or(0)
+}
 static HOSTS: Mutex<Option<HashMap<Svc, (Vec<String>, Instant)>>> = Mutex::new(None);
 
 /// Accounts in priority order (the first that can handle a link is used).
@@ -323,6 +375,7 @@ fn fetch_hosts(a: &Account) -> Result<Vec<String>, String> {
     Ok(match a.svc {
         Svc::RealDebrid => strings(Some(&call(a, "GET", "/hosts/domains", None)?)),
         Svc::AllDebrid => {
+            alldebrid_slots(a);
             let v = call(a, "GET", "/hosts/domains", None)?;
             let mut l = strings(v.pointer("/data/hosts"));
             l.extend(strings(v.pointer("/data/streams")));
@@ -360,7 +413,7 @@ fn unrestrict(a: &Account, url: &str) -> Result<Vec<Link>, String> {
     match a.svc {
         Svc::RealDebrid => {
             let v = call(a, "POST", "/unrestrict/link", Some(&form(&[("link", url)])))?;
-            Ok(vec![Link { url: s(&v, "download"), name: s(&v, "filename"), size: n(&v, "filesize"), svc: None, path: String::new() }])
+            Ok(vec![Link { url: s(&v, "download"), name: s(&v, "filename"), size: n(&v, "filesize"), svc: None, path: String::new(), chunks: chunks_of(&v) }])
         }
         Svc::AllDebrid => alldebrid_unlock(a, url),
         Svc::Premiumize => premiumize_directdl(a, url),
@@ -425,7 +478,7 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<(Vec<Link>, bool), String> 
                             let out = links
                                 .into_iter()
                                 .zip(files)
-                                .map(|(url, (name, size, path))| Link { url, name, size, svc: Some(a.svc), path })
+                                .map(|(url, (name, size, path))| Link { url, name, size, svc: Some(a.svc), path, chunks: 0 })
                                 .collect();
                             return Ok((out, false));
                         }
@@ -473,7 +526,7 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<(Vec<Link>, bool), String> 
                         x.path = path.clone();
                         x
                     })),
-                    Err(_) => out.push(Link { url: l, name, size, svc: None, path: path.clone() }),
+                    Err(_) => out.push(Link { url: l, name, size, svc: None, path: path.clone(), chunks: 0 }),
                 }
             }
             Ok((out, false))
@@ -484,6 +537,26 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<(Vec<Link>, bool), String> 
             let id = v.pointer("/data/torrent_id").and_then(Value::as_i64).ok_or("no torrent id")?;
             torbox_files(a, "torrents", "torrent_id", id).map(|v| (v, false))
         }
+    }
+}
+
+/// AllDebrid's limits of downloads at once per hoster, where it has one.
+fn alldebrid_slots(a: &Account) {
+    let Ok(v) = call(a, "GET", "/user/hosts", None) else { return };
+    let mut m = HashMap::new();
+    if let Some(Value::Object(hs)) = v.pointer("/data/hosts") {
+        for h in hs.values() {
+            let lim = h.get("limitSimuDl").and_then(Value::as_u64).unwrap_or(0) as u32;
+            if lim == 0 {
+                continue;
+            }
+            for d in h.get("domains").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                m.insert(d.to_ascii_lowercase(), lim);
+            }
+        }
+    }
+    if let Ok(mut g) = HOST_SLOTS.lock() {
+        *g = Some(m);
     }
 }
 
@@ -513,7 +586,7 @@ fn alldebrid_unlock(a: &Account, url: &str) -> Result<Vec<Link>, String> {
             }
         }
     }
-    Ok(vec![Link { url: link, name, size, svc: None, path: String::new() }])
+    Ok(vec![Link { url: link, name, size, svc: None, path: String::new(), chunks: 0 }])
 }
 
 /// AllDebrid file trees: nodes with `n` (name), `s` (size), `l` (link), `e`
@@ -549,7 +622,7 @@ fn premiumize_directdl(a: &Account, src: &str) -> Result<Vec<Link>, String> {
                 .map(|f| {
                     let path = s(f, "path").trim_start_matches('/').to_string();
                     let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-                    Link { url: s(f, "link"), name, size: n(f, "size"), svc: None, path }
+                    Link { url: s(f, "link"), name, size: n(f, "size"), svc: None, path, chunks: 0 }
                 })
                 .filter(|l| !l.url.is_empty())
                 .collect()
@@ -589,7 +662,7 @@ fn torbox_files(a: &Account, kind: &str, id_param: &str, id: i64) -> Result<Vec<
         let v = call(a, "GET", &q, None)?;
         let url = v.get("data").and_then(Value::as_str).unwrap_or("").to_string();
         if !url.is_empty() {
-            out.push(Link { url, name, size: n(&f, "size"), svc: None, path: s(&f, "name") });
+            out.push(Link { url, name, size: n(&f, "size"), svc: None, path: s(&f, "name"), chunks: 0 });
         }
     }
     Ok(out)
@@ -649,6 +722,9 @@ fn friendly(m: &str) -> String {
     let l = m.to_ascii_lowercase();
     if l.contains("bad_token") || l.contains("bad token") || l.contains("apikey") && l.contains("invalid") || l.contains("auth") && l.contains("fail") {
         crate::tr("the API key was refused", "la clave de API fue rechazada")
+    } else if l.contains("too_many") || l.contains("too many") {
+        // Real-Debrid's error 21, AllDebrid's LINK_TOO_MANY_DOWNLOADS.
+        crate::tr("the service has too many downloads of yours at once; try again when some end", "el servicio tiene demasiadas descargas tuyas a la vez; prueba cuando terminen algunas")
     } else if !m.contains(' ') && m.contains('_') {
         // Codes such as "hoster_unavailable" or "LINK_DOWN".
         m.replace('_', " ").to_lowercase()
@@ -660,6 +736,23 @@ fn friendly(m: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_caps() {
+        set_limits(8, 4);
+        assert_eq!(conns_for(16, 0), 8);
+        assert_eq!(conns_for(16, 4), 4);
+        assert_eq!(conns_for(2, 16), 2);
+        assert_eq!(chunks_of(&serde_json::json!({"chunks": 16})), 16);
+        assert_eq!(chunks_of(&serde_json::json!({"chunks": -1})), 0);
+        if let Ok(mut g) = HOST_SLOTS.lock() {
+            *g = Some(HashMap::from([("1fichier.com".to_string(), 2)]));
+        }
+        assert_eq!(slot("alldebrid", "https://1fichier.com/?abc"), Some(("alldebrid:1fichier.com".into(), 2)));
+        assert_eq!(slot("alldebrid", "https://rapidgator.net/file/x"), Some(("alldebrid".into(), 4)));
+        assert_eq!(slot("realdebrid", "https://1fichier.com/?abc"), Some(("realdebrid".into(), 4)));
+        assert_eq!(slot("", "https://x"), None);
+    }
 
     #[test]
     fn host_matching() {
