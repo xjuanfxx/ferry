@@ -145,6 +145,30 @@ Ferry's own private memory is 11–13 MB; the rest of its working set is shared 
 
 It's over in seconds and 7-Zip closes when it's done. *Light* is the default: one archive at a time, two threads, below-normal priority, so the PC stays responsive. *Fast* extracts everything at once with every thread. Pick one, or turn extraction off, in *Settings → Downloads*.
 
+## 🗺️ Roadmap
+
+The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.md).
+
+**Just shipped**
+- Light, dark or system theme
+- Each debrid service's connection limits respected
+- Light and fast extraction modes, `.tar.gz` and friends, resuming a cut extraction
+- Torrents: keep sharing up to a ratio or time, DHT, PEX, encryption-only, peers and upload in the details
+
+**Next**
+- Export and import the download list
+- Several queues with priorities
+- Folder links (MEGA, 1fichier) and password-protected links
+- More detail per download: connections, segments, server, headers
+- More debrid services: Debrid-Link, Offcloud, LinkSnappy
+
+**Later**
+- Streaming video (HLS/DASH)
+- A beta update channel and more languages
+- Linux and macOS builds
+- A code-signed `ferry.exe`
+- The extension in the Chrome, Edge and Firefox stores
+
 ## 🛠️ Build
 
 <details>

@@ -201,6 +201,16 @@ p { margin: 0; }
 .steps b { color: var(--text); font-weight: 600; }
 .steps em { color: var(--text); font-style: normal; }
 
+/* ── roadmap */
+.road .road-tag { display: inline-block; font: 500 0.74rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-2); padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.road .road-tag.done { color: #8fd6a6; background: color-mix(in srgb, #74c08f 14%, transparent); }
+.road .road-tag.later { color: var(--muted); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.road ul { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; }
+.road li { position: relative; padding-left: 18px; color: var(--muted); font-size: 0.93rem; }
+.road li::before { content: ""; position: absolute; left: 0; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--line); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent) inset; }
+.road .card:first-child li::before { background: #74c08f; box-shadow: none; }
+.road code { font: 0.86em var(--mono); color: var(--text); }
+
 /* ── FAQ */
 .faq-wrap { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: clamp(32px, 6vw, 96px); align-items: start; }
 .faq-wrap .sec-head { position: sticky; top: 120px; margin: 0; }
