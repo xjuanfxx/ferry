@@ -6,12 +6,15 @@
   <a href="https://github.com/xjuanfxx/ferry/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/xjuanfxx/ferry/build.yml?style=flat-square"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b0b0d?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-0b0b0d?style=flat-square"></a>
+  <a href="https://github.com/sponsors/xjuanfxx"><img alt="Sponsor on GitHub" src="https://img.shields.io/badge/sponsor-GitHub-db61a2?style=flat-square&logo=githubsponsors&logoColor=white"></a>
+  <a href="https://ko-fi.com/xjuanfx"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/support-Ko--fi-ff5e5b?style=flat-square&logo=kofi&logoColor=white"></a>
 </p>
 
 <h3 align="center">
   <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe">⬇️ Download for Windows</a> ·
   <a href="https://xjuanfxx.github.io/ferry/">🌐 Website</a> ·
-  <a href="ROADMAP.md">🗺️ Roadmap</a>
+  <a href="ROADMAP.md">🗺️ Roadmap</a> ·
+  <a href="#-support-ferry">💛 Support</a>
 </h3>
 
 <br>
@@ -168,6 +171,15 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 - Linux and macOS builds
 - A code-signed `ferry.exe`
 - The extension in the Chrome, Edge and Firefox stores
+
+## 💛 Support Ferry
+
+Ferry is free and stays free. If it saves you time, you can help keep it going:
+
+- [GitHub Sponsors](https://github.com/sponsors/xjuanfxx)
+- [Ko-fi](https://ko-fi.com/xjuanfx)
+
+A star, a bug report or telling a friend helps too.
 
 ## 🛠️ Build
 

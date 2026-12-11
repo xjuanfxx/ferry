@@ -307,3 +307,7 @@ html.lenis, html.lenis body { height: auto; }
 
 /* images: no dragging or selecting */
 img, svg { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+
+.support { margin-top: 22px; font-size: 14px; color: var(--muted); }
+.support a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 640px) { .top-actions .btn-ghost { display: none; } }
