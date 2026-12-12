@@ -23,7 +23,7 @@
 
 <br>
 
-**Ferry** is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, in about 40 MB of RAM and with no CPU while it waits. It's native Rust with a [Slint](https://slint.dev) interface drawn by the CPU (no WebView, no Electron). The downloading is done by [aria2-next](https://github.com/AnInsomniacy/aria2-next), running next to it.
+**Ferry** is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, in under 40 MB of RAM and with no CPU while it waits. It's native Rust with a [Slint](https://slint.dev) interface drawn by the CPU (no WebView, no Electron). The downloading is done by [aria2-next](https://github.com/AnInsomniacy/aria2-next), running next to it.
 
 <p align="center"><img src="docs/shots/main.png" width="860" alt="Ferry's main window: categories on the left, the download list in the middle and the overview panel on the right"></p>
 
@@ -141,7 +141,7 @@ Measured on an 8-core PC (CPU as a share of the whole machine):
 | Two downloads at 65 MB/s, window open | 0.5% · 39 MB | 1.6% · 46–51 MB | **~2% CPU · ~90 MB** |
 | Three downloads, window in the tray | 0.02% · 39 MB | 1.6% · 49–74 MB | **~1.7% CPU · 85–110 MB** |
 
-Ferry's own private memory is 11–13 MB; the rest of its working set is shared Windows code.
+Ferry's own private memory is 11–16 MB; the rest of its working set is shared Windows code.
 
 **Extracting is the heavy part.** While an archive is being extracted, the bundled 7-Zip runs on its own and uses far more than Ferry. Measured on the same PC (i5-10300H, 8 threads, NVMe), a 573 MiB 7z that unpacks to 1 GiB:
 
