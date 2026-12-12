@@ -29,7 +29,7 @@
   <link rel="preload" href="fonts/ArchivoExpanded-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="shots/main.webp?v=3" as="image" type="image/webp" fetchpriority="high">
   <link rel="preconnect" href="https://api.github.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
   <script src="boot.js?v=3"></script>
 </head>
 <body class="guarded">
@@ -79,7 +79,7 @@
     <div class="wrap hero-inner">
       <a class="pill" href="https://github.com/xjuanfxx/ferry/releases/latest" data-hero>
         <span class="pill-tag" id="ver">v0.4.2</span>
-        <span>Now with torrents and one-click updates</span>
+        <span>Now with video from websites</span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
       <h1 class="title" data-split>Downloads that <span class="grad">carry their weight,</span> not yours.</h1>
@@ -94,7 +94,7 @@
       <ul class="facts" data-hero>
         <li>Free &amp; open source</li>
         <li>Windows 10 &amp; 11</li>
-        <li>Chrome · Edge · Brave · Firefox</li>
+        <li>Chrome · Edge · Brave · Opera · Firefox</li>
       </ul>
     </div>
     <div class="wrap">
@@ -111,15 +111,15 @@
     <p class="strip-label">Works with</p>
     <div class="marquee">
       <div class="marquee-track">
-        <span>Chrome</span><span>Edge</span><span>Brave</span><span>Vivaldi</span><span>Firefox</span><span>Real-Debrid</span><span>AllDebrid</span><span>Premiumize</span><span>TorBox</span><span>Magnets &amp; .torrent</span><span>Windows 11</span><span>Windows 10</span>
-        <span aria-hidden="true">Chrome</span><span aria-hidden="true">Edge</span><span aria-hidden="true">Brave</span><span aria-hidden="true">Vivaldi</span><span aria-hidden="true">Firefox</span><span aria-hidden="true">Real-Debrid</span><span aria-hidden="true">AllDebrid</span><span aria-hidden="true">Premiumize</span><span aria-hidden="true">TorBox</span><span aria-hidden="true">Magnets &amp; .torrent</span><span aria-hidden="true">Windows 11</span><span aria-hidden="true">Windows 10</span>
+        <span>Chrome</span><span>Edge</span><span>Brave</span><span>Vivaldi</span><span>Opera</span><span>Firefox</span><span>Zen</span><span>Real-Debrid</span><span>AllDebrid</span><span>Premiumize</span><span>TorBox</span><span>Magnets &amp; .torrent</span><span>yt-dlp</span><span>Windows 11</span><span>Windows 10</span>
+        <span aria-hidden="true">Chrome</span><span aria-hidden="true">Edge</span><span aria-hidden="true">Brave</span><span aria-hidden="true">Vivaldi</span><span aria-hidden="true">Opera</span><span aria-hidden="true">Firefox</span><span aria-hidden="true">Zen</span><span aria-hidden="true">Real-Debrid</span><span aria-hidden="true">AllDebrid</span><span aria-hidden="true">Premiumize</span><span aria-hidden="true">TorBox</span><span aria-hidden="true">Magnets &amp; .torrent</span><span aria-hidden="true">yt-dlp</span><span aria-hidden="true">Windows 11</span><span aria-hidden="true">Windows 10</span>
       </div>
     </div>
   </section>
 
   <section class="stats">
     <div class="wrap stats-row">
-      <div class="stat" data-rv><b>~<span data-count="12">12</span>&nbsp;MB</b><span>of its own memory for the whole interface, drawn by the CPU, no WebView</span></div>
+      <div class="stat" data-rv><b>&lt;<span data-count="40">40</span>&nbsp;MB</b><span>of memory for Ferry and its download engine together, drawn by the CPU, no WebView</span></div>
       <div class="stat" data-rv><b><span data-count="16">16</span></b><span>connections per file, resumed where they left off after a restart</span></div>
       <div class="stat" data-rv><b><span data-count="1">1</span>&nbsp;click</b><span>from the browser: confirm the folder and it starts</span></div>
       <div class="stat" data-rv><b><span data-count="0">0</span></b><span>accounts, ads or telemetry; it only checks GitHub for updates</span></div>
@@ -152,17 +152,32 @@
         <article class="card" data-rv>
           <div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6"/></svg></div>
           <h3>Torrents too</h3>
-          <p>Paste a magnet or open a <code>.torrent</code>. It downloads peer to peer and stops when it's done. Already have a file? Keep both, replace it or skip it.</p>
+          <p>Paste a magnet or open a <code>.torrent</code> and pick only the files you want. It downloads peer to peer and stops when it's done, or keeps sharing up to a ratio or a time you choose.</p>
         </article>
         <article class="card" data-rv>
           <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
           <h3>Lives in the tray, updates itself</h3>
-          <p>Close the window and Ferry keeps downloading in the notification area. New versions install in one click, checked against the release's checksums. In English and Spanish.</p>
+          <p>Close the window and Ferry keeps downloading in the notification area. New versions install in one click, checked against the release's checksums, and the download engine and the video add-on keep themselves up to date too.</p>
         </article>
         <article class="card" data-rv>
           <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></div>
           <h3>Debrid services</h3>
           <p>Add your Real-Debrid, AllDebrid, Premiumize or TorBox key. Hoster links you paste download at full speed through your premium account, falling back to the next service if one fails, and cached torrents come straight from it. Skip any host you like.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5Z"/></svg></div>
+          <h3>Video and audio from websites</h3>
+          <p>An optional add-on (yt-dlp and ffmpeg, installed from Settings) saves the video on a page as MP4 or MKV, or just the audio as MP3, M4A or Opus. Pick the quality each time or save a preset, and whole playlists too.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>
+          <h3>On your terms</h3>
+          <p>Speed limits for everything or one file, downloads only on the days and hours you pick, and sleep or shut down the PC when it's all done. HTTP or SOCKS5 proxy, or the one set in Windows.</p>
+        </article>
+        <article class="card" data-rv>
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6Z"/><path d="M9 12l2 2 4-4"/></svg></div>
+          <h3>Know it's intact</h3>
+          <p>Check a file against the site's SHA-256, SHA-1 or MD5. A sound and a Windows notification tell you when something finishes or fails. Light, dark or system theme, in English and Spanish.</p>
         </article>
       </div>
     </div>
@@ -189,7 +204,7 @@
           <figure class="frame"><picture><source srcset="shots/progress.webp?v=3" type="image/webp"><img src="shots/progress.png?v=3" width="384" height="196" alt="Ferry's progress window" loading="lazy" decoding="async"></picture></figure>
         </div>
       </div>
-      <p class="note" data-rv>Works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers, and in Firefox. Right-click any link, image or video for <em>Download with Ferry</em>.</p>
+      <p class="note" data-rv>Works in Chrome, Edge, Brave, Vivaldi, Opera and other Chromium browsers, and in Firefox and its variants. Right-click any link, image or video for <em>Download with Ferry</em>, or use the small button that shows over videos. Small files or sites you choose can stay with the browser.</p>
     </div>
   </section>
 
@@ -202,7 +217,8 @@
       <ol class="steps" data-rv>
         <li><b>Run</b> <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe"><code>Ferry-Setup.exe</code></a>. It installs for your user only, no admin rights, and adds Ferry to the Start menu.</li>
         <li><b>Open</b> Ferry → <em>Settings</em> → <em>Browser</em> and pick your browser. Ferry gets the extension ready and opens the browser's extensions page.</li>
-        <li><b>Chrome, Edge, Brave or Vivaldi:</b> turn on <em>Developer mode</em>, choose <em>Load unpacked</em> and paste the folder Ferry copied. <b>Firefox:</b> <em>Load Temporary Add-on</em> and pick its <code>manifest.json</code>.</li>
+        <li><b>Chrome, Edge, Brave or Vivaldi:</b> turn on <em>Developer mode</em>, choose <em>Load unpacked</em> and paste the folder Ferry copied. <b>Firefox</b> (and Zen, LibreWolf, Floorp, Waterfox): drag <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/ferry-extension-firefox.xpi"><code>ferry-extension-firefox.xpi</code></a>, signed by Mozilla, onto a Firefox window and click <em>Add</em>. It stays installed.</li>
+        <li><b>Want video?</b> <em>Settings</em> → <em>Video</em> → <em>Install</em> adds yt-dlp and ffmpeg (about 115&nbsp;MB, optional).</li>
         <li><b>No installer?</b> <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip"><code>Ferry-windows-x64.zip</code></a> runs from any folder.</li>
       </ol>
     </div>
@@ -226,11 +242,15 @@
         </details>
         <details data-rv>
           <summary>Does the extension see my browsing?</summary>
-          <div class="faq-a"><p>It only reacts to downloads and to its right-click menu. It sends the link, the page it came from and that site's cookies to Ferry on your own computer (<code>127.0.0.1</code>) and nowhere else. Web pages can't talk to Ferry.</p></div>
+          <div class="faq-a"><p>No. It reacts to downloads, its right-click menu and the videos on the page you're on (to show its button). It sends the link, the page it came from and that site's cookies to Ferry on your own computer (<code>127.0.0.1</code>) and nowhere else. No analytics, no remote servers, and web pages can't talk to Ferry.</p></div>
         </details>
         <details data-rv>
           <summary>What happens if Ferry is closed?</summary>
           <div class="faq-a"><p>The extension opens it in the tray and hands over the download. You can turn that off in the extension's button; then the browser downloads as usual.</p></div>
+        </details>
+        <details data-rv>
+          <summary>Can it download videos?</summary>
+          <div class="faq-a"><p>Yes, with the optional video add-on: paste the page's link in Ferry, use the button over a video or right-click it. Ferry asks for video or audio and the quality, or uses your preset. Streaming video (HLS/DASH) works too. Only download what you have the right to.</p></div>
         </details>
         <details data-rv>
           <summary>Is it really free?</summary>
@@ -251,16 +271,15 @@
         <article class="card" data-rv>
           <p class="road-tag done">Just shipped</p>
           <ul>
+            <li>Video and audio from websites, with presets, playlists and a button over videos</li>
+            <li>The Firefox extension signed by Mozilla, so it stays installed</li>
             <li>Light, dark or system theme</li>
-            <li>Each debrid service's connection limits respected</li>
-            <li>Light and fast extraction modes, <code>.tar.gz</code>, resuming a cut extraction</li>
-            <li>Torrents: keep sharing up to a ratio or time, DHT, PEX, encryption-only</li>
+            <li>Extraction with saved passwords, light and fast modes</li>
           </ul>
         </article>
         <article class="card" data-rv>
           <p class="road-tag">Next</p>
           <ul>
-            <li>Video from websites, as an optional add-on (HLS/DASH included)</li>
             <li>Export and import the download list</li>
             <li>Several queues with priorities</li>
             <li>Folder links (MEGA, 1fichier) and password-protected links</li>
@@ -272,7 +291,7 @@
           <ul>
             <li>A beta update channel and more languages</li>
             <li>Linux and macOS builds</li>
-            <li>A code-signed app and the extension in the browser stores</li>
+            <li>A code-signed app and the extension in the Chrome and Edge stores</li>
           </ul>
         </article>
       </div>
@@ -328,6 +347,6 @@
 
 <script defer src="vendor/lenis.min.js?v=3"></script>
 <script defer src="guard.js?v=3"></script>
-<script defer src="main.js?v=3"></script>
+<script defer src="main.js?v=4"></script>
 </body>
 </html>

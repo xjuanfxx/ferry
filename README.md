@@ -40,7 +40,7 @@ Up to **16 connections per file**, with live speed, progress and time left. Unfi
 <td width="50%" valign="top">
 
 ### 🌐 Takes over the browser
-An extension for **Chrome, Edge, Brave, Vivaldi and Firefox** hands each download to Ferry with the site's cookies, so links that need you to be signed in still work. If Ferry is closed, it opens it in the tray.
+An extension for **Chrome, Edge, Brave, Vivaldi, Opera and Firefox** hands each download to Ferry with the site's cookies, so links that need you to be signed in still work. If Ferry is closed, it opens it in the tray. Right-click any link for *Download with Ferry*; small files or sites you choose can stay with the browser.
 
 </td>
 </tr>
@@ -75,14 +75,14 @@ A 60-second speed graph, free disk space, recent downloads and every detail of t
 <tr>
 <td valign="top">
 
-### 🔄 Updates itself
-Installed with `Ferry-Setup.exe`, Ferry tells you when a new version is out and installs it in one click, checked against the release's checksums. The download engine keeps itself up to date the same way.
+### 🎬 Video and audio from websites
+An optional add-on (yt-dlp and ffmpeg, installed from *Settings → Video*) saves a page's video as MP4 or MKV, or just the audio as MP3, M4A or Opus, streaming video (HLS/DASH) included. Pick the quality each time or save a preset; whole playlists too. A small button over videos sends them from the browser.
 
 </td>
 <td valign="top">
 
-### 🪶 Stays out of the way
-It lives in the tray, runs as a single instance and opens instantly. In English and Spanish. No account, no ads, no telemetry.
+### 🔄 Updates itself, stays out of the way
+New versions install in one click, checked against the release's checksums; the download engine and the video add-on keep themselves up to date too. It lives in the tray, opens instantly, and comes in light, dark or system theme, in English and Spanish. No account, no ads, no telemetry.
 
 </td>
 </tr>
@@ -112,7 +112,8 @@ Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished 
 1. **Download [`Ferry-Setup.exe`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe) and run it.** It installs for your user only, in `%LOCALAPPDATA%\Programs\Ferry`, with no admin rights. Optional extras: a desktop shortcut, start with Windows, and opening `.torrent` files and magnet links.
 2. **Add the browser extension from Ferry:** *Settings → Browser*, then pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page:
    - **Chrome / Edge / Brave / Vivaldi:** turn on *Developer mode*, click *Load unpacked* and paste the folder.
-   - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): Ferry gets the extension signed by Mozilla and opens it in the browser; click *Add* and it stays installed. Or download `ferry-extension-firefox.xpi` from the release and drag it onto a Firefox window.
+   - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): drag [`ferry-extension-firefox.xpi`](https://github.com/xjuanfxx/ferry/releases/latest/download/ferry-extension-firefox.xpi), signed by Mozilla, onto a Firefox window and click *Add*. It stays installed. It's also being reviewed for [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/ferry/).
+3. **Want video?** *Settings → Video → Install* adds yt-dlp and ffmpeg (about 115 MB, optional).
 
 > [!TIP]
 > Prefer no installer? [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) runs from any folder. Keep `ferry.exe`, `aria2-next.exe` and 7-Zip's `7z.exe` and `7z.dll` together. It gets a notice when there's a new version instead of updating itself.
