@@ -92,7 +92,7 @@ jobs:
           $env:FERRY_PAYLOAD = (Resolve-Path $payload).Path
           cargo build --release -p ferry-setup
           Copy-Item target/release/Ferry-Setup.exe dist/Ferry-Setup.exe
-          foreach ($f in "Ferry-Setup.exe", "Ferry-windows-x64.zip", "ferry-extension-chrome.zip", "ferry-extension-firefox.zip") {
+          foreach ($f in "Ferry-Setup.exe", "Ferry-windows-x64.zip", "ferry-extension-chrome.zip") {
             $h = (Get-FileHash "dist/$f" -Algorithm SHA256).Hash.ToLower()
             "$h  $f" | Out-File -Encoding ascii -Append dist/SHA256SUMS.txt
           }
@@ -116,12 +116,12 @@ jobs:
             dist/Ferry-Setup.exe
             dist/Ferry-windows-x64.zip
             dist/ferry-extension-chrome.zip
-            dist/ferry-extension-firefox.zip
             dist/SHA256SUMS.txt
           generate_release_notes: true
 
-      # Firefox only keeps signed extensions installed: Mozilla signs it
-      # (unlisted) and the .xpi joins the release. If Mozilla is slow, the
+      # Firefox only keeps signed extensions installed: the release carries
+      # the .xpi signed by Mozilla, not the unsigned zip (that one is built
+      # locally to upload new versions to addons.mozilla.org). If Mozilla is slow, the
       # release is out anyway; "Sign Firefox extension" can add it later.
       - name: Sign Firefox extension
         if: startsWith(github.ref, 'refs/tags/v')
