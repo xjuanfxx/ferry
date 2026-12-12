@@ -236,6 +236,7 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] **Presets** (Ajustes → Vídeo), uno para vídeo («La mejor calidad · MP4», «1080p», «720p») y otro para audio (MP3, M4A), o «Preguntar cada vez» (por defecto); el diálogo tiene «Descargar así a partir de ahora». El botón sobre los vídeos se abre en «Vídeo | Audio», y el popup y el clic derecho también preguntan; con preset sale la ventana de progreso como en las demás descargas. Con uno elegido, la descarga empieza al momento sin diálogo (las listas siguen preguntando) y, desde la extensión, sin abrir Ferry; el nombre sale del título de la pestaña y luego del que da yt-dlp.
 - [ ] El botón sobre los vídeos podría ofrecer los presets al pasar el ratón.
 - [x] El botón no sale en miniaturas, previsualizaciones ni mini reproductores.
+- [x] yt-dlp en su versión de carpeta (`yt-dlp_win.zip`): arranca en ~1 s en vez de 2,5 s (la de un solo exe se descomprime en cada uso). Cada versión en su carpeta, así actualizar no toca la que está corriendo; las instalaciones de 0.4.0 se pasan solas en la siguiente comprobación. Si se pulsa descargar mientras la consulta en segundo plano sigue, la descarga la espera en vez de preguntar otra vez.
 - Presentación: «vídeo de sitios web», sin nombrar YouTube en el README, el sitio ni las capturas. Licencias: yt-dlp es dominio público (Unlicense); ffmpeg (GPL) se baja aparte, no va dentro de Ferry.
 
 ### Fase 5 — Control avanzado

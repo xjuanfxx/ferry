@@ -47,7 +47,46 @@ pub fn ytdlp() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("FERRY_YTDLP").map(PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
     }
-    Some(tools_dir().join("yt-dlp.exe")).filter(|p| p.is_file())
+    // The folder build (starts in about a second: the one-file exe unpacks
+    // itself on every run, 2–3 s). Each version in its own folder, named in
+    // yt-dlp.txt, so updating never touches files a running yt-dlp uses.
+    let dir = tools_dir();
+    let cur = std::fs::read_to_string(dir.join("yt-dlp.txt")).unwrap_or_default();
+    let cur = cur.trim();
+    if cur.strip_prefix("yt-dlp-").is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.') && !v.contains("..")) {
+        let exe = dir.join(cur).join("yt-dlp.exe");
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
+    // Ferry 0.4.0's one-file exe, until the next update replaces it.
+    Some(dir.join("yt-dlp.exe")).filter(|p| p.is_file())
+}
+
+/// Still the one-file exe of Ferry 0.4.0?
+fn old_build() -> bool {
+    ytdlp().is_some_and(|p| p.parent() == Some(tools_dir().as_path()))
+}
+
+/// Deletes the yt-dlp folders and files no longer in use (one still
+/// running stays until next time).
+fn clean_old_ytdlp() {
+    let dir = tools_dir();
+    let cur = ytdlp().and_then(|p| p.parent().map(Path::to_path_buf));
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let path = e.path();
+            if name.starts_with("yt-dlp-") && path.is_dir() && Some(&path) != cur.as_ref() {
+                let _ = std::fs::remove_dir_all(&path);
+            }
+        }
+    }
+    if cur.as_deref() != Some(dir.as_path()) {
+        for f in ["yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+    }
 }
 
 fn ffmpeg_dir() -> Option<PathBuf> {
@@ -105,33 +144,54 @@ fn latest_ytdlp() -> Result<(String, String, String), String> {
     let v = r.json().ok_or("bad answer")?;
     let tag = v.get("tag_name").and_then(|t| t.as_str()).ok_or("no version")?.to_string();
     let base = format!("https://github.com/{YTDLP_REPO}/releases/download/{tag}");
-    Ok((tag, format!("{base}/yt-dlp.exe"), format!("{base}/SHA2-256SUMS")))
+    Ok((tag, format!("{base}/{YTDLP_ZIP}"), format!("{base}/SHA2-256SUMS")))
 }
 
-fn put_ytdlp(exe_url: &str, sums_url: &str, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
+const YTDLP_ZIP: &str = "yt-dlp_win.zip";
+
+fn put_ytdlp(tag: &str, zip_url: &str, sums_url: &str, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
+    let tag: String = tag.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+    if tag.is_empty() || tag.contains("..") {
+        return Err("bad version".into());
+    }
     let dir = tools_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let new = dir.join("yt-dlp.exe.new");
-    fetch_to(exe_url, &new, |p| progress(p)).and_then(|_| check_sum(&new, sums_url, "yt-dlp.exe")).inspect_err(|_| {
-        let _ = std::fs::remove_file(&new);
-    })?;
-    let exe = dir.join("yt-dlp.exe");
-    let old = dir.join("yt-dlp.exe.old");
-    let _ = std::fs::remove_file(&old);
-    if exe.is_file() {
-        // A running yt-dlp keeps its file: Windows lets it be renamed.
-        std::fs::rename(&exe, &old).map_err(|e| e.to_string())?;
-    }
-    std::fs::rename(&new, &exe).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&old);
+    let zip = dir.join(YTDLP_ZIP);
+    let name = format!("yt-dlp-{tag}");
+    let part = dir.join(format!("{name}.part"));
+    let out = dir.join(&name);
+    let r = (|| {
+        fetch_to(zip_url, &zip, |p| progress(p))?;
+        check_sum(&zip, sums_url, YTDLP_ZIP)?;
+        let _ = std::fs::remove_dir_all(&part);
+        std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+        let ok = quiet(&tar_exe()).arg("-xf").arg(&zip).arg("-C").arg(&part).status().map_err(|e| e.to_string())?.success();
+        if !ok || !part.join("yt-dlp.exe").is_file() {
+            return Err("could not unpack yt-dlp".to_string());
+        }
+        if out.is_dir() {
+            std::fs::remove_dir_all(&out).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&part, &out).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("yt-dlp.txt"), &name).map_err(|e| e.to_string())
+    })();
+    let _ = std::fs::remove_file(&zip);
+    let _ = std::fs::remove_dir_all(&part);
+    r?;
     forget_version();
+    clean_old_ytdlp();
     Ok(())
+}
+
+/// Windows' own tar (it reads zip files).
+fn tar_exe() -> PathBuf {
+    std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32").join("tar.exe")
 }
 
 /// Installs the add-on. `progress(fraction, step)`; step 0 = yt-dlp, 1 = ffmpeg.
 pub fn install(mut progress: impl FnMut(f32, u8)) -> Result<(), String> {
-    let (_, exe, sums) = latest_ytdlp()?;
-    put_ytdlp(&exe, &sums, &mut |p| progress(p * 0.2, 0))?;
+    let (tag, zip, sums) = latest_ytdlp()?;
+    put_ytdlp(&tag, &zip, &sums, &mut |p| progress(p * 0.2, 0))?;
     let dir = tools_dir();
     let zip = dir.join("ffmpeg.zip");
     fetch_to(FFMPEG_ZIP, &zip, |p| progress(0.2 + p * 0.75, 1))?;
@@ -140,9 +200,7 @@ pub fn install(mut progress: impl FnMut(f32, u8)) -> Result<(), String> {
         let out = dir.join("ffmpeg");
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-        // Windows' own tar reads zip files.
-        let tar = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32").join("tar.exe");
-        let ok = quiet(&tar)
+        let ok = quiet(&tar_exe())
             .arg("-xf")
             .arg(&zip)
             .arg("-C")
@@ -169,8 +227,15 @@ pub fn install(mut progress: impl FnMut(f32, u8)) -> Result<(), String> {
 pub fn remove() -> Result<(), String> {
     let dir = tools_dir();
     let _ = std::fs::remove_dir_all(dir.join("ffmpeg"));
-    for f in ["yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new", "ffmpeg.zip"] {
+    for f in ["yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new", "ffmpeg.zip", "yt-dlp.txt", YTDLP_ZIP] {
         let _ = std::fs::remove_file(dir.join(f));
+    }
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with("yt-dlp-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
     }
     forget_version();
     if ytdlp().is_some() && std::env::var_os("FERRY_YTDLP").is_none() {
@@ -184,14 +249,16 @@ pub fn update() -> Result<Option<String>, String> {
     if ytdlp().is_none() || std::env::var_os("FERRY_YTDLP").is_some() {
         return Ok(None);
     }
-    let (tag, exe, sums) = latest_ytdlp()?;
+    let (tag, zip, sums) = latest_ytdlp()?;
     let have = version().unwrap_or_default();
+    clean_old_ytdlp();
     // Nightly versions are dates ("2026.12.10.232943"): compare as numbers.
     let parts = |v: &str| v.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    if parts(&tag) <= parts(&have) {
+    // 0.4.0's one-file exe moves to the faster folder build even when current.
+    if parts(&tag) <= parts(&have) && !old_build() {
         return Ok(None);
     }
-    put_ytdlp(&exe, &sums, &mut |_| {})?;
+    put_ytdlp(&tag, &zip, &sums, &mut |_| {})?;
     Ok(Some(tag))
 }
 
@@ -845,6 +912,19 @@ pub fn tick(hist: &mut History) -> Vec<crate::notify::Notice> {
             break;
         }
         if let Some(r) = hist.get_mut(&g) {
+            // The extension's look-up of this page is still on its way:
+            // wait for it (a moment) instead of asking the site again.
+            if ASKING.lock().is_ok_and(|a| a.iter().any(|u| *u == r.url)) {
+                continue;
+            }
+            let info = info_file(&r.gid);
+            if !info.is_file() {
+                if let Some(p) = cached(&r.url).filter(|p| !p.info.is_empty() && p.entries.is_empty()) {
+                    if info.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) {
+                        let _ = std::fs::write(&info, &*p.info);
+                    }
+                }
+            }
             r.status = "active".into();
             let r = r.clone();
             start(&r);
@@ -896,6 +976,8 @@ pub fn items(hist: &History) -> Vec<crate::aria2::Item> {
 
 /// After a restart: downloads that were running wait to start again.
 pub fn restore(hist: &mut History) {
+    // yt-dlp versions left behind by an update (one was still in use).
+    clean_old_ytdlp();
     // Saved answers of downloads that are gone or too old.
     if let Ok(rd) = std::fs::read_dir(tools_dir().join("info")) {
         for e in rd.flatten() {
