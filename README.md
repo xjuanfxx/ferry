@@ -6,6 +6,9 @@
   <a href="https://github.com/xjuanfxx/ferry/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/xjuanfxx/ferry/build.yml?style=flat-square"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b0b0d?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-0b0b0d?style=flat-square"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/sponsors/xjuanfxx"><img alt="Sponsor on GitHub" src="https://img.shields.io/badge/sponsor-GitHub-db61a2?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://ko-fi.com/xjuanfx"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/support-Ko--fi-ff5e5b?style=flat-square&logo=kofi&logoColor=white"></a>
   <a href="https://liberapay.com/xjuanfx"><img alt="Support on Liberapay" src="https://img.shields.io/badge/support-Liberapay-f6c915?style=flat-square&logo=liberapay&logoColor=black"></a>
