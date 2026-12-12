@@ -119,3 +119,16 @@ jobs:
             dist/ferry-extension-firefox.zip
             dist/SHA256SUMS.txt
           generate_release_notes: true
+
+      # Firefox only keeps signed extensions installed: Mozilla signs it
+      # (unlisted) and the .xpi joins the release. If Mozilla is slow, the
+      # release is out anyway; "Sign Firefox extension" can add it later.
+      - name: Sign Firefox extension
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: bash tools/sign_firefox.sh "${{ github.ref_name }}"

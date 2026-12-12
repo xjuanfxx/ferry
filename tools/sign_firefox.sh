@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Signs the Firefox extension with Mozilla (unlisted: not on the store, but
+# signed, so Firefox keeps it installed) and adds the .xpi to a release.
+#
+#     tools/sign_firefox.sh v0.4.2
+#
+# Needs dist/extension-firefox (python tools/pack_extension.py), GH_TOKEN,
+# and AMO_JWT_ISSUER / AMO_JWT_SECRET (addons.mozilla.org API key).
+# Mozilla signs each extension version once: if an earlier release already
+# carries this version signed, that file is reused.
+set -euo pipefail
+tag="$1"
+src=dist/extension-firefox
+name=ferry-extension-firefox.xpi
+out="dist/$name"
+ver=$(python -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$src/manifest.json")
+xpi_version() { python -c "import json,sys,zipfile;print(json.loads(zipfile.ZipFile(sys.argv[1]).read('manifest.json'))['version'])" "$1"; }
+
+rm -f "$out"
+tmp=$(mktemp -d)
+for t in $(gh release list --limit 30 --json tagName -q '.[].tagName'); do
+  [ "$t" = "$tag" ] && continue
+  if gh release download "$t" -p "$name" -D "$tmp/$t" 2>/dev/null && [ "$(xpi_version "$tmp/$t/$name")" = "$ver" ]; then
+    echo "Extension $ver was signed for $t: reusing it"
+    cp "$tmp/$t/$name" "$out"
+    break
+  fi
+done
+
+if [ ! -f "$out" ]; then
+  echo "Signing extension $ver with Mozilla (unlisted)…"
+  npx --yes web-ext@8 sign \
+    --channel unlisted \
+    --source-dir "$src" \
+    --artifacts-dir "$tmp/signed" \
+    --api-key "$AMO_JWT_ISSUER" \
+    --api-secret "$AMO_JWT_SECRET" \
+    --approval-timeout 1800000
+  cp "$tmp"/signed/*.xpi "$out"
+fi
+[ "$(xpi_version "$out")" = "$ver" ] || { echo "signed file has the wrong version"; exit 1; }
+
+# Into the release, with its line in SHA256SUMS.txt.
+gh release upload "$tag" "$out" --clobber
+gh release download "$tag" -p SHA256SUMS.txt -D "$tmp/sums"
+grep -v "  $name\$" "$tmp/sums/SHA256SUMS.txt" > "$tmp/sums/new.txt" || true
+echo "$(sha256sum "$out" | cut -d' ' -f1)  $name" >> "$tmp/sums/new.txt"
+mv "$tmp/sums/new.txt" "$tmp/sums/SHA256SUMS.txt"
+gh release upload "$tag" "$tmp/sums/SHA256SUMS.txt" --clobber
+echo "Added $name ($ver) to $tag"

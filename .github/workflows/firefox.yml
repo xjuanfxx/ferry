@@ -1,0 +1,37 @@
+name: Sign Firefox extension
+
+# Signs the Firefox extension of a release that is already out and adds the
+# .xpi to it (new releases do this in build.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.4.2"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      # The signing script from main (the extension is packed from the tag).
+      - uses: actions/checkout@v4
+        with:
+          path: main-tools
+          sparse-checkout: tools
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pack and sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          python3 tools/pack_extension.py
+          bash main-tools/tools/sign_firefox.sh "${{ inputs.tag }}"
