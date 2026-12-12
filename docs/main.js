@@ -31,7 +31,8 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 // ── smooth scrolling
 let lenis = null;
-if (!reduce && window.Lenis) {
+// not on touch screens: there it repaints the whole page on every scroll
+if (!reduce && window.Lenis && !window.matchMedia("(pointer: coarse)").matches) {
   lenis = new Lenis({ lerp: 0.13, smoothWheel: true, wheelMultiplier: 1.05 });
   const raf = (t) => {
     lenis.raf(t);
@@ -157,14 +158,8 @@ $$(".faq details").forEach((d) => {
   $$(".frame, .final-card, .marquee").forEach((el) => po.observe(el));
 }
 
-// ── images and logos: no right-click menu or dragging
+// ── images and logos can't be dragged out (the rest is in guard.js)
 $$("img").forEach((im) => im.setAttribute("draggable", "false"));
-document.addEventListener("contextmenu", (e) => {
-  if (e.target.closest("img, svg, figure, .frame, .brand")) e.preventDefault();
-});
-document.addEventListener("dragstart", (e) => {
-  if (e.target.closest && e.target.closest("img, svg, a")) e.preventDefault();
-});
 
 // ── hero entrance once the fonts and the screenshot are ready (so nothing jumps or shows late),
 //    waiting 900 ms at most; two frames of margin so the hidden state paints before animating

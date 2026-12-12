@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="color-scheme" content="dark">
   <title>Ferry — An ultra-light download manager for Windows</title>
   <meta name="description" content="Fast, segmented downloads, torrents and a browser extension, in about 40 MB of RAM. No WebView. Free and open source.">
   <meta name="theme-color" content="#e8b26a">
@@ -22,13 +25,15 @@
   <meta name="twitter:title" content="Ferry — An ultra-light download manager">
   <meta name="twitter:description" content="Fast, segmented downloads, torrents and a browser extension, in about 40 MB of RAM.">
   <meta name="twitter:image" content="https://xjuanfxx.github.io/ferry/og-card.png?v=1">
-  <link rel="preload" href="fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="fonts/ArchivoExpanded-ExtraBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=2">
-  <script>document.documentElement.classList.add("js")</script>
+  <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ArchivoExpanded-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="shots/main.webp?v=3" as="image" type="image/webp" fetchpriority="high">
+  <link rel="preconnect" href="https://api.github.com" crossorigin>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script src="boot.js?v=3"></script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#f2c483"/>
@@ -96,7 +101,7 @@
       <div class="stage" data-hero>
         <figure class="frame" id="heroShot">
           <div class="beam" aria-hidden="true"></div>
-          <img src="shots/main.png" width="1060" height="660" alt="Ferry's main window: categories on the left, the download list with live progress in the middle and an overview with a speed graph on the right">
+          <picture><source srcset="shots/main.webp?v=3" type="image/webp"><img src="shots/main.png?v=3" width="1060" height="660" fetchpriority="high" decoding="async" alt="Ferry's main window: categories on the left, the download list with live progress in the middle and an overview with a speed graph on the right"></picture>
         </figure>
       </div>
     </div>
@@ -175,13 +180,13 @@
           <span class="num">01</span>
           <h3>Confirm</h3>
           <p>Check the folder and the name. If the file already exists, choose to keep both or replace it.</p>
-          <figure class="frame"><img src="shots/confirm.png" width="440" height="232" alt="Ferry's Add download window" loading="lazy"></figure>
+          <figure class="frame"><picture><source srcset="shots/confirm.webp?v=3" type="image/webp"><img src="shots/confirm.png?v=3" width="440" height="244" alt="Ferry's Add download window" loading="lazy" decoding="async"></picture></figure>
         </div>
         <div class="flow-step" data-rv>
           <span class="num">02</span>
           <h3>Follow</h3>
           <p>A small window shows progress, speed and time left, with Pause and Cancel. Open or show the file when it's done.</p>
-          <figure class="frame"><img src="shots/progress.png" width="384" height="196" alt="Ferry's progress window" loading="lazy"></figure>
+          <figure class="frame"><picture><source srcset="shots/progress.webp?v=3" type="image/webp"><img src="shots/progress.png?v=3" width="384" height="196" alt="Ferry's progress window" loading="lazy" decoding="async"></picture></figure>
         </div>
       </div>
       <p class="note" data-rv>Works in Chrome, Edge, Brave, Vivaldi and other Chromium browsers, and in Firefox. Right-click any link, image or video for <em>Download with Ferry</em>.</p>
@@ -321,7 +326,8 @@
   <div class="wrap foot-base"><p>Made by <a href="https://github.com/xjuanfxx">xjuanfxx</a>. Downloads powered by aria2-next.</p></div>
 </footer>
 
-<script defer src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
-<script defer src="main.js?v=2"></script>
+<script defer src="vendor/lenis.min.js?v=3"></script>
+<script defer src="guard.js?v=3"></script>
+<script defer src="main.js?v=3"></script>
 </body>
 </html>
