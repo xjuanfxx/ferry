@@ -915,3 +915,9 @@ msgstr "sitios, p. ej. drive.google.com, dropbox.com"
 
 msgid "The browser downloads these itself, as if Ferry weren't there."
 msgstr "El navegador los descarga él mismo, como si Ferry no estuviera."
+
+msgid "WHEN YOU DOWNLOAD ONLY THE AUDIO"
+msgstr "AL DESCARGAR SOLO EL AUDIO"
+
+msgid "In the browser, the button over videos, the popup and the right-click menu ask for Video or Audio; with a choice other than “Ask every time” the download starts right away (playlists still ask). Links pasted in Ferry show the dialog."
+msgstr "En el navegador, el botón sobre los vídeos, el popup y el clic derecho preguntan Vídeo o Audio; con una opción distinta de «Preguntar cada vez» la descarga empieza al momento (las listas siguen preguntando). Los enlaces pegados en Ferry muestran el diálogo."

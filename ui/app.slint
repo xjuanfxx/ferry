@@ -2038,6 +2038,8 @@ component SettingsDialog inherits Modal {
     in property <int> vid-state;
     in-out property <int> vid-preset;
     in property <[string]> vid-presets;
+    in-out property <int> aud-preset;
+    in property <[string]> aud-presets;
     in property <string> vid-text;
     in property <float> vid-progress;
     callback vid-install();
@@ -2455,8 +2457,15 @@ component SettingsDialog inherits Modal {
                                 checked: root.vid-preset == i;
                                 clicked => { root.vid-preset = i; }
                             }
+                            Rectangle { height: 6px; }
+                            Cap { text: @tr("WHEN YOU DOWNLOAD ONLY THE AUDIO"); }
+                            for p[i] in root.aud-presets : Radio {
+                                text: p;
+                                checked: root.aud-preset == i;
+                                clicked => { root.aud-preset = i; }
+                            }
                             Text {
-                                text: @tr("Any other choice starts the download right away, without the dialog (playlists still ask). From the extension it starts without opening Ferry.");
+                                text: @tr("In the browser, the button over videos, the popup and the right-click menu ask for Video or Audio; with a choice other than “Ask every time” the download starts right away (playlists still ask). Links pasted in Ferry show the dialog.");
                                 wrap: word-wrap;
                                 font-size: 12px;
                                 color: Theme.faint;
@@ -3444,6 +3453,8 @@ export component AppWindow inherits Window {
     callback ext-drag();
     in-out property <int> set-vid-preset;
     in property <[string]> set-vid-presets;
+    in-out property <int> set-aud-preset;
+    in property <[string]> set-aud-presets;
     in-out property <bool> vd-always;
     in property <int> vid-state;
     in property <string> vid-text;
@@ -4256,6 +4267,8 @@ export component AppWindow inherits Window {
         vid-state: root.vid-state;
         vid-preset <=> root.set-vid-preset;
         vid-presets: root.set-vid-presets;
+        aud-preset <=> root.set-aud-preset;
+        aud-presets: root.set-aud-presets;
         vid-text: root.vid-text;
         vid-progress: root.vid-progress;
         vid-install => { root.vid-install(); }

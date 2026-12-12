@@ -1548,6 +1548,9 @@ struct VideoJob {
     url: String,
     dir: String,
     sort: bool,
+    /// Asked for from the extension as video (false) or audio (true): its
+    /// preset applies, or the dialog opens on that choice.
+    audio: Option<bool>,
 }
 
 thread_local! {
@@ -1664,9 +1667,10 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
             return;
         }
     };
-    // A preset: no dialog, it starts now.
-    if let Some(o) = video_preset().filter(|_| p.entries.is_empty()) {
-        let o = if p.audio_only && !o.audio { video::Opts { audio: true, container: "m4a".into(), ..o } } else { o };
+    // Video or audio asked for, with a preset for it: no dialog, it starts now.
+    // An audio-only page asked for as video takes the audio preset.
+    let preset = job.audio.and_then(|a| video_preset(a || p.audio_only));
+    if let Some(o) = preset.filter(|_| p.entries.is_empty()) {
         let dir = target_dir(&job.dir, if o.audio { "audio.mp3" } else { "video.mp4" }, job.sort);
         send_video(&p, &o, &dir, &[]);
         next_video(ui);
@@ -1711,7 +1715,8 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
     ui.set_vd_sizes(ModelRc::new(VecModel::from(sizes.into_iter().map(SharedString::from).collect::<Vec<_>>())));
     ui.set_vd_quality(pick as i32);
     ui.set_vd_has_video(!p.audio_only);
-    ui.set_vd_kind((o.audio || p.audio_only) as i32);
+    let audio = job.audio.unwrap_or(o.audio) || p.audio_only;
+    ui.set_vd_kind(audio as i32);
     ui.set_vd_vfmt(if o.container == "mkv" { 1 } else { 0 });
     ui.set_vd_afmt(match o.container.as_str() { "mp3" => 1, "opus" => 2, _ => 0 });
     ui.set_vd_subs(o.subs);
@@ -1720,7 +1725,7 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
     let (vdir, adir) = (target_dir(&job.dir, "video.mp4", job.sort), target_dir(&job.dir, "audio.mp3", job.sort));
     ui.set_vd_video_dir(vdir.clone().into());
     ui.set_vd_audio_dir(adir.clone().into());
-    ui.set_vd_dir(if o.audio || p.audio_only { adir } else { vdir }.into());
+    ui.set_vd_dir(if audio { adir } else { vdir }.into());
     VD_ENTRIES.with(|m| m.set_vec(p.entries.iter().map(|(_, _, t, d)| VEntry { title: t.clone().into(), info: duration_text(*d).into(), on: true }).collect::<Vec<_>>()));
     ui.set_vd_picked(p.entries.len() as i32);
     ui.set_vd_loading(false);
@@ -1757,7 +1762,7 @@ fn video_download(ui: &AppWindow) {
     save_video_opts(&o);
     // "Download like this from now on": it becomes the preset.
     if ui.get_vd_always() {
-        save_video_preset(&o.encode());
+        save_video_preset(o.audio, &o.encode());
     }
     let dir = ui.get_vd_dir().trim().to_string();
     remember_dir(&dir);
@@ -1803,12 +1808,21 @@ fn keep_small_bytes(s: &serde_json::Value) -> u64 {
 
 // ---------- video presets (Settings → Video) ----------
 
-/// The presets offered, after "Ask every time".
-const VIDEO_PRESETS: [&str; 5] = ["a=0;h=0;c=mp4;s=0", "a=0;h=1080;c=mp4;s=0", "a=0;h=720;c=mp4;s=0", "a=1;h=0;c=mp3;s=0", "a=1;h=0;c=m4a;s=0"];
+/// The presets offered for video and for audio, after "Ask every time".
+const VIDEO_PRESETS: [&str; 3] = ["a=0;h=0;c=mp4;s=0", "a=0;h=1080;c=mp4;s=0", "a=0;h=720;c=mp4;s=0"];
+const AUDIO_PRESETS: [&str; 2] = ["a=1;h=0;c=mp3;s=0", "a=1;h=0;c=m4a;s=0"];
+
+fn presets_for(audio: bool) -> &'static [&'static str] {
+    if audio { &AUDIO_PRESETS } else { &VIDEO_PRESETS }
+}
+
+fn preset_key(audio: bool) -> &'static str {
+    if audio { "audio_preset" } else { "video_preset" }
+}
 
 fn preset_text(o: &video::Opts) -> String {
     if o.audio {
-        return format!("{} · {}", tr("Audio only", "Solo audio"), o.container.to_uppercase());
+        return o.container.to_uppercase();
     }
     let q = if o.height == 0 { tr("Best quality", "La mejor calidad") } else { format!("{}p", o.height) };
     let mut t = format!("{q} · {}", o.container.to_uppercase());
@@ -1818,20 +1832,27 @@ fn preset_text(o: &video::Opts) -> String {
     t
 }
 
-/// The preset in use ("" = ask every time).
-fn video_preset_text() -> String {
-    SETTINGS.with(|s| s.borrow().as_ref().and_then(|(s, _)| s.borrow().get("video_preset").and_then(|v| v.as_str()).map(str::to_string)).unwrap_or_default())
+/// The saved preset for video or audio ("" = ask every time). 0.4.0 had
+/// one for both: an audio one there counts for audio.
+fn preset_saved(s: &serde_json::Value, audio: bool) -> String {
+    let key = match s.get(preset_key(audio)) {
+        Some(_) => preset_key(audio),
+        None => "video_preset",
+    };
+    let p = s.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if p.is_empty() || video::Opts::decode(&p).audio == audio { p } else { String::new() }
 }
 
-fn video_preset() -> Option<video::Opts> {
-    Some(video_preset_text()).filter(|p| !p.is_empty()).map(|p| video::Opts::decode(&p))
+fn video_preset(audio: bool) -> Option<video::Opts> {
+    let p = SETTINGS.with(|s| s.borrow().as_ref().map(|(s, _)| preset_saved(&s.borrow(), audio))).unwrap_or_default();
+    Some(p).filter(|p| !p.is_empty()).map(|p| video::Opts::decode(&p))
 }
 
-fn save_video_preset(p: &str) {
+fn save_video_preset(audio: bool, p: &str) {
     SETTINGS.with(|s| {
         if let Some((s, dir)) = s.borrow().as_ref() {
             let mut s = s.borrow_mut();
-            s["video_preset"] = serde_json::json!(p);
+            s[preset_key(audio)] = serde_json::json!(p);
             save_settings(dir, &s);
         }
     });
@@ -1839,18 +1860,29 @@ fn save_video_preset(p: &str) {
 
 /// Settings → Video's choices and the one picked. One saved from the
 /// dialog that isn't in the list shows as a choice of its own.
-fn preset_choices(cur: &str) -> (Vec<SharedString>, i32) {
+fn preset_choices(cur: &str, audio: bool) -> (Vec<SharedString>, i32) {
+    let list = presets_for(audio);
     let mut v: Vec<SharedString> = vec![tr("Ask every time", "Preguntar cada vez").into()];
-    v.extend(VIDEO_PRESETS.iter().map(|p| SharedString::from(preset_text(&video::Opts::decode(p)))));
+    v.extend(list.iter().map(|p| SharedString::from(preset_text(&video::Opts::decode(p)))));
     if cur.is_empty() {
         return (v, 0);
     }
     let c = video::Opts::decode(cur).encode();
-    if let Some(i) = VIDEO_PRESETS.iter().position(|p| video::Opts::decode(p).encode() == c) {
+    if let Some(i) = list.iter().position(|p| video::Opts::decode(p).encode() == c) {
         return (v, i as i32 + 1);
     }
     v.push(format!("{} ({})", preset_text(&video::Opts::decode(cur)), tr("yours", "el tuyo")).into());
-    (v, VIDEO_PRESETS.len() as i32 + 1)
+    (v, list.len() as i32 + 1)
+}
+
+/// Settings → Video's pick back to a preset (None: the user's own, kept).
+fn preset_picked(pick: i32, audio: bool) -> Option<String> {
+    let list = presets_for(audio);
+    match pick.max(0) as usize {
+        0 => Some(String::new()),
+        i if i <= list.len() => Some(list[i - 1].to_string()),
+        _ => None,
+    }
 }
 
 /// A playlist link: the dialog asks which videos, preset or not.
@@ -1871,16 +1903,21 @@ fn on_browser_add(add: browser::BrowserAdd) {
             let sort = SORT_FOLDERS.with(|c| c.get()) && ui.get_default_dir().as_str() == dir;
             // A preset: it starts right away, Ferry stays where it is.
             let mut urls = add.urls.clone();
-            if let Some(o) = video_preset().filter(|_| video::installed()) {
+            if let Some(o) = add.audio.and_then(video_preset).filter(|_| video::installed()) {
                 let quick: Vec<String>;
                 (quick, urls) = urls.into_iter().partition(|u| !playlist_link(u));
                 let vdir = target_dir(&dir, if o.audio { "audio.mp3" } else { "video.mp4" }, sort);
                 for u in quick {
                     match video::cached(&u) {
-                        Some(p) => send_video(&p, &o, &vdir, &[]),
+                        Some(p) => {
+                            popup::expect(std::slice::from_ref(&u));
+                            send_video(&p, &o, &vdir, &[]);
+                        }
                         None => {
                             let title = if add.title.is_empty() { aria2::name_from_url(&u) } else { add.title.clone() };
                             sound::play(sound::Sound::Ready);
+                            // The progress window, as for other downloads from the browser.
+                            popup::expect(std::slice::from_ref(&u));
                             let _ = tx.send(Cmd::AddVideo { url: u, id: String::new(), title, dir: vdir.clone(), opts: o.encode(), total: 0, paused: false });
                         }
                     }
@@ -1896,7 +1933,7 @@ fn on_browser_add(add: browser::BrowserAdd) {
                 ui.set_show_settings(true);
                 return;
             }
-            queue_videos(&ui, urls.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort }).collect());
+            queue_videos(&ui, urls.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort, audio: add.audio }).collect());
             return;
         }
         if add.show {
@@ -3796,7 +3833,7 @@ fn main() {
             let (vids, urls): (Vec<String>, Vec<String>) =
                 urls.into_iter().partition(|u| name.is_none() && video::installed() && video::candidate(u) && !aria2::debrid_candidate(u));
             if !vids.is_empty() {
-                queue_videos(&ui, vids.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort }).collect());
+                queue_videos(&ui, vids.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort, audio: None }).collect());
             }
             // Split into new links and links that were already downloaded.
             let mut fresh = vec![];
@@ -3996,9 +4033,14 @@ fn main() {
                 ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
                 ui.set_set_extract(s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_extract_delete(s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false));
-                let (choices, pick) = preset_choices(s.get("video_preset").and_then(|v| v.as_str()).unwrap_or(""));
+                let (choices, pick) = preset_choices(&preset_saved(&s, false), false);
                 ui.set_set_vid_presets(ModelRc::new(VecModel::from(choices)));
                 ui.set_set_vid_preset(pick);
+                let (choices, pick) = preset_choices(&preset_saved(&s, true), true);
+                ui.set_set_aud_presets(ModelRc::new(VecModel::from(choices)));
+                ui.set_set_aud_preset(pick);
+                // The guides start folded each time.
+                ui.set_ext_browser(-1);
                 let t = torrent_opts(&s);
                 ui.set_set_bt_dht(t.dht);
                 ui.set_set_bt_pex(t.pex);
@@ -4061,12 +4103,8 @@ fn main() {
             let retries = ui.get_set_retries().clamp(0, 10);
             aria2::set_retries(retries as u32);
             // Settings → Video: the preset (a saved one of the user's own stays).
-            let pick = ui.get_set_vid_preset().max(0) as usize;
-            let preset = match pick {
-                0 => Some(String::new()),
-                i if i <= VIDEO_PRESETS.len() => Some(VIDEO_PRESETS[i - 1].to_string()),
-                _ => None,
-            };
+            let preset = preset_picked(ui.get_set_vid_preset(), false);
+            let apreset = preset_picked(ui.get_set_aud_preset(), true);
             let (extract_on, extract_delete) = (ui.get_set_extract(), ui.get_set_extract_delete());
             extract::set(extract_on, extract_delete);
             let extract_fast = ui.get_set_extract_mode() == 1;
@@ -4109,6 +4147,9 @@ fn main() {
                 }
                 if let Some(p) = &preset {
                     s["video_preset"] = serde_json::json!(p);
+                }
+                if let Some(p) = &apreset {
+                    s["audio_preset"] = serde_json::json!(p);
                 }
                 s["sched_on"] = serde_json::json!(sched_on);
                 s["sched_from"] = serde_json::json!(schedule::fmt(from));

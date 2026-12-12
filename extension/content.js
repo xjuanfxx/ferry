@@ -1,14 +1,15 @@
 // Ferry: a small "Download" button over videos on any page (while the
-// pointer is over one). It sends the page (or the embedded player) to Ferry,
-// whose video add-on asks which quality to get. Off in the popup.
+// pointer is over one), which opens into "Video | Audio". It sends the page
+// (or the embedded player) to Ferry: its preset for that choice, or the
+// quality dialog. Off in the popup.
 (() => {
   if (window.__ferryVideoButton) return;
   window.__ferryVideoButton = true;
   const api = globalThis.browser ?? globalThis.chrome;
   const es = (navigator.language || "").toLowerCase().startsWith("es");
   const T = es
-    ? { get: "Descargar", sent: "Enviado a Ferry", off: "Ferry no está abierto", tip: "Descargar este vídeo con Ferry" }
-    : { get: "Download", sent: "Sent to Ferry", off: "Ferry isn't open", tip: "Download this video with Ferry" };
+    ? { video: "Vídeo", audio: "Audio", sent: "Enviado a Ferry", off: "Ferry no está abierto", tip: "Descargar este vídeo con Ferry" }
+    : { video: "Video", audio: "Audio", sent: "Sent to Ferry", off: "Ferry isn't open", tip: "Download this video with Ferry" };
 
   let enabled = true;
   api.storage.local.get("overlay").then((v) => (enabled = v.overlay ?? true)).catch(() => {});
@@ -46,13 +47,24 @@
         opacity: 0; transform: translate3d(6px, 0, 0); pointer-events: none;
         transition: opacity .12s ease-out, transform .12s ease-out; will-change: opacity, transform;
       }
-      .w:hover .t, .w.busy .t { opacity: 1; transform: none; pointer-events: auto; cursor: pointer; }
-    </style><div class="w"><span class="t"></span><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span></button></div>`;
+      .w:hover .t, .w.busy .t { opacity: 1; transform: none; pointer-events: auto; }
+      .t { padding: 0 3px; gap: 2px; }
+      .k { all: initial; font: inherit; color: #ededef; cursor: pointer; height: 20px; padding: 0 9px; border-radius: 10px; display: flex; align-items: center; }
+      .k:hover { background: #e8b26a; color: #17130c; }
+      .m { display: none; padding: 0 7px; }
+      .w.busy .k { display: none; }
+      .w.busy .m { display: block; }
+    </style><div class="w"><span class="t"><button class="k" data-k="video"></button><button class="k" data-k="audio"></button><span class="m"></span></span><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span></button></div>`;
     btn = root.querySelector(".w");
-    label = root.querySelector(".t");
-    label.textContent = T.get;
+    label = root.querySelector(".m");
+    for (const k of root.querySelectorAll(".k")) {
+      k.textContent = T[k.dataset.k];
+      k.title = T.tip;
+      k.addEventListener("click", (e) => send(e, k.dataset.k));
+    }
     btn.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-    btn.addEventListener("click", send);
+    // The round button itself: the video.
+    root.querySelector("button:not(.k)").addEventListener("click", (e) => send(e, "video"));
     (document.body || document.documentElement).appendChild(host);
   }
 
@@ -128,7 +140,6 @@
           if (!host) build();
           clearTimeout(hideTimer);
           current = v;
-          if (!busy) label.textContent = T.get;
           place(v);
           prefetchSoon();
         } else if (current) {
@@ -146,7 +157,7 @@
   addEventListener("resize", () => !busy && hide(), { passive: true });
   document.addEventListener("fullscreenchange", hide);
 
-  async function send(e) {
+  async function send(e, kind) {
     e.preventDefault();
     e.stopPropagation();
     if (busy) return;
@@ -157,7 +168,7 @@
     const title = window === window.top ? document.title : "";
     let ok = false;
     try {
-      const r = await api.runtime.sendMessage({ cmd: "video", url, referrer, title });
+      const r = await api.runtime.sendMessage({ cmd: "video", url, referrer, title, kind });
       ok = !!(r && r.ok);
     } catch {}
     btn.classList.add("busy");
@@ -165,7 +176,6 @@
     setTimeout(() => {
       busy = false;
       btn.classList.remove("busy");
-      label.textContent = T.get;
       if (!current) hide();
     }, 1800);
   }

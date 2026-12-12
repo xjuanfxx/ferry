@@ -40,6 +40,8 @@ pub struct BrowserAdd {
     pub video: bool,
     /// The page's title (a name for a video started without asking yt-dlp).
     pub title: String,
+    /// The extension asked for the video (false) or only its audio (true).
+    pub audio: Option<bool>,
 }
 
 /// Request headers to send with a link (cookies, referrer, user agent), so
@@ -322,7 +324,12 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
     // port (another extension, a program) could otherwise have a file
     // saved anywhere, the Startup folder included.
     let title: String = s("title").chars().filter(|c| !c.is_control()).take(300).collect();
-    Some(BrowserAdd { urls, filename, dir: String::new(), show, size, video, title: title.trim().to_string() })
+    let audio = match s("kind").as_str() {
+        "audio" => Some(true),
+        "video" => Some(false),
+        _ => None,
+    };
+    Some(BrowserAdd { urls, filename, dir: String::new(), show, size, video, title: title.trim().to_string(), audio })
 }
 
 /// True when another Ferry is already running (for this user session).

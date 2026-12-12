@@ -165,9 +165,11 @@ if (api.downloads.onDeterminingFilename) {
 
 /** A video page (or stream) for Ferry's video add-on (yt-dlp): Ferry
  *  asks which quality to get. */
-async function videoBody(url, referrer, title) {
+async function videoBody(url, referrer, title, kind = "") {
   const body = await payload([url], "", referrer);
   body.video = true;
+  // "video" or "audio": Ferry uses its preset for it, or opens the dialog on it.
+  body.kind = kind;
   // A name for the download when Ferry starts it right away (a preset).
   body.title = (title || "").slice(0, 300);
   // Sites check their cookies per domain (Vimeo, Instagram…): send them
@@ -182,8 +184,8 @@ async function videoBody(url, referrer, title) {
   return body;
 }
 
-async function sendVideo(url, referrer, title = "") {
-  const body = await videoBody(url, referrer, title);
+async function sendVideo(url, referrer, title = "", kind = "") {
+  const body = await videoBody(url, referrer, title, kind);
   if (await call("/add", body, 3000)) return true;
   const { launch } = await settings();
   return launch && !!(await viaHost({ cmd: "add", ...body }));
@@ -203,16 +205,22 @@ api.runtime.onInstalled.addListener(() => {
       title: es ? "Descargar vídeo con Ferry" : "Download video with Ferry",
       contexts: ["page", "video", "link", "frame"],
     });
+    api.contextMenus.create({
+      id: "ferry-audio",
+      title: es ? "Descargar audio con Ferry" : "Download audio with Ferry",
+      contexts: ["page", "video", "audio", "link", "frame"],
+    });
   });
 });
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
   const page = info.pageUrl || tab?.url || "";
-  if (info.menuItemId === "ferry-video") {
+  if (info.menuItemId === "ferry-video" || info.menuItemId === "ferry-audio") {
     // A link to a video page, a <video> with a real address (not blob:),
     // or else the page (or frame) itself.
     const url = [info.linkUrl, info.srcUrl, info.frameUrl, page].find(catchable);
-    if (url) await sendVideo(url, page, url === page ? tab?.title || "" : "");
+    const kind = info.menuItemId === "ferry-audio" ? "audio" : "video";
+    if (url) await sendVideo(url, page, url === page ? tab?.title || "" : "", kind);
     return;
   }
   const url = info.linkUrl || info.srcUrl;
@@ -284,7 +292,7 @@ api.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg && msg.cmd === "video") {
-    sendVideo(msg.url, msg.referrer || "", msg.title || "").then((ok) => reply({ ok }));
+    sendVideo(msg.url, msg.referrer || "", msg.title || "", msg.kind || "").then((ok) => reply({ ok }));
     return true;
   }
   // The button showed over a video: Ferry (only if it's running) asks the
