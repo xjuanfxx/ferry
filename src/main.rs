@@ -222,7 +222,7 @@ fn category_folder(kind: i32) -> Option<&'static str> {
 }
 
 /// Where a link is saved: the base folder, or its category subfolder.
-fn target_dir(base: &str, file: &str, sort: bool) -> String {
+pub(crate) fn target_dir(base: &str, file: &str, sort: bool) -> String {
     match category_folder(kind_of(file)).filter(|_| sort) {
         Some(sub) => Path::new(base).join(sub).to_string_lossy().to_string(),
         None => base.to_string(),
@@ -1472,7 +1472,7 @@ pub(crate) fn recent_dirs_model() -> ModelRc<SharedString> {
 }
 
 /// Puts a folder at the top of the recent list (6 at most) and saves it.
-fn remember_dir(dir: &str) {
+pub(crate) fn remember_dir(dir: &str) {
     let dir = dir.trim().trim_end_matches('\\').to_string();
     if dir.is_empty() {
         return;
@@ -1758,6 +1758,7 @@ fn video_download(ui: &AppWindow) {
         height: if audio { saved_video_opts().height } else { height },
         container: if audio { ["m4a", "mp3", "opus"][ui.get_vd_afmt().clamp(0, 2) as usize] } else { ["mp4", "mkv"][ui.get_vd_vfmt().clamp(0, 1) as usize] }.to_string(),
         subs: ui.get_vd_subs(),
+        name: String::new(),
     };
     save_video_opts(&o);
     // "Download like this from now on": it becomes the preset.
@@ -1773,7 +1774,7 @@ fn video_download(ui: &AppWindow) {
 
 /// Adds the downloads for what yt-dlp found: the video, or the picked
 /// videos of a playlist (`on`, one per entry).
-fn send_video(p: &video::Probe, o: &video::Opts, dir: &str, on: &[bool]) {
+pub(crate) fn send_video(p: &video::Probe, o: &video::Opts, dir: &str, on: &[bool]) {
     let height = o.height;
     let size = if o.audio { p.audio } else if height == 0 { p.best } else { p.heights.iter().find(|(h, _)| *h <= height).map(|x| x.1).unwrap_or(0) };
     let mut cmds = vec![];
@@ -1885,6 +1886,25 @@ fn preset_picked(pick: i32, audio: bool) -> Option<String> {
     }
 }
 
+/// A tab's title without the site's name and the unread count:
+/// "(3) Song - YouTube" → "Song".
+fn tab_title(t: &str) -> String {
+    let mut t = t.trim();
+    if t.starts_with('(') {
+        if let Some(i) = t.find(") ") {
+            if t[1..i].chars().all(|c| c.is_ascii_digit() || c == '+') {
+                t = &t[i + 2..];
+            }
+        }
+    }
+    for sep in [" - YouTube", " | TikTok", " - Twitch", " / X", " | Instagram", " - Dailymotion", " on Vimeo", " | Facebook"] {
+        if let Some(s) = t.strip_suffix(sep) {
+            t = s;
+        }
+    }
+    t.trim().to_string()
+}
+
 /// A playlist link: the dialog asks which videos, preset or not.
 fn playlist_link(u: &str) -> bool {
     let l = u.to_ascii_lowercase();
@@ -1906,21 +1926,16 @@ fn on_browser_add(add: browser::BrowserAdd) {
             if let Some(o) = add.audio.and_then(video_preset).filter(|_| video::installed()) {
                 let quick: Vec<String>;
                 (quick, urls) = urls.into_iter().partition(|u| !playlist_link(u));
-                let vdir = target_dir(&dir, if o.audio { "audio.mp3" } else { "video.mp4" }, sort);
+                let _ = sort;
                 for u in quick {
-                    match video::cached(&u) {
-                        Some(p) => {
-                            popup::expect(std::slice::from_ref(&u));
-                            send_video(&p, &o, &vdir, &[]);
-                        }
-                        None => {
-                            let title = if add.title.is_empty() { aria2::name_from_url(&u) } else { add.title.clone() };
-                            sound::play(sound::Sound::Ready);
-                            // The progress window, as for other downloads from the browser.
-                            popup::expect(std::slice::from_ref(&u));
-                            let _ = tx.send(Cmd::AddVideo { url: u, id: String::new(), title, dir: vdir.clone(), opts: o.encode(), total: 0, paused: false });
-                        }
-                    }
+                    // Where to save it, in the same window as other downloads;
+                    // then the progress window.
+                    let title = match video::cached(&u) {
+                        Some(p) if !p.title.is_empty() => p.title,
+                        _ if !add.title.is_empty() => tab_title(&add.title),
+                        _ => aria2::name_from_url(&u),
+                    };
+                    popup::confirm_video(u, title, dir.clone(), o.clone(), tx.clone());
                 }
                 if urls.is_empty() {
                     return;

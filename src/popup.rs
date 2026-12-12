@@ -133,6 +133,88 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
     ASKING.with(|a| a.borrow_mut().push((id, win)));
 }
 
+/// A video (or its audio) from the browser with a preset: where to save it,
+/// in the same window as other downloads. The Downloads folder unless
+/// "Save in the category folder" (Video or Music) is ticked.
+pub fn confirm_video(url: String, title: String, dir: String, o: crate::video::Opts, tx: Rc<Sender<Cmd>>) {
+    let Ok(win) = AddWindow::new() else { return };
+    win.global::<Theme>().set_light(crate::theme::is_light());
+    let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
+    let ext = o.container.clone();
+    let shown = format!("{}.{ext}", crate::video::clean_name(&title));
+    win.set_url(url.into());
+    win.set_filename(shown.clone().into());
+    win.set_folder(dir.into());
+    win.set_recent_dirs(crate::recent_dirs_model());
+    win.set_use_category(false);
+    win.set_size_text(ext.to_uppercase().into());
+    win.on_kind_of(|n| kind_of(n.as_str()));
+    win.on_browse(|cur| crate::pick_folder(cur));
+    win.on_recheck(|| {});
+    win.on_show_existing(|| {});
+    win.set_conflict(0);
+    let go = move |w: &AddWindow, paused: bool| {
+        let url = w.get_url().trim().to_string();
+        let folder = w.get_folder().trim().to_string();
+        if url.is_empty() || folder.is_empty() {
+            return;
+        }
+        let typed = w.get_filename().trim().to_string();
+        let mut o = o.clone();
+        let stem = typed.strip_suffix(&format!(".{ext}")).unwrap_or(&typed).to_string();
+        // A name of the user's own: the file gets it (else the site's title).
+        if typed != shown && !crate::video::clean_name(&stem).is_empty() {
+            o.name = crate::video::clean_name(&stem);
+        }
+        let dir = crate::target_dir(&folder, &format!("x.{ext}"), w.get_use_category());
+        crate::remember_dir(&folder);
+        if !paused {
+            expect(std::slice::from_ref(&url));
+        }
+        crate::sound::play(crate::sound::Sound::Ready);
+        let title = if o.name.is_empty() { stem } else { o.name.clone() };
+        match crate::video::cached(&url) {
+            Some(p) if !paused && o.name.is_empty() => crate::send_video(&p, &o, &dir, &[]),
+            _ => {
+                let _ = tx.send(Cmd::AddVideo { url, id: String::new(), title, dir, opts: o.encode(), total: 0, paused });
+            }
+        }
+    };
+    let go = Rc::new(go);
+    {
+        let (weak, go) = (win.as_weak(), go.clone());
+        win.on_download(move || {
+            if let Some(w) = weak.upgrade() {
+                go(&w, false);
+            }
+            forget(id);
+        });
+    }
+    {
+        let (weak, go) = (win.as_weak(), go.clone());
+        win.on_add(move || {
+            if let Some(w) = weak.upgrade() {
+                go(&w, true);
+            }
+            forget(id);
+        });
+    }
+    win.on_cancel(move || forget(id));
+    {
+        let weak = win.as_weak();
+        win.on_minimize(move || {
+            if let Some(w) = weak.upgrade() {
+                crate::minimize_popup(&w);
+            }
+        });
+    }
+    center(&win, ASKING.with(|a| a.borrow().len()));
+    let _ = win.show();
+    crate::native_setup(win.as_weak(), true);
+    crate::bring_to_front(win.window());
+    ASKING.with(|a| a.borrow_mut().push((id, win)));
+}
+
 /// Does this download clash with something? (kind, gid in the list, file path)
 fn clash(w: &AddWindow) -> (i32, Option<String>, String) {
     let url = w.get_url().trim().to_string();

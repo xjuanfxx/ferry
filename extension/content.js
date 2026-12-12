@@ -1,5 +1,5 @@
 // Ferry: a small "Download" button over videos on any page (while the
-// pointer is over one), which opens into "Video | Audio". It sends the page
+// pointer is over one); a click on it asks "Video | Audio". It sends the page
 // (or the embedded player) to Ferry: its preset for that choice, or the
 // quality dialog. Off in the popup.
 (() => {
@@ -47,7 +47,7 @@
         opacity: 0; transform: translate3d(6px, 0, 0); pointer-events: none;
         transition: opacity .12s ease-out, transform .12s ease-out; will-change: opacity, transform;
       }
-      .w:hover .t, .w.busy .t { opacity: 1; transform: none; pointer-events: auto; }
+      .w.open .t, .w.busy .t { opacity: 1; transform: none; pointer-events: auto; }
       .t { padding: 0 3px; gap: 2px; }
       .k { all: initial; font: inherit; color: #ededef; cursor: pointer; height: 20px; padding: 0 9px; border-radius: 10px; display: flex; align-items: center; }
       .k:hover { background: #e8b26a; color: #17130c; }
@@ -63,8 +63,12 @@
       k.addEventListener("click", (e) => send(e, k.dataset.k));
     }
     btn.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-    // The round button itself: the video.
-    root.querySelector("button:not(.k)").addEventListener("click", (e) => send(e, "video"));
+    // The round button opens (or closes) the choice: video or audio.
+    root.querySelector("button:not(.k)").addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!busy) btn.classList.toggle("open");
+    });
     (document.body || document.documentElement).appendChild(host);
   }
 
@@ -73,7 +77,10 @@
   let busy = false;
 
   function hide() {
-    if (host && !busy) host.style.display = "none";
+    if (host && !busy) {
+      host.style.display = "none";
+      btn.classList.remove("open");
+    }
     current = null;
   }
 
@@ -156,12 +163,16 @@
   addEventListener("wheel", () => !busy && hide(), { passive: true });
   addEventListener("resize", () => !busy && hide(), { passive: true });
   document.addEventListener("fullscreenchange", hide);
+  // The choice closes on a click elsewhere, or Esc.
+  document.addEventListener("click", (e) => btn && e.target !== host && btn.classList.remove("open"), true);
+  document.addEventListener("keydown", (e) => e.key === "Escape" && btn && btn.classList.remove("open"), true);
 
   async function send(e, kind) {
     e.preventDefault();
     e.stopPropagation();
     if (busy) return;
     busy = true;
+    btn.classList.remove("open");
     // The page itself (yt-dlp knows the site), or the embedded player with
     // the page it sits in.
     const { url, referrer } = where();

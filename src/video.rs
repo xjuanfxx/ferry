@@ -522,6 +522,13 @@ pub fn error_text(stderr: &str) -> String {
 }
 // ---------------------------------------------------------------- options
 
+/// A file name typed by the user, safe as a name (no folders, no
+/// characters Windows refuses) and for the settings line (no ; or =).
+pub fn clean_name(n: &str) -> String {
+    let n: String = n.chars().filter(|c| !c.is_control() && !"<>:\"/\\|?*;=".contains(*c)).take(150).collect();
+    n.trim().trim_end_matches(['.', ' ']).to_string()
+}
+
 /// What to download, saved in the record as "a=0;h=1080;c=mp4;s=1".
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -531,17 +538,23 @@ pub struct Opts {
     /// mp4 or mkv for video; m4a, mp3 or opus for audio.
     pub container: String,
     pub subs: bool,
+    /// The file's name (no extension) when the user wrote one; else the title.
+    pub name: String,
 }
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { audio: false, height: 0, container: "mp4".into(), subs: false }
+        Opts { audio: false, height: 0, container: "mp4".into(), subs: false, name: String::new() }
     }
 }
 
 impl Opts {
     pub fn encode(&self) -> String {
-        format!("a={};h={};c={};s={}", self.audio as u8, self.height, self.container, self.subs as u8)
+        let mut s = format!("a={};h={};c={};s={}", self.audio as u8, self.height, self.container, self.subs as u8);
+        if !self.name.is_empty() {
+            s.push_str(&format!(";n={}", clean_name(&self.name)));
+        }
+        s
     }
 
     pub fn decode(s: &str) -> Opts {
@@ -553,6 +566,7 @@ impl Opts {
                 // Only the formats Ferry offers (it becomes a yt-dlp argument).
                 Some(("c", v)) if ["mp4", "mkv", "m4a", "mp3", "opus"].contains(&v) => o.container = v.to_string(),
                 Some(("s", v)) => o.subs = v == "1",
+                Some(("n", v)) => o.name = clean_name(v),
                 _ => {}
             }
         }
@@ -673,7 +687,8 @@ fn start(r: &Rec) {
         .args(["-N", "4", "--http-chunk-size", "10M", "--retries", "10", "--fragment-retries", "10"])
         .arg("-P")
         .arg(&r.dir)
-        .args(["-o", "%(title).150B [%(id)s].%(ext)s"])
+        // The name written in the confirmation window, else the title.
+        .args(["-o", &if opts.name.is_empty() { "%(title).150B [%(id)s].%(ext)s".to_string() } else { format!("{}.%(ext)s", opts.name.replace('%', "%%")) }])
         .args(opts.args())
         .args(&sess.args);
     if let Some(ff) = ffmpeg_dir() {
@@ -1143,8 +1158,12 @@ mod tests {
 
     #[test]
     fn opts_round_trip() {
-        let o = Opts { audio: true, height: 720, container: "mp3".into(), subs: true };
+        let o = Opts { audio: true, height: 720, container: "mp3".into(), subs: true, name: String::new() };
         assert_eq!(Opts::decode(&o.encode()), o);
+        // A typed name: kept, without what would break the line or the path.
+        let o = Opts { name: "My song; =x".into(), ..Opts::default() };
+        assert_eq!(Opts::decode(&o.encode()).name, "My song x");
+        assert_eq!(clean_name("..\\..\\evil: name?."), "....evil name");
         assert_eq!(Opts::decode(""), Opts::default());
     }
 
