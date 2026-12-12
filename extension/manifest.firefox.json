@@ -4,7 +4,11 @@
   "version": "0.2.1",
   "description": "Sends your browser downloads to Ferry.",
   "browser_specific_settings": {
-    "gecko": { "id": "ferry-browser@ferry.app", "strict_min_version": "109.0" }
+    "gecko": {
+      "id": "ferry-browser@ferry.app",
+      "strict_min_version": "109.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
   },
   "content_scripts": [
     { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "all_frames": true, "run_at": "document_idle" }
