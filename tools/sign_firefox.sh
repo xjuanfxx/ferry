@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Signs the Firefox extension with Mozilla (unlisted: not on the store, but
-# signed, so Firefox keeps it installed) and adds the .xpi to a release.
+# Signs the Firefox extension with Mozilla and adds the .xpi to a release.
+# It goes to addons.mozilla.org as a public version (AMO_CHANNEL=unlisted:
+# signed only, not on the store); either way Firefox keeps it installed.
 #
 #     tools/sign_firefox.sh v0.4.2
 #
 # Needs dist/extension-firefox (python tools/pack_extension.py), GH_TOKEN,
 # and AMO_JWT_ISSUER / AMO_JWT_SECRET (addons.mozilla.org API key).
 # Mozilla signs each extension version once: if an earlier release already
-# carries this version signed, that file is reused.
+# carries this version signed, or it is on AMO already (uploaded by hand),
+# that file is used.
 set -euo pipefail
 tag="$1"
 src=dist/extension-firefox
@@ -27,10 +29,16 @@ for t in $(gh release list --limit 30 --json tagName -q '.[].tagName'); do
   fi
 done
 
+here=$(dirname "$0")
 if [ ! -f "$out" ]; then
-  echo "Signing extension $ver with Mozilla (unlisted)…"
+  python "$here/amo_signed.py" "$ver" "$out" || rm -f "$out"
+fi
+
+if [ ! -f "$out" ]; then
+  channel="${AMO_CHANNEL:-listed}"
+  echo "Signing extension $ver with Mozilla ($channel)…"
   npx --yes web-ext@8 sign \
-    --channel unlisted \
+    --channel "$channel" \
     --source-dir "$src" \
     --artifacts-dir "$tmp/signed" \
     --api-key "$AMO_JWT_ISSUER" \

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Ferry",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Sends your browser downloads to Ferry.",
   "browser_specific_settings": {
     "gecko": {
