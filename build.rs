@@ -12,6 +12,11 @@ fn main() {
     if target.contains("windows") && target.contains("msvc") {
         let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         println!("cargo:rerun-if-changed=assets/ferry.res");
-        println!("cargo:rustc-link-arg-bins={dir}/assets/ferry.res");
+        println!("cargo:rerun-if-changed=tools/res_version.rs");
+        let res = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("ferry.res");
+        versioned_res(&std::path::Path::new(&dir).join("assets/ferry.res"), &res, env!("CARGO_PKG_VERSION"), "ferry.exe", "Ferry");
+        println!("cargo:rustc-link-arg-bins={}", res.display());
     }
 }
+
+include!("tools/res_version.rs");

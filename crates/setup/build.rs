@@ -55,8 +55,13 @@ fn main() {
     // Same icon as Ferry (made by tools/make_icon.py).
     let target = std::env::var("TARGET").unwrap_or_default();
     if target.contains("windows") && target.contains("msvc") {
-        let res = root.join("assets/ferry.res");
-        println!("cargo:rerun-if-changed={}", res.display());
+        let src = root.join("assets/ferry.res");
+        println!("cargo:rerun-if-changed={}", src.display());
+        println!("cargo:rerun-if-changed={}", root.join("tools/res_version.rs").display());
+        let res = out.join("ferry-setup.res");
+        versioned_res(&src, &res, env!("CARGO_PKG_VERSION"), "Ferry-Setup.exe", "Ferry Setup");
         println!("cargo:rustc-link-arg-bins={}", res.display());
     }
 }
+
+include!("../../tools/res_version.rs");
