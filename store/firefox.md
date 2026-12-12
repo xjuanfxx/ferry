@@ -7,7 +7,8 @@ is a new version of that same add-on, not a new add-on.
 ## Upload
 
 Developer Hub → **Manage My Submissions** → *Ferry* → **Upload New Version**
-→ **On this site** → `dist/ferry-extension-firefox.zip`
+→ **On this site** (check it: an add-on that only has unlisted versions may
+default to "On your own") → `dist/ferry-extension-firefox.zip`
 (`python tools/pack_extension.py`). Source code: **No** (nothing is minified
 or generated). Compatibility: Firefox for desktop only (not Android).
 
