@@ -4574,7 +4574,7 @@ export component VideoAddWindow inherits Window {
     property <bool> pinned: true;
     always-on-top: root.pinned;
     Timer { interval: 1200ms; running: root.pinned; triggered => { root.pinned = false; } }
-    width: 480px;
+    width: 560px;
     height: main.preferred-height;
     background: Theme.bg;
     in-out property <string> url;
@@ -4677,7 +4677,6 @@ export component VideoAddWindow inherits Window {
                             alignment: start;
                             spacing: 8px;
                             Segment { options: root.qualities; current <=> root.quality; }
-                            Text { text: root.sizes[root.quality]; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
                         }
                     }
                     if root.manual && !root.loading : Row {
@@ -4686,6 +4685,7 @@ export component VideoAddWindow inherits Window {
                             alignment: start;
                             spacing: 8px;
                             if root.kind == 0 : Segment { options: ["MP4", "MKV"]; current <=> root.vfmt; }
+                            if root.kind == 0 : Text { text: root.sizes[root.quality]; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
                             if root.kind == 1 : Segment { options: ["M4A", "MP3", "Opus"]; current <=> root.afmt; }
                             if root.kind == 1 : Text { text: root.audio-size; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
                             if root.kind == 0 && root.has-subs : Check { text: @tr("Subtitles"); checked <=> root.subs; }

@@ -307,7 +307,7 @@ pub fn video_window(url: String, title: String, dir: String, audio: Option<bool>
         });
     }
     let n = ASKING.with(|a| a.borrow().len()) + VIDEOS.with(|v| v.borrow().len());
-    place_center(win.window(), 480.0, 330.0, n);
+    place_center(win.window(), 560.0, 330.0, n);
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
     crate::bring_to_front(win.window());
