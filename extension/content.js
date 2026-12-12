@@ -31,7 +31,8 @@
     const root = host.attachShadow({ mode: "closed" });
     // Only opacity and transform change (the GPU does those without laying
     // the page out again), and no blur behind it: smooth over a playing video.
-    root.innerHTML = `<style>
+    const style = document.createElement("style");
+    style.textContent = `
       .w { position: relative; width: 26px; height: 26px; font: 600 12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
       button {
         all: initial; box-sizing: border-box; cursor: pointer; position: absolute; inset: 0;
@@ -51,7 +52,31 @@
       .w.busy .t { opacity: 1; transform: none; pointer-events: auto; }
       .t { padding: 0 3px; }
       .m { padding: 0 7px; }
-    </style><div class="w"><span class="t"><span class="m"></span></span><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span></button></div>`;
+    `;
+    // Built element by element (no HTML strings).
+    const el = (tag, cls) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      return e;
+    };
+    const w = el("div", "w");
+    const t = el("span", "t");
+    t.append(el("span", "m"));
+    const button = el("button");
+    button.title = T.tip;
+    const ic = el("span", "ic");
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" })) {
+      svg.setAttribute(k, v);
+    }
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", "M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9");
+    svg.append(path);
+    ic.append(svg);
+    button.append(ic);
+    w.append(t, button);
+    root.append(style, w);
     btn = root.querySelector(".w");
     label = root.querySelector(".m");
     btn.addEventListener("mouseenter", () => clearTimeout(hideTimer));
