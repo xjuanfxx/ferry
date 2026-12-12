@@ -100,7 +100,8 @@ const catchable = (url) => /^(https?|ftp):/i.test(url || "");
 // already running. Ferry asks for the first byte with the browser's cookies;
 // an older Ferry (or no answer) means yes, as before.
 function probe(item, url, cookies) {
-  return call("/probe", { url, cookies, referrer: item.referrer || "", userAgent: navigator.userAgent }, 6000);
+  const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : 0;
+  return call("/probe", { url, cookies, size, referrer: item.referrer || "", userAgent: navigator.userAgent }, 6000);
 }
 
 /** Take this download? The answer, with the link's cookies (read once). */
@@ -164,9 +165,11 @@ if (api.downloads.onDeterminingFilename) {
 
 /** A video page (or stream) for Ferry's video add-on (yt-dlp): Ferry
  *  asks which quality to get. */
-async function sendVideo(url, referrer) {
+async function videoBody(url, referrer, title) {
   const body = await payload([url], "", referrer);
   body.video = true;
+  // A name for the download when Ferry starts it right away (a preset).
+  body.title = (title || "").slice(0, 300);
   // Sites check their cookies per domain (Vimeo, Instagram…): send them
   // whole so Ferry can hand yt-dlp a cookies file.
   try {
@@ -176,6 +179,11 @@ async function sendVideo(url, referrer) {
       expirationDate: c.expirationDate || 0, name: c.name, value: c.value,
     }));
   } catch {}
+  return body;
+}
+
+async function sendVideo(url, referrer, title = "") {
+  const body = await videoBody(url, referrer, title);
   if (await call("/add", body, 3000)) return true;
   const { launch } = await settings();
   return launch && !!(await viaHost({ cmd: "add", ...body }));
@@ -204,7 +212,7 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
     // A link to a video page, a <video> with a real address (not blob:),
     // or else the page (or frame) itself.
     const url = [info.linkUrl, info.srcUrl, info.frameUrl, page].find(catchable);
-    if (url) await sendVideo(url, page);
+    if (url) await sendVideo(url, page, url === page ? tab?.title || "" : "");
     return;
   }
   const url = info.linkUrl || info.srcUrl;
@@ -276,7 +284,15 @@ api.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg && msg.cmd === "video") {
-    sendVideo(msg.url, msg.referrer || "").then((ok) => reply({ ok }));
+    sendVideo(msg.url, msg.referrer || "", msg.title || "").then((ok) => reply({ ok }));
+    return true;
+  }
+  // The button showed over a video: Ferry (only if it's running) asks the
+  // site already, so the click finds the answer ready.
+  if (msg && msg.cmd === "prefetch") {
+    videoBody(msg.url, msg.referrer || "", "")
+      .then((body) => call("/prefetch", body, 1500))
+      .then(() => reply({}), () => reply({}));
     return true;
   }
   if (msg && msg.cmd === "open") {

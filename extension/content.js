@@ -81,6 +81,9 @@
     // Hover previews in lists (YouTube's home, and any video inside a link):
     // the button would send the list page, not that video.
     if (v.closest("a[href], ytd-video-preview, #inline-player, ytd-thumbnail, ytd-rich-grid-media")) return false;
+    // Mini players (YouTube's corner player while browsing): the page is
+    // another one, and the button would cover the player's own close button.
+    if (v.closest("ytd-miniplayer, .ytp-player-minimized, [class*='miniplayer' i], [class*='mini-player' i]")) return false;
     const r = v.getBoundingClientRect();
     return r.width >= 220 && r.height >= 120 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(v).visibility !== "hidden";
   }
@@ -92,6 +95,24 @@
       if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && usable(v)) return v;
     }
     return null;
+  }
+
+  // Once the button has stayed a moment over a video, Ferry asks the site
+  // about it in the background (once per page address).
+  let asked = "";
+  let askTimer = 0;
+  function where() {
+    const top = window === window.top;
+    return { url: location.href, referrer: top ? location.href : document.referrer || location.href };
+  }
+  function prefetchSoon() {
+    if (asked === location.href || askTimer) return;
+    askTimer = setTimeout(() => {
+      askTimer = 0;
+      if (!current || asked === location.href) return;
+      asked = location.href;
+      try { api.runtime.sendMessage({ cmd: "prefetch", ...where() }); } catch {}
+    }, 700);
   }
 
   let pending = false;
@@ -109,6 +130,7 @@
           current = v;
           if (!busy) label.textContent = T.get;
           place(v);
+          prefetchSoon();
         } else if (current) {
           clearTimeout(hideTimer);
           hideTimer = setTimeout(hide, 600);
@@ -131,12 +153,11 @@
     busy = true;
     // The page itself (yt-dlp knows the site), or the embedded player with
     // the page it sits in.
-    const top = window === window.top;
-    const url = location.href;
-    const referrer = top ? location.href : document.referrer || location.href;
+    const { url, referrer } = where();
+    const title = window === window.top ? document.title : "";
     let ok = false;
     try {
-      const r = await api.runtime.sendMessage({ cmd: "video", url, referrer });
+      const r = await api.runtime.sendMessage({ cmd: "video", url, referrer, title });
       ok = !!(r && r.ok);
     } catch {}
     btn.classList.add("busy");

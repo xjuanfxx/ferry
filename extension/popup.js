@@ -112,7 +112,7 @@ api.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
     return;
   }
   $("video").addEventListener("click", async () => {
-    await api.runtime.sendMessage({ cmd: "video", url: page, referrer: page }).catch(() => null);
+    await api.runtime.sendMessage({ cmd: "video", url: page, referrer: page, title: tab.title || "" }).catch(() => null);
     window.close();
   });
   const r = await api.runtime.sendMessage({ cmd: "streams", tabId: tab.id }).catch(() => null);

@@ -38,6 +38,8 @@ pub struct BrowserAdd {
     pub size: u64,
     /// "Download video with Ferry": the page's video, through yt-dlp.
     pub video: bool,
+    /// The page's title (a name for a video started without asking yt-dlp).
+    pub title: String,
 }
 
 /// Request headers to send with a link (cookies, referrer, user agent), so
@@ -211,8 +213,22 @@ fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
         }
         ("POST", "/probe") => {
             let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+            // Settings → Browser: small files and some sites stay with the browser.
+            let size = v.get("size").and_then(Value::as_f64).filter(|n| *n > 0.0).unwrap_or(0.0) as u64;
+            if keep_in_browser(&s("url"), size) {
+                return reply(stream, "200 OK", &json!({ "ok": false, "reason": "kept" }));
+            }
             let why = probe(&s("url"), &s("cookies"), &s("referrer"), &s("userAgent"));
             reply(stream, "200 OK", &json!({ "ok": why.is_none(), "reason": why.unwrap_or_default() }))
+        }
+        // The pointer is on a video's button: Ferry asks yt-dlp already.
+        ("POST", "/prefetch") => {
+            if let Some(add) = parse_add(&v) {
+                for u in &add.urls {
+                    crate::video::prefetch(u);
+                }
+            }
+            reply(stream, "200 OK", &json!({ "ok": true }))
         }
         ("POST", "/add") => {
             let Some(add) = parse_add(&v) else {
@@ -223,6 +239,20 @@ fn handle(stream: TcpStream, on_add: fn(BrowserAdd), on_show: fn()) {
         }
         _ => reply(stream, "404 Not Found", &json!({ "error": "not found" })),
     }
+}
+
+/// Settings → Browser: files under this size (0 = off) and these sites
+/// stay with the browser.
+static KEEP: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
+
+pub fn set_keep(small: u64, sites: &str) {
+    if let Ok(mut k) = KEEP.lock() {
+        *k = (small, crate::debrid::skip_list(sites));
+    }
+}
+
+fn keep_in_browser(url: &str, size: u64) -> bool {
+    KEEP.lock().is_ok_and(|k| (k.0 > 0 && size > 0 && size < k.0) || crate::debrid::on_sites(url, &k.1))
 }
 
 /// Before the extension takes a download away from the browser: does the
@@ -291,7 +321,8 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
     // No folder from the request: anything on this PC that can reach the
     // port (another extension, a program) could otherwise have a file
     // saved anywhere, the Startup folder included.
-    Some(BrowserAdd { urls, filename, dir: String::new(), show, size, video })
+    let title: String = s("title").chars().filter(|c| !c.is_control()).take(300).collect();
+    Some(BrowserAdd { urls, filename, dir: String::new(), show, size, video, title: title.trim().to_string() })
 }
 
 /// True when another Ferry is already running (for this user session).

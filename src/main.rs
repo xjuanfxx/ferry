@@ -1610,6 +1610,7 @@ fn next_video(ui: &AppWindow) {
         return;
     };
     ui.set_vd_loading(true);
+    ui.set_vd_always(false);
     ui.set_vd_error("".into());
     ui.set_vd_link(job.url.clone().into());
     VD_ENTRIES.with(|m| m.set_vec(vec![]));
@@ -1619,7 +1620,7 @@ fn next_video(ui: &AppWindow) {
     VIDEO_CUR.with(|c| *c.borrow_mut() = Some((job, None)));
     let w = ui.as_weak();
     std::thread::spawn(move || {
-        let r = match video::probe(&url) {
+        let r = match video::probe_cached(&url) {
             // No video, and a web page: say so instead of saving the page.
             Err(e) if e == "no video" && is_web_page(&url) => Err(tr("No video found on this page.", "No se encontró ningún vídeo en esta página.")),
             r => r,
@@ -1663,6 +1664,14 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
             return;
         }
     };
+    // A preset: no dialog, it starts now.
+    if let Some(o) = video_preset().filter(|_| p.entries.is_empty()) {
+        let o = if p.audio_only && !o.audio { video::Opts { audio: true, container: "m4a".into(), ..o } } else { o };
+        let dir = target_dir(&job.dir, if o.audio { "audio.mp3" } else { "video.mp4" }, job.sort);
+        send_video(&p, &o, &dir, &[]);
+        next_video(ui);
+        return;
+    }
     let o = saved_video_opts();
     let mut quals = vec![tr("Best", "La mejor")];
     let mut sizes = vec![if p.best > 0 { format!("≈ {}", human(p.best)) } else { String::new() }];
@@ -1746,17 +1755,29 @@ fn video_download(ui: &AppWindow) {
         subs: ui.get_vd_subs(),
     };
     save_video_opts(&o);
+    // "Download like this from now on": it becomes the preset.
+    if ui.get_vd_always() {
+        save_video_preset(&o.encode());
+    }
     let dir = ui.get_vd_dir().trim().to_string();
     remember_dir(&dir);
-    let size = if audio { p.audio } else if height == 0 { p.best } else { p.heights.iter().find(|(h, _)| *h == height).map(|x| x.1).unwrap_or(0) };
+    let on: Vec<bool> = VD_ENTRIES.with(|m| m.iter().map(|e| e.on).collect());
+    send_video(&p, &o, &dir, &on);
+    next_video(ui);
+}
+
+/// Adds the downloads for what yt-dlp found: the video, or the picked
+/// videos of a playlist (`on`, one per entry).
+fn send_video(p: &video::Probe, o: &video::Opts, dir: &str, on: &[bool]) {
+    let height = o.height;
+    let size = if o.audio { p.audio } else if height == 0 { p.best } else { p.heights.iter().find(|(h, _)| *h <= height).map(|x| x.1).unwrap_or(0) };
     let mut cmds = vec![];
     if p.entries.is_empty() {
-        cmds.push(Cmd::AddVideo { url: p.url.clone(), id: p.id.clone(), title: p.title.clone(), dir: dir.clone(), opts: o.encode(), total: size, paused: false });
+        cmds.push(Cmd::AddVideo { url: p.url.clone(), id: p.id.clone(), title: p.title.clone(), dir: dir.to_string(), opts: o.encode(), total: size, paused: false });
     } else {
-        let on: Vec<bool> = VD_ENTRIES.with(|m| m.iter().map(|e| e.on).collect());
-        for ((link, id, title, _), on) in p.entries.iter().zip(on) {
-            if on {
-                cmds.push(Cmd::AddVideo { url: link.clone(), id: id.clone(), title: title.clone(), dir: dir.clone(), opts: o.encode(), total: 0, paused: false });
+        for (i, (link, id, title, _)) in p.entries.iter().enumerate() {
+            if on.get(i).copied().unwrap_or(true) {
+                cmds.push(Cmd::AddVideo { url: link.clone(), id: id.clone(), title: title.clone(), dir: dir.to_string(), opts: o.encode(), total: 0, paused: false });
             }
         }
     }
@@ -1770,7 +1791,72 @@ fn video_download(ui: &AppWindow) {
             }
         }
     });
-    next_video(ui);
+}
+
+/// Settings → Browser: "Files smaller than" in bytes, 0 when off.
+fn keep_small_bytes(s: &serde_json::Value) -> u64 {
+    if !s.get("keep_small").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return 0;
+    }
+    s.get("keep_small_mb").and_then(|v| v.as_u64()).unwrap_or(5).clamp(1, 1000) << 20
+}
+
+// ---------- video presets (Settings → Video) ----------
+
+/// The presets offered, after "Ask every time".
+const VIDEO_PRESETS: [&str; 5] = ["a=0;h=0;c=mp4;s=0", "a=0;h=1080;c=mp4;s=0", "a=0;h=720;c=mp4;s=0", "a=1;h=0;c=mp3;s=0", "a=1;h=0;c=m4a;s=0"];
+
+fn preset_text(o: &video::Opts) -> String {
+    if o.audio {
+        return format!("{} · {}", tr("Audio only", "Solo audio"), o.container.to_uppercase());
+    }
+    let q = if o.height == 0 { tr("Best quality", "La mejor calidad") } else { format!("{}p", o.height) };
+    let mut t = format!("{q} · {}", o.container.to_uppercase());
+    if o.subs {
+        t.push_str(&tr(" · subtitles", " · subtítulos"));
+    }
+    t
+}
+
+/// The preset in use ("" = ask every time).
+fn video_preset_text() -> String {
+    SETTINGS.with(|s| s.borrow().as_ref().and_then(|(s, _)| s.borrow().get("video_preset").and_then(|v| v.as_str()).map(str::to_string)).unwrap_or_default())
+}
+
+fn video_preset() -> Option<video::Opts> {
+    Some(video_preset_text()).filter(|p| !p.is_empty()).map(|p| video::Opts::decode(&p))
+}
+
+fn save_video_preset(p: &str) {
+    SETTINGS.with(|s| {
+        if let Some((s, dir)) = s.borrow().as_ref() {
+            let mut s = s.borrow_mut();
+            s["video_preset"] = serde_json::json!(p);
+            save_settings(dir, &s);
+        }
+    });
+}
+
+/// Settings → Video's choices and the one picked. One saved from the
+/// dialog that isn't in the list shows as a choice of its own.
+fn preset_choices(cur: &str) -> (Vec<SharedString>, i32) {
+    let mut v: Vec<SharedString> = vec![tr("Ask every time", "Preguntar cada vez").into()];
+    v.extend(VIDEO_PRESETS.iter().map(|p| SharedString::from(preset_text(&video::Opts::decode(p)))));
+    if cur.is_empty() {
+        return (v, 0);
+    }
+    let c = video::Opts::decode(cur).encode();
+    if let Some(i) = VIDEO_PRESETS.iter().position(|p| video::Opts::decode(p).encode() == c) {
+        return (v, i as i32 + 1);
+    }
+    v.push(format!("{} ({})", preset_text(&video::Opts::decode(cur)), tr("yours", "el tuyo")).into());
+    (v, VIDEO_PRESETS.len() as i32 + 1)
+}
+
+/// A playlist link: the dialog asks which videos, preset or not.
+fn playlist_link(u: &str) -> bool {
+    let l = u.to_ascii_lowercase();
+    l.contains("/playlist") || l.contains("/sets/") || (l.contains("list=") && !l.contains("v="))
 }
 
 fn on_browser_add(add: browser::BrowserAdd) {
@@ -1782,6 +1868,27 @@ fn on_browser_add(add: browser::BrowserAdd) {
         let dir = if add.dir.is_empty() { ui.get_default_dir().to_string() } else { add.dir.clone() };
         // "Download video with Ferry" in the extension: the video dialog.
         if add.video {
+            let sort = SORT_FOLDERS.with(|c| c.get()) && ui.get_default_dir().as_str() == dir;
+            // A preset: it starts right away, Ferry stays where it is.
+            let mut urls = add.urls.clone();
+            if let Some(o) = video_preset().filter(|_| video::installed()) {
+                let quick: Vec<String>;
+                (quick, urls) = urls.into_iter().partition(|u| !playlist_link(u));
+                let vdir = target_dir(&dir, if o.audio { "audio.mp3" } else { "video.mp4" }, sort);
+                for u in quick {
+                    match video::cached(&u) {
+                        Some(p) => send_video(&p, &o, &vdir, &[]),
+                        None => {
+                            let title = if add.title.is_empty() { aria2::name_from_url(&u) } else { add.title.clone() };
+                            sound::play(sound::Sound::Ready);
+                            let _ = tx.send(Cmd::AddVideo { url: u, id: String::new(), title, dir: vdir.clone(), opts: o.encode(), total: 0, paused: false });
+                        }
+                    }
+                }
+                if urls.is_empty() {
+                    return;
+                }
+            }
             show_window(&ui);
             if !video::installed() {
                 ui.invoke_open_settings();
@@ -1789,8 +1896,7 @@ fn on_browser_add(add: browser::BrowserAdd) {
                 ui.set_show_settings(true);
                 return;
             }
-            let sort = SORT_FOLDERS.with(|c| c.get()) && ui.get_default_dir().as_str() == dir;
-            queue_videos(&ui, add.urls.iter().map(|u| VideoJob { url: u.clone(), dir: dir.clone(), sort }).collect());
+            queue_videos(&ui, urls.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort }).collect());
             return;
         }
         if add.show {
@@ -2691,6 +2797,7 @@ fn main() {
     debrid::set_accounts(debrid_from_settings(&settings));
     {
         let s = &settings;
+        browser::set_keep(keep_small_bytes(s), s.get("keep_sites").and_then(|v| v.as_str()).unwrap_or(""));
         debrid::set_rules(
             s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true),
             s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or(""),
@@ -3877,6 +3984,9 @@ fn main() {
                 ui.set_set_notify(s.get("notify").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_torrents(s.get("debrid_torrents").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_debrid_skip(s.get("debrid_skip").and_then(|v| v.as_str()).unwrap_or("").into());
+                ui.set_set_keep_small(s.get("keep_small").and_then(|v| v.as_bool()).unwrap_or(false));
+                ui.set_set_keep_small_mb(s.get("keep_small_mb").and_then(|v| v.as_i64()).unwrap_or(5).clamp(1, 1000) as i32);
+                ui.set_set_keep_sites(s.get("keep_sites").and_then(|v| v.as_str()).unwrap_or("").into());
                 ui.set_set_debrid_conns(s.get("debrid_conns").and_then(|v| v.as_u64()).unwrap_or(8) as i32);
                 ui.set_set_debrid_at_once(s.get("debrid_at_once").and_then(|v| v.as_u64()).unwrap_or(4) as i32);
                 let t = |k: &str, d: u32| schedule::fmt(s.get(k).and_then(|v| v.as_str()).and_then(schedule::parse).unwrap_or(d));
@@ -3886,6 +3996,9 @@ fn main() {
                 ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
                 ui.set_set_extract(s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_extract_delete(s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false));
+                let (choices, pick) = preset_choices(s.get("video_preset").and_then(|v| v.as_str()).unwrap_or(""));
+                ui.set_set_vid_presets(ModelRc::new(VecModel::from(choices)));
+                ui.set_set_vid_preset(pick);
                 let t = torrent_opts(&s);
                 ui.set_set_bt_dht(t.dht);
                 ui.set_set_bt_pex(t.pex);
@@ -3929,6 +4042,8 @@ fn main() {
             notify::set_enabled(notify_on);
             let debrid_torrents = ui.get_set_debrid_torrents();
             let debrid_skip = debrid::skip_list(&ui.get_set_debrid_skip()).join(", ");
+            let keep_sites = debrid::skip_list(&ui.get_set_keep_sites()).join(", ");
+            let (keep_small, keep_mb) = (ui.get_set_keep_small(), ui.get_set_keep_small_mb().clamp(1, 1000));
             debrid::set_rules(debrid_torrents, &debrid_skip);
             let debrid_conns = ui.get_set_debrid_conns().clamp(1, 16);
             let debrid_at_once = ui.get_set_debrid_at_once().clamp(1, 16);
@@ -3945,6 +4060,13 @@ fn main() {
             let sys_proxy = ui.get_set_sys_proxy();
             let retries = ui.get_set_retries().clamp(0, 10);
             aria2::set_retries(retries as u32);
+            // Settings → Video: the preset (a saved one of the user's own stays).
+            let pick = ui.get_set_vid_preset().max(0) as usize;
+            let preset = match pick {
+                0 => Some(String::new()),
+                i if i <= VIDEO_PRESETS.len() => Some(VIDEO_PRESETS[i - 1].to_string()),
+                _ => None,
+            };
             let (extract_on, extract_delete) = (ui.get_set_extract(), ui.get_set_extract_delete());
             extract::set(extract_on, extract_delete);
             let extract_fast = ui.get_set_extract_mode() == 1;
@@ -3985,6 +4107,9 @@ fn main() {
                 if now_used != before {
                     let _ = tx.send(Cmd::SetProxy(now_used));
                 }
+                if let Some(p) = &preset {
+                    s["video_preset"] = serde_json::json!(p);
+                }
                 s["sched_on"] = serde_json::json!(sched_on);
                 s["sched_from"] = serde_json::json!(schedule::fmt(from));
                 s["sched_to"] = serde_json::json!(schedule::fmt(to));
@@ -4010,6 +4135,10 @@ fn main() {
                 s["notify"] = serde_json::json!(notify_on);
                 s["debrid_torrents"] = serde_json::json!(debrid_torrents);
                 s["debrid_skip"] = serde_json::json!(debrid_skip);
+                s["keep_small"] = serde_json::json!(keep_small);
+                s["keep_small_mb"] = serde_json::json!(keep_mb);
+                s["keep_sites"] = serde_json::json!(keep_sites);
+                browser::set_keep(keep_small_bytes(&s), &keep_sites);
                 s["debrid_conns"] = serde_json::json!(debrid_conns);
                 s["debrid_at_once"] = serde_json::json!(debrid_at_once);
                 if let Some(o) = s.as_object_mut() {

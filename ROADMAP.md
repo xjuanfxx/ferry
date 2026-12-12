@@ -232,8 +232,10 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] HLS/DASH en cualquier página: la extensión ve los `.m3u8`/`.mpd` que carga la pestaña y los ofrece en el popup.
 - [x] Extensión 0.2.0: «Descargar vídeo con Ferry» en el clic derecho (página, vídeo, enlace) y «Vídeo de la página» en el popup. Si algún día se publica en las tiendas, esa parte no va (la tienda de Chrome prohíbe descargar de YouTube).
 - [x] Errores en palabras: vídeo privado, por edad, no disponible en tu país, hace falta iniciar sesión, yt-dlp desactualizado.
-- [ ] **Detección más rápida**: hoy cada vídeo pregunta a yt-dlp dos veces (`-J` para el diálogo y otra al descargar). Guardar el JSON de `-J` y descargar con `--load-info-json` (sin volver a extraer), empezar a preguntar en cuanto la extensión muestra el botón sobre un vídeo, y guardar unos minutos lo ya preguntado.
-- [ ] **Presets**: perfiles guardados («Mejor MP4», «1080p», «Solo audio MP3»…) y uno predeterminado. Con uno elegido, «Descargar» (en Ferry, el botón sobre los vídeos o el popup) empieza al momento sin abrir el diálogo; el diálogo queda para «Elegir calidad…». El botón sobre los vídeos podría ofrecer los presets al pasar el ratón.
+- [x] **Detección más rápida**: lo que contesta yt-dlp (`-J`) se guarda 10 minutos por enlace y la descarga lo usa con `--load-info-json` (sin volver a preguntar al sitio, si tiene menos de 2 h). Cuando el botón de la extensión lleva un momento sobre un vídeo, Ferry ya pregunta en segundo plano (dos a la vez como mucho, solo si Ferry está abierto).
+- [x] **Presets** (Ajustes → Vídeo): «Preguntar cada vez» (por defecto), «La mejor calidad · MP4», «1080p», «720p», «Solo audio MP3» y «Solo audio M4A»; el diálogo tiene «Descargar así a partir de ahora». Con uno elegido, la descarga empieza al momento sin diálogo (las listas siguen preguntando) y, desde la extensión, sin abrir Ferry; el nombre sale del título de la pestaña y luego del que da yt-dlp.
+- [ ] El botón sobre los vídeos podría ofrecer los presets al pasar el ratón.
+- [x] El botón no sale en miniaturas, previsualizaciones ni mini reproductores.
 - Presentación: «vídeo de sitios web», sin nombrar YouTube en el README, el sitio ni las capturas. Licencias: yt-dlp es dominio público (Unlicense); ffmpeg (GPL) se baja aparte, no va dentro de Ferry.
 
 ### Fase 5 — Control avanzado
@@ -297,4 +299,5 @@ Lo que cuesta dinero o no urge; se deja para cuando todo lo demás esté hecho.
 
 - [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente). La tienda de Chrome cobra una cuota.
   - Gratis primero: firmar el `.xpi` en AMO como «unlisted» (se automatiza en el build) y que Ferry abra Firefox con él: un clic e instalada para siempre, también en Zen, LibreWolf, Floorp y Waterfox. Edge Add-ons también es gratis: Ferry abriría su página o la registraría (`ExternalExtensions` con `update_url`) para que Edge pregunte al abrirse. Con la tienda de Chrome ($5), lo mismo para Chrome, Brave, Vivaldi, Opera y Helium. El registro con un `.crx` local no sirve en Windows.
-- [ ] Ajuste: no mostrar la ventana de progreso; ignorar archivos pequeños o ciertos sitios.
+- [x] Ajuste (Ajustes → Navegador, apagado por defecto): dejar al navegador los archivos de menos de X MB y las descargas de ciertos sitios.
+- [ ] Ajuste: no mostrar la ventana de progreso.

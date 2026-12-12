@@ -888,3 +888,30 @@ msgstr "Descarga yt-dlp (las versiones nightly, las que recomiendan sus autores)
 
 msgid "Download audio"
 msgstr "Descargar audio"
+
+msgid "WHEN YOU DOWNLOAD A VIDEO"
+msgstr "AL DESCARGAR UN VÍDEO"
+
+msgid "Shows the dialog: quality, format, subtitles and, for playlists, which videos"
+msgstr "Muestra el diálogo: calidad, formato, subtítulos y, en listas, qué vídeos"
+
+msgid "Any other choice starts the download right away, without the dialog (playlists still ask). From the extension it starts without opening Ferry."
+msgstr "Con cualquier otra opción la descarga empieza al momento, sin el diálogo (las listas siguen preguntando). Desde la extensión empieza sin abrir Ferry."
+
+msgid "Download like this from now on, without asking"
+msgstr "Descargar así a partir de ahora, sin preguntar"
+
+msgid "LEAVE TO THE BROWSER"
+msgstr "DEJAR AL NAVEGADOR"
+
+msgid "Files smaller than"
+msgstr "Archivos de menos de"
+
+msgid "Downloads from these sites"
+msgstr "Descargas de estos sitios"
+
+msgid "hosts, e.g. drive.google.com, dropbox.com"
+msgstr "sitios, p. ej. drive.google.com, dropbox.com"
+
+msgid "The browser downloads these itself, as if Ferry weren't there."
+msgstr "El navegador los descarga él mismo, como si Ferry no estuviera."

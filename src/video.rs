@@ -219,7 +219,83 @@ pub struct Probe {
     pub subs: Vec<String>,
     /// A playlist: its videos (link, id, title, seconds).
     pub entries: Vec<(String, String, String, u64)>,
+    /// yt-dlp's whole answer (one video): the download reads it back with
+    /// --load-info-json instead of asking the site again.
+    pub info: std::sync::Arc<Vec<u8>>,
 }
+
+/// Answers from yt-dlp of the last minutes, by link (the dialog, the
+/// download and a prefetch from the extension share them), and links being
+/// asked right now.
+static CACHE: Mutex<Vec<(String, std::time::Instant, Probe)>> = Mutex::new(Vec::new());
+static ASKING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+const FRESH: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// What yt-dlp said about this link a moment ago, if it did.
+pub fn cached(url: &str) -> Option<Probe> {
+    let mut c = CACHE.lock().ok()?;
+    c.retain(|(_, t, _)| t.elapsed() < FRESH);
+    c.iter().find(|(u, _, _)| u == url).map(|(_, _, p)| p.clone())
+}
+
+/// Like `probe`, but reuses a recent answer, and waits for one already on
+/// its way (a prefetch) instead of asking twice.
+pub fn probe_cached(url: &str) -> Result<Probe, String> {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(p) = cached(url) {
+            return Ok(p);
+        }
+        let Ok(mut a) = ASKING.lock() else { break };
+        if !a.iter().any(|u| u == url) {
+            a.push(url.to_string());
+            break;
+        }
+        drop(a);
+        if start.elapsed() > std::time::Duration::from_secs(90) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let r = probe(url);
+    if let Ok(p) = &r {
+        if let Ok(mut c) = CACHE.lock() {
+            c.retain(|(u, t, _)| u != url && t.elapsed() < FRESH);
+            // A few, each up to a few hundred KB.
+            if c.len() >= 12 {
+                c.remove(0);
+            }
+            c.push((url.to_string(), std::time::Instant::now(), p.clone()));
+        }
+    }
+    if let Ok(mut a) = ASKING.lock() {
+        a.retain(|u| u != url);
+    }
+    r
+}
+
+/// The extension saw the pointer on a video's button: ask yt-dlp now, so
+/// the answer is ready when the click comes. At most two at a time.
+pub fn prefetch(url: &str) {
+    if !installed() || !candidate(url) || cached(url).is_some() {
+        return;
+    }
+    if ASKING.lock().map(|a| a.len() >= 2 || a.iter().any(|u| u == url)).unwrap_or(true) {
+        return;
+    }
+    let url = url.to_string();
+    std::thread::spawn(move || {
+        let _ = probe_cached(&url);
+    });
+}
+
+/// Where a download's saved yt-dlp answer goes.
+fn info_file(gid: &str) -> PathBuf {
+    tools_dir().join("info").join(format!("{gid}.json"))
+}
+
+/// Saved answers older than this aren't used: the sites' links in them expire.
+const INFO_AGE: std::time::Duration = std::time::Duration::from_secs(2 * 3600);
 
 /// What the browser sent with the link, for yt-dlp: page, user agent and
 /// cookies. Cookies go in a temporary cookies file when the extension sent
@@ -346,6 +422,7 @@ pub fn probe(url: &str) -> Result<Probe, String> {
     if p.title.is_empty() {
         p.title = crate::aria2::name_from_url(url);
     }
+    p.info = std::sync::Arc::new(out.stdout);
     Ok(p)
 }
 
@@ -458,6 +535,8 @@ struct Live {
     speed: u64,
     /// ffmpeg is joining or converting.
     merging: bool,
+    /// The site's id and title, as yt-dlp says when it starts.
+    found: Option<(String, String)>,
     /// Last speed sample (when, total bytes): the speed is worked out
     /// here, since yt-dlp's jumps when it picks up a partial file.
     mark: Option<(std::time::Instant, u64)>,
@@ -520,6 +599,8 @@ fn start(r: &Rec) {
     // title with "•" or an emoji breaks the file name Ferry reads back.
     cmd.args(["--ignore-config", "--encoding", "utf-8", "--no-colors", "--newline", "--no-simulate", "--progress", "--no-playlist", "--continue", "--no-overwrites"])
         .args(["--print", "after_move:FERRYFILE %(filepath)s"])
+        // The id and title, for downloads started without asking first.
+        .args(["--print", "before_dl:FERRYINFO %(id)s\t%(title)s"])
         .args(["--progress-template", "download:FERRYP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.status)s"])
         .args(["--progress-template", "postprocess:FERRYPP %(progress.status)s"])
         .args(["-N", "4", "--http-chunk-size", "10M", "--retries", "10", "--fragment-retries", "10"])
@@ -535,7 +616,16 @@ fn start(r: &Rec) {
     if limit > 0 {
         cmd.args(["--limit-rate", &limit.to_string()]);
     }
-    cmd.arg("--").arg(&r.url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // The page's answer from the dialog, if fresh: no second trip to the site.
+    let info = info_file(&r.gid);
+    let fresh = std::fs::metadata(&info).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < INFO_AGE);
+    if fresh {
+        cmd.arg("--load-info-json").arg(&info);
+    } else {
+        let _ = std::fs::remove_file(&info);
+        cmd.arg("--").arg(&r.url);
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let gid = r.gid.clone();
     let (out_id, out_dir) = (r.out.clone(), r.dir.clone());
     let mut child = match cmd.spawn() {
@@ -573,7 +663,12 @@ fn start(r: &Rec) {
                     Ok(_) => {}
                 }
                 let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
-                if let Some(p) = line.strip_prefix("FERRYFILE ") {
+                if let Some(p) = line.strip_prefix("FERRYINFO ") {
+                    if let Some((id, title)) = p.split_once('\t') {
+                        let (id, title) = (id.trim().to_string(), title.trim().to_string());
+                        set_live(&gid, |l| l.found = Some((id, title)));
+                    }
+                } else if let Some(p) = line.strip_prefix("FERRYFILE ") {
                     file = p.trim().to_string();
                 } else if line.starts_with("FERRYPP ") {
                     // Joining, converting, embedding: until the end (or
@@ -670,6 +765,13 @@ pub fn add(hist: &mut History, url: &str, id: &str, title: &str, dir: &str, opts
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let gid = format!("vid{:x}{:05x}", now(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) & 0xfffff);
     let _ = std::fs::create_dir_all(dir);
+    // yt-dlp already answered for this link: keep its answer for the download.
+    if let Some(p) = cached(url).filter(|p| !p.info.is_empty()) {
+        let f = info_file(&gid);
+        if f.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) {
+            let _ = std::fs::write(&f, &*p.info);
+        }
+    }
     hist.insert(Rec {
         gid,
         url: url.to_string(),
@@ -714,9 +816,24 @@ pub fn tick(hist: &mut History) -> Vec<crate::notify::Notice> {
             }
         }
         if r.is_final() {
+            let _ = std::fs::remove_file(info_file(&r.gid));
             notices.push(crate::notify::Notice { gid: r.gid.clone(), name: r.name.clone(), path: r.path.clone(), ok: r.status == "complete", error: r.error.clone() });
         }
         hist.touch();
+    }
+    // Downloads started without asking yt-dlp first: their id (for the
+    // partial files) and the real title, once it says them.
+    let found: Vec<(String, (String, String))> = LIVE.lock().map(|l| l.iter().filter_map(|(g, x)| x.found.clone().map(|f| (g.clone(), f))).collect()).unwrap_or_default();
+    for (gid, (id, title)) in found {
+        if let Some(r) = hist.get_mut(&gid) {
+            if r.out.is_empty() && !id.is_empty() && id != "NA" {
+                r.out = id;
+                if !title.is_empty() && title != "NA" {
+                    r.name = title;
+                }
+                hist.touch();
+            }
+        }
     }
     if ytdlp().is_none() {
         return notices;
@@ -779,6 +896,16 @@ pub fn items(hist: &History) -> Vec<crate::aria2::Item> {
 
 /// After a restart: downloads that were running wait to start again.
 pub fn restore(hist: &mut History) {
+    // Saved answers of downloads that are gone or too old.
+    if let Ok(rd) = std::fs::read_dir(tools_dir().join("info")) {
+        for e in rd.flatten() {
+            let gid = e.path().file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|a| a > INFO_AGE);
+            if old || hist.get(&gid).is_none_or(|r| r.is_final()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
     // Cookies files left by a Ferry that didn't close normally.
     if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
         for e in rd.flatten() {
@@ -858,6 +985,7 @@ pub fn handle(hist: &mut History, cmd: crate::aria2::Cmd) -> Option<crate::aria2
                 }
                 kill(&id);
                 hist.remove(&id);
+                let _ = std::fs::remove_file(info_file(&id));
                 std::thread::spawn(move || {
                     // Give the process a moment to let go of its files.
                     for _ in 0..20 {
@@ -879,6 +1007,7 @@ pub fn handle(hist: &mut History, cmd: crate::aria2::Cmd) -> Option<crate::aria2
                 let Some(r) = hist.get(&id).cloned() else { continue };
                 kill(&id);
                 hist.remove(&id);
+                let _ = std::fs::remove_file(info_file(&id));
                 if files {
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(500));

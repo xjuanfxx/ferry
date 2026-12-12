@@ -1717,6 +1717,7 @@ component VideoDialog inherits Modal {
     in property <string> audio-dir;
     // False on music sites: only "Audio only".
     in property <bool> has-video: true;
+    in-out property <bool> always;
     changed kind => {
         if (root.kind == 1 && root.dir == root.video-dir) { root.dir = root.audio-dir; }
         if (root.kind == 0 && root.dir == root.audio-dir) { root.dir = root.video-dir; }
@@ -1844,6 +1845,7 @@ component VideoDialog inherits Modal {
             }
             if root.entries.length == 0 : Rectangle { vertical-stretch: 1; }
         }
+        if !root.loading && root.error == "" : Check { text: @tr("Download like this from now on, without asking"); checked <=> root.always; }
         HorizontalLayout {
             spacing: 8px;
             if root.entries.length == 0 : TextBtn { text: @tr("Download as a file instead"); clicked => { root.as-file(); } }
@@ -1985,6 +1987,9 @@ component SettingsDialog inherits Modal {
     in-out property <bool> notify: true;
     in-out property <bool> debrid-torrents;
     in-out property <string> debrid-skip;
+    in-out property <bool> keep-small;
+    in-out property <int> keep-small-mb: 5;
+    in-out property <string> keep-sites;
     in-out property <int> debrid-conns;
     in-out property <int> debrid-at-once;
     in-out property <bool> sched-on;
@@ -2031,6 +2036,8 @@ component SettingsDialog inherits Modal {
     callback ext-drag();
     // Video add-on: 0 not installed, 1 installing, 2 installed, 3 failed.
     in property <int> vid-state;
+    in-out property <int> vid-preset;
+    in property <[string]> vid-presets;
     in property <string> vid-text;
     in property <float> vid-progress;
     callback vid-install();
@@ -2373,6 +2380,35 @@ component SettingsDialog inherits Modal {
                             }
                             }
                         }
+                        // Downloads the extension leaves to the browser.
+                        VerticalLayout {
+                            spacing: 8px;
+                            padding-top: 6px;
+                            Cap { text: @tr("LEAVE TO THE BROWSER"); }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Check { text: @tr("Files smaller than"); checked <=> root.keep-small; horizontal-stretch: 0; }
+                                Stepper { minimum: 1; maximum: 1000; value <=> root.keep-small-mb; }
+                                VerticalLayout { alignment: center; Text { text: "MB"; font-size: 13px; color: Theme.dim; } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout { alignment: center; width: 168px; Text { text: @tr("Downloads from these sites"); font-size: 13px; color: Theme.dim; } }
+                                Field {
+                                    height: 32px;
+                                    font-size: 12.5px;
+                                    placeholder: @tr("hosts, e.g. drive.google.com, dropbox.com");
+                                    text <=> root.keep-sites;
+                                }
+                            }
+                            Text {
+                                text: @tr("The browser downloads these itself, as if Ferry weren't there.");
+                                wrap: word-wrap;
+                                font-size: 12px;
+                                color: Theme.faint;
+                            }
+                        }
                     }
                     if root.tab == 5 : VerticalLayout {
                         spacing: 10px;
@@ -2408,6 +2444,22 @@ component SettingsDialog inherits Modal {
                                     if root.vid-state == 0 || root.vid-state == 3 : Btn { text: @tr("Install"); icon: "\u{E896}"; primary: true; clicked => { root.vid-install(); } }
                                     if root.vid-state == 2 : Btn { text: @tr("Remove"); icon: "\u{E74D}"; ghost: true; clicked => { root.vid-remove(); } }
                                 }
+                            }
+                        }
+                        if root.vid-state == 2 : VerticalLayout {
+                            spacing: 4px;
+                            Cap { text: @tr("WHEN YOU DOWNLOAD A VIDEO"); }
+                            for p[i] in root.vid-presets : Radio {
+                                text: p;
+                                hint: i == 0 ? @tr("Shows the dialog: quality, format, subtitles and, for playlists, which videos") : "";
+                                checked: root.vid-preset == i;
+                                clicked => { root.vid-preset = i; }
+                            }
+                            Text {
+                                text: @tr("Any other choice starts the download right away, without the dialog (playlists still ask). From the extension it starts without opening Ferry.");
+                                wrap: word-wrap;
+                                font-size: 12px;
+                                color: Theme.faint;
                             }
                         }
                         Text {
@@ -3374,6 +3426,9 @@ export component AppWindow inherits Window {
     in-out property <bool> set-notify: true;
     in-out property <bool> set-debrid-torrents: true;
     in-out property <string> set-debrid-skip;
+    in-out property <bool> set-keep-small;
+    in-out property <int> set-keep-small-mb: 5;
+    in-out property <string> set-keep-sites;
     in-out property <int> set-debrid-conns: 8;
     in-out property <int> set-debrid-at-once: 4;
     in property <string> app-version;
@@ -3387,6 +3442,9 @@ export component AppWindow inherits Window {
     in property <string> ext-page;
     callback ext-copy-page();
     callback ext-drag();
+    in-out property <int> set-vid-preset;
+    in property <[string]> set-vid-presets;
+    in-out property <bool> vd-always;
     in property <int> vid-state;
     in property <string> vid-text;
     in property <float> vid-progress;
@@ -4041,6 +4099,7 @@ export component AppWindow inherits Window {
         dir <=> root.vd-dir;
         video-dir: root.vd-video-dir;
         has-video: root.vd-has-video;
+        always <=> root.vd-always;
         audio-dir: root.vd-audio-dir;
         recent-dirs: root.recent-dirs;
         entries: root.vd-entries;
@@ -4156,6 +4215,9 @@ export component AppWindow inherits Window {
         notify <=> root.set-notify;
         debrid-torrents <=> root.set-debrid-torrents;
         debrid-skip <=> root.set-debrid-skip;
+        keep-small <=> root.set-keep-small;
+        keep-small-mb <=> root.set-keep-small-mb;
+        keep-sites <=> root.set-keep-sites;
         debrid-conns <=> root.set-debrid-conns;
         debrid-at-once <=> root.set-debrid-at-once;
         sched-on <=> root.set-sched-on;
@@ -4192,6 +4254,8 @@ export component AppWindow inherits Window {
         ext-copy-page => { root.ext-copy-page(); }
         ext-drag => { root.ext-drag(); }
         vid-state: root.vid-state;
+        vid-preset <=> root.set-vid-preset;
+        vid-presets: root.set-vid-presets;
         vid-text: root.vid-text;
         vid-progress: root.vid-progress;
         vid-install => { root.vid-install(); }

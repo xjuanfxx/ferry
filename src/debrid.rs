@@ -225,6 +225,11 @@ fn host_of(url: &str) -> String {
     host.trim_start_matches("www.").to_ascii_lowercase()
 }
 
+/// Is this link on one of these sites (subdomains count)?
+pub fn on_sites(url: &str, list: &[String]) -> bool {
+    matches(&host_of(url), list)
+}
+
 fn matches(host: &str, list: &[String]) -> bool {
     !host.is_empty()
         && list.iter().any(|d| {
