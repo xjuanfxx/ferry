@@ -1499,7 +1499,7 @@ pub(crate) fn remember_dir(dir: &str) {
 
 /// Sends the links grouped by their target folder (category folders).
 #[allow(clippy::too_many_arguments)]
-fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: u32, base: &str, sort: bool, overwrite: bool, paused: bool) {
+pub(crate) fn send_adds(tx: &Sender<Cmd>, urls: Vec<String>, name: &Option<String>, conns: u32, base: &str, sort: bool, overwrite: bool, paused: bool) {
     let mut groups: Vec<(String, Vec<String>)> = vec![];
     for u in urls {
         let file = name.clone().unwrap_or_else(|| guess_name(&u));
@@ -1581,13 +1581,13 @@ fn video_status(ui: &AppWindow) {
     });
 }
 
-fn saved_video_opts() -> video::Opts {
+pub(crate) fn saved_video_opts() -> video::Opts {
     SETTINGS.with(|s| {
         s.borrow().as_ref().and_then(|(s, _)| s.borrow().get("video").and_then(|v| v.as_str()).map(video::Opts::decode)).unwrap_or_default()
     })
 }
 
-fn save_video_opts(o: &video::Opts) {
+pub(crate) fn save_video_opts(o: &video::Opts) {
     SETTINGS.with(|s| {
         if let Some((s, dir)) = s.borrow().as_ref() {
             let mut s = s.borrow_mut();
@@ -1677,40 +1677,10 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
         return;
     }
     let o = saved_video_opts();
-    let mut quals = vec![tr("Best", "La mejor")];
-    let mut sizes = vec![if p.best > 0 { format!("≈ {}", human(p.best)) } else { String::new() }];
-    let mut pick = 0;
-    for (h, sz) in p.heights.iter().filter(|(h, _)| *h >= 144) {
-        quals.push(format!("{h}p"));
-        sizes.push(if *sz > 0 { format!("≈ {}", human(*sz)) } else { String::new() });
-        if o.height == *h {
-            pick = quals.len() - 1;
-        }
-    }
-    // Long lists don't fit: the best and the usual heights.
-    if quals.len() > 7 {
-        let keep: Vec<usize> = (0..quals.len()).filter(|&i| i == 0 || ["2160p", "1440p", "1080p", "720p", "480p", "360p"].contains(&quals[i].as_str())).collect();
-        let picked = quals[pick].clone();
-        quals = keep.iter().map(|&i| quals[i].clone()).collect();
-        sizes = keep.iter().map(|&i| sizes[i].clone()).collect();
-        pick = quals.iter().position(|q| *q == picked).unwrap_or(0);
-    }
-    let mut info = vec![];
-    // yt-dlp's extractor names: "YoutubeTab" → "YouTube".
-    let site = p.site.trim_end_matches("Tab").trim_end_matches("Playlist");
-    if !site.is_empty() && site != "Generic" {
-        info.push(if site.eq_ignore_ascii_case("youtube") { "YouTube".to_string() } else { site.to_string() });
-    }
-    if p.entries.is_empty() {
-        let d = duration_text(p.duration);
-        if !d.is_empty() {
-            info.push(d);
-        }
-    } else {
-        info.push(format!("{} {}", p.entries.len(), tr("videos", "vídeos")));
-    }
+    let (quals, sizes, pick) = quality_lists(&p, &o);
+    let info = video_info(&p);
     ui.set_vd_title(if p.title.is_empty() { p.url.clone() } else { p.title.clone() }.into());
-    ui.set_vd_info(info.join("  ·  ").into());
+    ui.set_vd_info(info.into());
     ui.set_vd_qualities(ModelRc::new(VecModel::from(quals.into_iter().map(SharedString::from).collect::<Vec<_>>())));
     ui.set_vd_sizes(ModelRc::new(VecModel::from(sizes.into_iter().map(SharedString::from).collect::<Vec<_>>())));
     ui.set_vd_quality(pick as i32);
@@ -1734,6 +1704,49 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
             cur.1 = Some(p);
         }
     });
+}
+
+/// The qualities to offer for what yt-dlp found (labels, sizes, the one
+/// picked by the saved options).
+pub(crate) fn quality_lists(p: &video::Probe, o: &video::Opts) -> (Vec<String>, Vec<String>, usize) {
+    let mut quals = vec![tr("Best", "La mejor")];
+    let mut sizes = vec![if p.best > 0 { format!("≈ {}", human(p.best)) } else { String::new() }];
+    let mut pick = 0;
+    for (h, sz) in p.heights.iter().filter(|(h, _)| *h >= 144) {
+        quals.push(format!("{h}p"));
+        sizes.push(if *sz > 0 { format!("≈ {}", human(*sz)) } else { String::new() });
+        if o.height == *h {
+            pick = quals.len() - 1;
+        }
+    }
+    // Long lists don't fit: the best and the usual heights.
+    if quals.len() > 7 {
+        let keep: Vec<usize> = (0..quals.len()).filter(|&i| i == 0 || ["2160p", "1440p", "1080p", "720p", "480p", "360p"].contains(&quals[i].as_str())).collect();
+        let picked = quals[pick].clone();
+        quals = keep.iter().map(|&i| quals[i].clone()).collect();
+        sizes = keep.iter().map(|&i| sizes[i].clone()).collect();
+        pick = quals.iter().position(|q| *q == picked).unwrap_or(0);
+    }
+    (quals, sizes, pick)
+}
+
+/// "YouTube  ·  3:12" (or the playlist's size).
+pub(crate) fn video_info(p: &video::Probe) -> String {
+    let mut info = vec![];
+    // yt-dlp's extractor names: "YoutubeTab" → "YouTube".
+    let site = p.site.trim_end_matches("Tab").trim_end_matches("Playlist");
+    if !site.is_empty() && site != "Generic" {
+        info.push(if site.eq_ignore_ascii_case("youtube") { "YouTube".to_string() } else { site.to_string() });
+    }
+    if p.entries.is_empty() {
+        let d = duration_text(p.duration);
+        if !d.is_empty() {
+            info.push(d);
+        }
+    } else {
+        info.push(format!("{} {}", p.entries.len(), tr("videos", "vídeos")));
+    }
+    info.join("  ·  ")
 }
 
 /// The link goes on as a normal download (not a video page, or the user
@@ -1821,7 +1834,7 @@ fn preset_key(audio: bool) -> &'static str {
     if audio { "audio_preset" } else { "video_preset" }
 }
 
-fn preset_text(o: &video::Opts) -> String {
+pub(crate) fn preset_text(o: &video::Opts) -> String {
     if o.audio {
         return o.container.to_uppercase();
     }
@@ -1844,12 +1857,12 @@ fn preset_saved(s: &serde_json::Value, audio: bool) -> String {
     if p.is_empty() || video::Opts::decode(&p).audio == audio { p } else { String::new() }
 }
 
-fn video_preset(audio: bool) -> Option<video::Opts> {
+pub(crate) fn video_preset(audio: bool) -> Option<video::Opts> {
     let p = SETTINGS.with(|s| s.borrow().as_ref().map(|(s, _)| preset_saved(&s.borrow(), audio))).unwrap_or_default();
     Some(p).filter(|p| !p.is_empty()).map(|p| video::Opts::decode(&p))
 }
 
-fn save_video_preset(audio: bool, p: &str) {
+pub(crate) fn save_video_preset(audio: bool, p: &str) {
     SETTINGS.with(|s| {
         if let Some((s, dir)) = s.borrow().as_ref() {
             let mut s = s.borrow_mut();
@@ -1888,7 +1901,7 @@ fn preset_picked(pick: i32, audio: bool) -> Option<String> {
 
 /// A tab's title without the site's name and the unread count:
 /// "(3) Song - YouTube" → "Song".
-fn tab_title(t: &str) -> String {
+pub(crate) fn tab_title(t: &str) -> String {
     let mut t = t.trim();
     if t.starts_with('(') {
         if let Some(i) = t.find(") ") {
@@ -1905,11 +1918,6 @@ fn tab_title(t: &str) -> String {
     t.trim().to_string()
 }
 
-/// A playlist link: the dialog asks which videos, preset or not.
-fn playlist_link(u: &str) -> bool {
-    let l = u.to_ascii_lowercase();
-    l.contains("/playlist") || l.contains("/sets/") || (l.contains("list=") && !l.contains("v="))
-}
 
 fn on_browser_add(add: browser::BrowserAdd) {
     APP_CTX.with(|a| {
@@ -1921,26 +1929,21 @@ fn on_browser_add(add: browser::BrowserAdd) {
         // "Download video with Ferry" in the extension: the video dialog.
         if add.video {
             let sort = SORT_FOLDERS.with(|c| c.get()) && ui.get_default_dir().as_str() == dir;
-            // A preset: it starts right away, Ferry stays where it is.
-            let mut urls = add.urls.clone();
-            if let Some(o) = add.audio.and_then(video_preset).filter(|_| video::installed()) {
-                let quick: Vec<String>;
-                (quick, urls) = urls.into_iter().partition(|u| !playlist_link(u));
-                let _ = sort;
-                for u in quick {
-                    // Where to save it, in the same window as other downloads;
-                    // then the progress window.
-                    let title = match video::cached(&u) {
+            // Ferry's extension: a small window asks video or audio (and
+            // the quality, without a preset), like Add download does.
+            if video::installed() {
+                let conns = ui.get_default_conns().clamp(1, 16) as u32;
+                for u in &add.urls {
+                    let title = match video::cached(u) {
                         Some(p) if !p.title.is_empty() => p.title,
                         _ if !add.title.is_empty() => tab_title(&add.title),
-                        _ => aria2::name_from_url(&u),
+                        _ => aria2::name_from_url(u),
                     };
-                    popup::confirm_video(u, title, dir.clone(), o.clone(), tx.clone());
+                    popup::video_window(u.clone(), title, dir.clone(), add.audio, conns, tx.clone());
                 }
-                if urls.is_empty() {
-                    return;
-                }
+                return;
             }
+            let urls = add.urls.clone();
             show_window(&ui);
             if !video::installed() {
                 ui.invoke_open_settings();
@@ -1973,7 +1976,7 @@ fn on_browser_add(add: browser::BrowserAdd) {
 }
 
 /// Native folder picker; returns `current` when cancelled.
-fn pick_folder(current: SharedString) -> SharedString {
+pub(crate) fn pick_folder(current: SharedString) -> SharedString {
     let mut d = rfd::FileDialog::new().set_title("Ferry");
     if !current.is_empty() {
         d = d.set_directory(current.as_str());

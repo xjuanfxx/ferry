@@ -203,11 +203,6 @@ api.runtime.onInstalled.addListener(() => {
     api.contextMenus.create({
       id: "ferry-video",
       title: es ? "Descargar vídeo con Ferry" : "Download video with Ferry",
-      contexts: ["page", "video", "link", "frame"],
-    });
-    api.contextMenus.create({
-      id: "ferry-audio",
-      title: es ? "Descargar audio con Ferry" : "Download audio with Ferry",
       contexts: ["page", "video", "audio", "link", "frame"],
     });
   });
@@ -215,12 +210,11 @@ api.runtime.onInstalled.addListener(() => {
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
   const page = info.pageUrl || tab?.url || "";
-  if (info.menuItemId === "ferry-video" || info.menuItemId === "ferry-audio") {
+  if (info.menuItemId === "ferry-video") {
     // A link to a video page, a <video> with a real address (not blob:),
     // or else the page (or frame) itself.
     const url = [info.linkUrl, info.srcUrl, info.frameUrl, page].find(catchable);
-    const kind = info.menuItemId === "ferry-audio" ? "audio" : "video";
-    if (url) await sendVideo(url, page, url === page ? tab?.title || "" : "", kind);
+    if (url) await sendVideo(url, page, url === page ? tab?.title || "" : "");
     return;
   }
   const url = info.linkUrl || info.srcUrl;

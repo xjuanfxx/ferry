@@ -1,5 +1,6 @@
 // Ferry: a small "Download" button over videos on any page (while the
-// pointer is over one); a click on it asks "Video | Audio". It sends the page
+// pointer is over one); a click opens Ferry's small "Download video" window
+// (video or audio, then the preset or the quality). It sends the page
 // (or the embedded player) to Ferry: its preset for that choice, or the
 // quality dialog. Off in the popup.
 (() => {
@@ -8,8 +9,8 @@
   const api = globalThis.browser ?? globalThis.chrome;
   const es = (navigator.language || "").toLowerCase().startsWith("es");
   const T = es
-    ? { video: "Vídeo", audio: "Audio", sent: "Enviado a Ferry", off: "Ferry no está abierto", tip: "Descargar este vídeo con Ferry" }
-    : { video: "Video", audio: "Audio", sent: "Sent to Ferry", off: "Ferry isn't open", tip: "Download this video with Ferry" };
+    ? { sent: "Enviado a Ferry", off: "Ferry no está abierto", tip: "Descargar este vídeo con Ferry" }
+    : { sent: "Sent to Ferry", off: "Ferry isn't open", tip: "Download this video with Ferry" };
 
   let enabled = true;
   api.storage.local.get("overlay").then((v) => (enabled = v.overlay ?? true)).catch(() => {});
@@ -47,28 +48,15 @@
         opacity: 0; transform: translate3d(6px, 0, 0); pointer-events: none;
         transition: opacity .12s ease-out, transform .12s ease-out; will-change: opacity, transform;
       }
-      .w.open .t, .w.busy .t { opacity: 1; transform: none; pointer-events: auto; }
-      .t { padding: 0 3px; gap: 2px; }
-      .k { all: initial; font: inherit; color: #ededef; cursor: pointer; height: 20px; padding: 0 9px; border-radius: 10px; display: flex; align-items: center; }
-      .k:hover { background: #e8b26a; color: #17130c; }
-      .m { display: none; padding: 0 7px; }
-      .w.busy .k { display: none; }
-      .w.busy .m { display: block; }
-    </style><div class="w"><span class="t"><button class="k" data-k="video"></button><button class="k" data-k="audio"></button><span class="m"></span></span><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span></button></div>`;
+      .w.busy .t { opacity: 1; transform: none; pointer-events: auto; }
+      .t { padding: 0 3px; }
+      .m { padding: 0 7px; }
+    </style><div class="w"><span class="t"><span class="m"></span></span><button title="${T.tip}"><span class="ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3.5 13.5h9"/></svg></span></button></div>`;
     btn = root.querySelector(".w");
     label = root.querySelector(".m");
-    for (const k of root.querySelectorAll(".k")) {
-      k.textContent = T[k.dataset.k];
-      k.title = T.tip;
-      k.addEventListener("click", (e) => send(e, k.dataset.k));
-    }
     btn.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-    // The round button opens (or closes) the choice: video or audio.
-    root.querySelector("button:not(.k)").addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!busy) btn.classList.toggle("open");
-    });
+    // Ferry asks video or audio in its own window.
+    root.querySelector("button").addEventListener("click", (e) => send(e, ""));
     (document.body || document.documentElement).appendChild(host);
   }
 
@@ -79,7 +67,6 @@
   function hide() {
     if (host && !busy) {
       host.style.display = "none";
-      btn.classList.remove("open");
     }
     current = null;
   }
@@ -163,16 +150,12 @@
   addEventListener("wheel", () => !busy && hide(), { passive: true });
   addEventListener("resize", () => !busy && hide(), { passive: true });
   document.addEventListener("fullscreenchange", hide);
-  // The choice closes on a click elsewhere, or Esc.
-  document.addEventListener("click", (e) => btn && e.target !== host && btn.classList.remove("open"), true);
-  document.addEventListener("keydown", (e) => e.key === "Escape" && btn && btn.classList.remove("open"), true);
 
   async function send(e, kind) {
     e.preventDefault();
     e.stopPropagation();
     if (busy) return;
     busy = true;
-    btn.classList.remove("open");
     // The page itself (yt-dlp knows the site), or the embedded player with
     // the page it sits in.
     const { url, referrer } = where();

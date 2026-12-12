@@ -919,5 +919,23 @@ msgstr "El navegador los descarga él mismo, como si Ferry no estuviera."
 msgid "WHEN YOU DOWNLOAD ONLY THE AUDIO"
 msgstr "AL DESCARGAR SOLO EL AUDIO"
 
-msgid "In the browser, the button over videos, the popup and the right-click menu ask for Video or Audio; with a choice other than “Ask every time” the download starts right away (playlists still ask). Links pasted in Ferry show the dialog."
-msgstr "En el navegador, el botón sobre los vídeos, el popup y el clic derecho preguntan Vídeo o Audio; con una opción distinta de «Preguntar cada vez» la descarga empieza al momento (las listas siguen preguntando). Los enlaces pegados en Ferry muestran el diálogo."
+msgid "From the browser, a small window asks Video or Audio. With a preset for it, it only asks where to save; with “Ask every time”, it also shows the qualities. Links pasted in Ferry show the full dialog."
+msgstr "Desde el navegador, una ventana pequeña pregunta Vídeo o Audio. Con un preset, solo pregunta dónde guardar; con «Preguntar cada vez», también muestra las calidades. Los enlaces pegados en Ferry muestran el diálogo completo."
+
+msgid "Preset"
+msgstr "Preset"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Looking at the page…"
+msgstr "Mirando la página…"
+
+msgid "Save in the Video folder"
+msgstr "Guardar en la carpeta Vídeo"
+
+msgid "Save in the Music folder"
+msgstr "Guardar en la carpeta Música"
+
+msgid "Name (the video's title if empty)"
+msgstr "Nombre (el título del vídeo si se deja vacío)"

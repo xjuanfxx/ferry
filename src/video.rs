@@ -461,9 +461,12 @@ pub fn probe(url: &str) -> Result<Probe, String> {
     let formats = v.get("formats").and_then(|f| f.as_array()).cloned().unwrap_or_default();
     let size = |f: &serde_json::Value| num(f, "filesize").max(num(f, "filesize_approx"));
     let has = |f: &serde_json::Value, k: &str| f.get(k).and_then(|x| x.as_str()).is_some_and(|c| c != "none");
-    p.audio = formats.iter().filter(|f| has(f, "acodec") && !has(f, "vcodec")).map(size).max().unwrap_or(0);
+    // Some sites (archive.org) don't say the codec: a video extension or a
+    // height is video too.
+    let is_video = |f: &serde_json::Value| has(f, "vcodec") || has(f, "video_ext") || num(f, "height") > 0;
+    p.audio = formats.iter().filter(|f| has(f, "acodec") && !is_video(f)).map(size).max().unwrap_or(0);
     let mut by_h: HashMap<u32, u64> = HashMap::new();
-    for f in formats.iter().filter(|f| has(f, "vcodec")) {
+    for f in formats.iter().filter(|f| is_video(f)) {
         let h = num(f, "height") as u32;
         if h == 0 {
             continue;
@@ -480,7 +483,7 @@ pub fn probe(url: &str) -> Result<Probe, String> {
         p.subs = subs.keys().filter(|k| *k != "live_chat").cloned().collect();
         p.subs.sort();
     }
-    p.audio_only = !formats.is_empty() && !formats.iter().any(|f| has(f, "vcodec"));
+    p.audio_only = !formats.is_empty() && !formats.iter().any(|f| is_video(f));
     // A plain file the generic extractor found is no video page.
     let video = formats.iter().any(|f| has(f, "vcodec") || has(f, "acodec")) || !p.heights.is_empty() || p.site != "Generic";
     if !video || formats.is_empty() {

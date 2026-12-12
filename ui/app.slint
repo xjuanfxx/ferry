@@ -2465,7 +2465,7 @@ component SettingsDialog inherits Modal {
                                 clicked => { root.aud-preset = i; }
                             }
                             Text {
-                                text: @tr("In the browser, the button over videos, the popup and the right-click menu ask for Video or Audio; with a choice other than “Ask every time” the download starts right away (playlists still ask). Links pasted in Ferry show the dialog.");
+                                text: @tr("From the browser, a small window asks Video or Audio. With a preset for it, it only asks where to save; with “Ask every time”, it also shows the qualities. Links pasted in Ferry show the full dialog.");
                                 wrap: word-wrap;
                                 font-size: 12px;
                                 color: Theme.faint;
@@ -4556,6 +4556,160 @@ export component AddWindow inherits Window {
                     // Like ABDM: what to do on the left, Cancel on its own on the right.
                     Btn { height: 32px; ghost: true; icon: "\u{E710}"; text: @tr("Add paused"); clicked => { root.add(); } }
                     Btn { height: 32px; primary: true; icon: "\u{E896}"; text: @tr("Download"); clicked => { root.download(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { height: 32px; text: @tr("Cancel"); clicked => { root.cancel(); } }
+                }
+            }
+        }
+    }
+}
+
+// "Download video" from the browser's button: a small window like Add
+// download. Video or audio first; a preset for it goes straight to where
+// to save, else the qualities yt-dlp found (asked while the window shows).
+export component VideoAddWindow inherits Window {
+    title: root.name != "" ? root.name + " — Ferry" : "Ferry";
+    icon: @image-url("../assets/logo-256.png");
+    no-frame: true;
+    property <bool> pinned: true;
+    always-on-top: root.pinned;
+    Timer { interval: 1200ms; running: root.pinned; triggered => { root.pinned = false; } }
+    width: 480px;
+    height: main.preferred-height;
+    background: Theme.bg;
+    in-out property <string> url;
+    in property <string> name;
+    in property <string> info;
+    // 0 = video, 1 = audio only.
+    in-out property <int> kind;
+    in property <bool> has-video: true;
+    // The preset of each (empty: ask every time); "Change" shows the options.
+    in property <string> video-preset;
+    in property <string> audio-preset;
+    in-out property <bool> custom;
+    property <string> preset: root.kind == 0 ? root.video-preset : root.audio-preset;
+    property <bool> manual: root.custom || root.preset == "";
+    // yt-dlp's answer.
+    in property <bool> loading: true;
+    in property <string> error;
+    in property <[string]> qualities;
+    in property <[string]> sizes;
+    in-out property <int> quality;
+    in-out property <int> vfmt;
+    in-out property <int> afmt;
+    in-out property <bool> subs;
+    in property <bool> has-subs;
+    in property <string> audio-size;
+    in property <int> playlist;
+    // Where to save.
+    in-out property <string> folder;
+    in property <[string]> recent-dirs;
+    in-out property <bool> use-category;
+    in-out property <string> filename;
+    in-out property <bool> always;
+    callback browse(string) -> string;
+    callback download();
+    callback add();
+    callback cancel();
+    callback minimize();
+    callback as-file();
+    property <bool> ready: root.error == "" && (!root.manual || !root.loading);
+
+    Rectangle {
+        opacity: 0;
+        init => { self.opacity = 1; fs.focus(); }
+        animate opacity { duration: 160ms; easing: ease-out; }
+        fs := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Escape) { root.cancel(); return accept; }
+                if (e.text == Key.Return && root.ready) { root.download(); return accept; }
+                reject
+            }
+            main := VerticalLayout {
+                padding: 12px;
+                padding-top: 8px;
+                spacing: 9px;
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 8px;
+                    Logo { size: 18px; y: (parent.height - self.height) / 2; }
+                    Text { text: root.has-video ? @tr("Download video") : @tr("Download audio"); font-size: 13px; font-weight: 600; color: Theme.bright; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; CaptionBtn { width: 32px; height: 28px; icon: "\u{E921}"; clicked => { root.minimize(); } } }
+                    VerticalLayout { alignment: center; CaptionBtn { width: 32px; height: 28px; icon: "\u{E8BB}"; close: true; clicked => { root.cancel(); } } }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    Text { text: root.name != "" ? root.name : root.url; font-size: 14px; font-weight: 600; color: Theme.bright; overflow: elide; }
+                    Text {
+                        text: root.loading ? @tr("Looking at the page…") : root.info;
+                        font-size: 12px;
+                        color: Theme.dim;
+                        overflow: elide;
+                    }
+                }
+                if root.error != "" : Text { text: root.error; wrap: word-wrap; font-size: 12.5px; color: Theme.bad; }
+                if root.error == "" : GridLayout {
+                    spacing-horizontal: 10px;
+                    spacing-vertical: 8px;
+                    if root.has-video : Row {
+                        Text { text: @tr("Get"); font-size: 13px; color: Theme.dim; vertical-alignment: center; width: 70px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Segment { options: [@tr("Video"), @tr("Audio only")]; current <=> root.kind; }
+                        }
+                    }
+                    if !root.manual : Row {
+                        Text { text: @tr("Preset"); font-size: 13px; color: Theme.dim; vertical-alignment: center; width: 70px; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: root.preset; font-size: 13px; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            TextBtn { text: @tr("Change"); clicked => { root.custom = true; } }
+                        }
+                    }
+                    if root.manual && root.loading : Row {
+                        Text { text: @tr("Quality"); font-size: 13px; color: Theme.dim; vertical-alignment: center; width: 70px; }
+                        Text { text: @tr("Asking yt-dlp what's on this page…"); font-size: 12.5px; color: Theme.faint; vertical-alignment: center; height: 32px; }
+                    }
+                    if root.manual && !root.loading && root.kind == 0 && root.qualities.length > 1 : Row {
+                        Text { text: @tr("Quality"); font-size: 13px; color: Theme.dim; vertical-alignment: center; width: 70px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 8px;
+                            Segment { options: root.qualities; current <=> root.quality; }
+                            Text { text: root.sizes[root.quality]; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
+                        }
+                    }
+                    if root.manual && !root.loading : Row {
+                        Text { text: @tr("Format"); font-size: 13px; color: Theme.dim; vertical-alignment: center; width: 70px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 8px;
+                            if root.kind == 0 : Segment { options: ["MP4", "MKV"]; current <=> root.vfmt; }
+                            if root.kind == 1 : Segment { options: ["M4A", "MP3", "Opus"]; current <=> root.afmt; }
+                            if root.kind == 1 : Text { text: root.audio-size; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
+                            if root.kind == 0 && root.has-subs : Check { text: @tr("Subtitles"); checked <=> root.subs; }
+                        }
+                    }
+                }
+                if root.error == "" : HorizontalLayout {
+                    height: 26px;
+                    Check { checked <=> root.use-category; text: root.kind == 0 ? @tr("Save in the Video folder") : @tr("Save in the Music folder"); }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if root.error == "" : HorizontalLayout {
+                    spacing: 6px;
+                    Field { height: 32px; icon: "\u{E8B7}"; text <=> root.folder; font-size: 12.5px; }
+                    VerticalLayout { alignment: center; IconBtn { icon: "\u{E838}"; clicked => { root.folder = root.browse(root.folder); } } }
+                    if root.recent-dirs.length > 0 : VerticalLayout { alignment: center; RecentDirs { dirs: root.recent-dirs; list-width: 300px; picked(d) => { root.folder = d; } } }
+                }
+                if root.error == "" && root.playlist == 0 : Field { height: 32px; icon: "\u{E8A5}"; text <=> root.filename; font-size: 12.5px; placeholder: @tr("Name (the video's title if empty)"); }
+                if root.error == "" && root.manual && !root.loading : Check { text: @tr("Download like this from now on, without asking"); checked <=> root.always; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    if root.error == "" : Btn { height: 32px; ghost: true; icon: "\u{E710}"; text: @tr("Add paused"); enabled: root.ready; clicked => { root.add(); } }
+                    if root.error == "" : Btn { height: 32px; primary: true; icon: "\u{E896}"; text: @tr("Download"); enabled: root.ready; clicked => { root.download(); } }
+                    if root.error != "" : TextBtn { text: @tr("Download as a file instead"); clicked => { root.as-file(); } }
                     Rectangle { horizontal-stretch: 1; }
                     Btn { height: 32px; text: @tr("Cancel"); clicked => { root.cancel(); } }
                 }

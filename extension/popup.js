@@ -23,8 +23,7 @@ const T = {
     overlaySub: "“Download” over a video, on hover.",
     videoCap: "Video on this page",
     video: "Download this page's video",
-    videoSub: "Your preset in Ferry, or it asks which quality",
-    audio: "Download only the audio",
+    videoSub: "Ferry asks: video or audio, and the quality",
     stream: (kind) => `${kind} stream`,
     send: "Download",
     sent: "Sent",
@@ -49,8 +48,7 @@ const T = {
     overlaySub: "«Descargar» encima de un vídeo, al pasar el ratón.",
     videoCap: "Vídeo en esta página",
     video: "Descargar el vídeo de esta página",
-    videoSub: "Tu preset de Ferry, o pregunta qué calidad",
-    audio: "Descargar solo el audio",
+    videoSub: "Ferry pregunta: vídeo o audio, y la calidad",
     stream: (kind) => `Stream ${kind}`,
     send: "Descargar",
     sent: "Enviado",
@@ -113,12 +111,10 @@ api.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
     $("video-section").hidden = true;
     return;
   }
-  for (const kind of ["video", "audio"]) {
-    $(kind).addEventListener("click", async () => {
-      await api.runtime.sendMessage({ cmd: "video", url: page, referrer: page, title: tab.title || "", kind }).catch(() => null);
-      window.close();
-    });
-  }
+  $("video").addEventListener("click", async () => {
+    await api.runtime.sendMessage({ cmd: "video", url: page, referrer: page, title: tab.title || "" }).catch(() => null);
+    window.close();
+  });
   const r = await api.runtime.sendMessage({ cmd: "streams", tabId: tab.id }).catch(() => null);
   for (const url of (r && r.streams) || []) {
     const u = new URL(url);

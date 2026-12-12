@@ -5,7 +5,7 @@ use crate::aria2::{Cmd, Item};
 use crate::{human, kind_of, state_of, to_row, AddWindow, DownloadPopup, Theme};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,8 @@ thread_local! {
     static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) };
     /// "Add download" windows waiting for an answer, by id.
     static ASKING: RefCell<Vec<(u64, AddWindow)>> = const { RefCell::new(Vec::new()) };
+    /// "Download video" windows waiting for an answer.
+    static VIDEOS: RefCell<Vec<(u64, crate::VideoAddWindow)>> = const { RefCell::new(Vec::new()) };
     static NEXT_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
 }
 
@@ -133,50 +135,136 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
     ASKING.with(|a| a.borrow_mut().push((id, win)));
 }
 
-/// A video (or its audio) from the browser with a preset: where to save it,
-/// in the same window as other downloads. The Downloads folder unless
-/// "Save in the category folder" (Video or Music) is ticked.
-pub fn confirm_video(url: String, title: String, dir: String, o: crate::video::Opts, tx: Rc<Sender<Cmd>>) {
-    let Ok(win) = AddWindow::new() else { return };
+/// "Download video" from the browser: a small window like Add download.
+/// Video or audio; with a preset for it, only where to save; without, the
+/// qualities yt-dlp finds (asked as the window opens). `audio`: what the
+/// extension asked for, if it did.
+pub fn video_window(url: String, title: String, dir: String, audio: Option<bool>, conns: u32, tx: Rc<Sender<Cmd>>) {
+    use crate::video::{self, Opts, Probe};
+    let Ok(win) = crate::VideoAddWindow::new() else { return };
     win.global::<Theme>().set_light(crate::theme::is_light());
     let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
-    let ext = o.container.clone();
-    let shown = format!("{}.{ext}", crate::video::clean_name(&title));
-    win.set_url(url.into());
-    win.set_filename(shown.clone().into());
+    let saved = crate::saved_video_opts();
+    let label = |a: bool| crate::video_preset(a).map(|o| crate::preset_text(&o)).unwrap_or_default();
+    win.set_url(url.clone().into());
+    win.set_name(title.clone().into());
+    win.set_filename(video::clean_name(&title).into());
     win.set_folder(dir.into());
     win.set_recent_dirs(crate::recent_dirs_model());
     win.set_use_category(false);
-    win.set_size_text(ext.to_uppercase().into());
-    win.on_kind_of(|n| kind_of(n.as_str()));
+    win.set_kind(audio.unwrap_or(false) as i32);
+    win.set_video_preset(label(false).into());
+    win.set_audio_preset(label(true).into());
+    win.set_vfmt(if saved.container == "mkv" { 1 } else { 0 });
+    win.set_afmt(match saved.container.as_str() { "mp3" => 1, "opus" => 2, _ => 0 });
+    win.set_subs(saved.subs);
+    win.set_loading(true);
     win.on_browse(|cur| crate::pick_folder(cur));
-    win.on_recheck(|| {});
-    win.on_show_existing(|| {});
-    win.set_conflict(0);
-    let go = move |w: &AddWindow, paused: bool| {
-        let url = w.get_url().trim().to_string();
-        let folder = w.get_folder().trim().to_string();
-        if url.is_empty() || folder.is_empty() {
-            return;
-        }
-        let typed = w.get_filename().trim().to_string();
-        let mut o = o.clone();
-        let stem = typed.strip_suffix(&format!(".{ext}")).unwrap_or(&typed).to_string();
-        // A name of the user's own: the file gets it (else the site's title).
-        if typed != shown && !crate::video::clean_name(&stem).is_empty() {
-            o.name = crate::video::clean_name(&stem);
-        }
-        let dir = crate::target_dir(&folder, &format!("x.{ext}"), w.get_use_category());
-        crate::remember_dir(&folder);
-        if !paused {
-            expect(std::slice::from_ref(&url));
-        }
-        crate::sound::play(crate::sound::Sound::Ready);
-        let title = if o.name.is_empty() { stem } else { o.name.clone() };
-        match crate::video::cached(&url) {
-            Some(p) if !paused && o.name.is_empty() => crate::send_video(&p, &o, &dir, &[]),
-            _ => {
-                let _ = tx.send(Cmd::AddVideo { url, id: String::new(), title, dir, opts: o.encode(), total: 0, paused });
+    // What yt-dlp found, and the name the window filled in by itself (one
+    // the user typed instead names the file).
+    let found: std::sync::Arc<std::sync::Mutex<Option<Probe>>> = Default::default();
+    let auto = std::sync::Arc::new(std::sync::Mutex::new(video::clean_name(&title)));
+    {
+        let (weak, found, auto, saved) = (win.as_weak(), found.clone(), auto.clone(), saved.clone());
+        let u = url.clone();
+        std::thread::spawn(move || {
+            let r = video::probe_cached(&u);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(w) = weak.upgrade() else { return };
+                w.set_loading(false);
+                match r {
+                    Ok(p) => {
+                        let (quals, sizes, pick) = crate::quality_lists(&p, &saved);
+                        w.set_qualities(slint::ModelRc::new(slint::VecModel::from(quals.into_iter().map(Into::into).collect::<Vec<slint::SharedString>>())));
+                        w.set_sizes(slint::ModelRc::new(slint::VecModel::from(sizes.into_iter().map(Into::into).collect::<Vec<slint::SharedString>>())));
+                        w.set_quality(pick as i32);
+                        w.set_info(crate::video_info(&p).into());
+                        w.set_has_video(!p.audio_only);
+                        if p.audio_only {
+                            w.set_kind(1);
+                        }
+                        w.set_has_subs(!p.subs.is_empty() || !p.entries.is_empty());
+                        w.set_audio_size(if p.audio > 0 { format!("≈ {}", human(p.audio)) } else { String::new() }.into());
+                        w.set_playlist(p.entries.len() as i32);
+                        if !p.title.is_empty() {
+                            w.set_name(p.title.clone().into());
+                            // Still the name the window put: the real title.
+                            if Some(w.get_filename().as_str()) == auto.lock().ok().as_deref().map(String::as_str) {
+                                let n = video::clean_name(&p.title);
+                                w.set_filename(n.clone().into());
+                                if let Ok(mut a) = auto.lock() {
+                                    *a = n;
+                                }
+                            }
+                        }
+                        if let Ok(mut f) = found.lock() {
+                            *f = Some(p);
+                        }
+                    }
+                    Err(e) if e == "no video" || e == "empty playlist" => {
+                        w.set_error(crate::tr("No video found on this page.", "No se encontró ningún vídeo en esta página.").into());
+                    }
+                    Err(e) => w.set_error(e.into()),
+                }
+            });
+        });
+    }
+    let go = {
+        let (found, auto, tx) = (found.clone(), auto.clone(), tx.clone());
+        move |w: &crate::VideoAddWindow, paused: bool| {
+            let url = w.get_url().trim().to_string();
+            let folder = w.get_folder().trim().to_string();
+            if url.is_empty() || folder.is_empty() {
+                return;
+            }
+            let audio = w.get_kind() == 1;
+            let preset = if w.get_custom() { None } else { crate::video_preset(audio) };
+            let mut o = match preset {
+                Some(o) => o,
+                None => {
+                    let label = w.get_qualities().row_data(w.get_quality().max(0) as usize).map(|s| s.to_string()).unwrap_or_default();
+                    let o = Opts {
+                        audio,
+                        height: if audio { 0 } else { label.trim_end_matches('p').parse().unwrap_or(0) },
+                        container: if audio { ["m4a", "mp3", "opus"][w.get_afmt().clamp(0, 2) as usize] } else { ["mp4", "mkv"][w.get_vfmt().clamp(0, 1) as usize] }.to_string(),
+                        subs: !audio && w.get_subs(),
+                        name: String::new(),
+                    };
+                    crate::save_video_opts(&o);
+                    if w.get_always() {
+                        crate::save_video_preset(audio, &o.encode());
+                    }
+                    o
+                }
+            };
+            let typed = video::clean_name(w.get_filename().as_str());
+            if !typed.is_empty() && auto.lock().is_ok_and(|a| typed != *a) {
+                o.name = typed;
+            }
+            let ext = o.container.clone();
+            let dir = crate::target_dir(&folder, &format!("x.{ext}"), w.get_use_category());
+            crate::remember_dir(&folder);
+            let p = found.lock().ok().and_then(|f| f.clone());
+            if !paused {
+                expect(std::slice::from_ref(&url));
+            }
+            crate::sound::play(crate::sound::Sound::Ready);
+            match p {
+                // A playlist: each picked video (all of them).
+                Some(p) if !p.entries.is_empty() => crate::send_video(&p, &o, &dir, &[]),
+                Some(p) if !paused => {
+                    let o2 = o.clone();
+                    if o2.name.is_empty() {
+                        crate::send_video(&p, &o2, &dir, &[]);
+                    } else {
+                        let _ = tx.send(Cmd::AddVideo { url, id: p.id.clone(), title: o2.name.clone(), dir, opts: o2.encode(), total: 0, paused });
+                    }
+                }
+                p => {
+                    let (id, title) = p.map(|p| (p.id, p.title)).unwrap_or_default();
+                    let title = if !o.name.is_empty() { o.name.clone() } else if !title.is_empty() { title } else { w.get_name().to_string() };
+                    let _ = tx.send(Cmd::AddVideo { url, id, title, dir, opts: o.encode(), total: 0, paused });
+                }
             }
         }
     };
@@ -187,7 +275,7 @@ pub fn confirm_video(url: String, title: String, dir: String, o: crate::video::O
             if let Some(w) = weak.upgrade() {
                 go(&w, false);
             }
-            forget(id);
+            forget_video(id);
         });
     }
     {
@@ -196,10 +284,20 @@ pub fn confirm_video(url: String, title: String, dir: String, o: crate::video::O
             if let Some(w) = weak.upgrade() {
                 go(&w, true);
             }
-            forget(id);
+            forget_video(id);
         });
     }
-    win.on_cancel(move || forget(id));
+    {
+        let weak = win.as_weak();
+        win.on_as_file(move || {
+            if let Some(w) = weak.upgrade() {
+                let folder = w.get_folder().trim().to_string();
+                crate::send_adds(&tx, vec![w.get_url().to_string()], &None, conns, &folder, true, false, false);
+            }
+            forget_video(id);
+        });
+    }
+    win.on_cancel(move || forget_video(id));
     {
         let weak = win.as_weak();
         win.on_minimize(move || {
@@ -208,11 +306,47 @@ pub fn confirm_video(url: String, title: String, dir: String, o: crate::video::O
             }
         });
     }
-    center(&win, ASKING.with(|a| a.borrow().len()));
+    let n = ASKING.with(|a| a.borrow().len()) + VIDEOS.with(|v| v.borrow().len());
+    place_center(win.window(), 480.0, 330.0, n);
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
     crate::bring_to_front(win.window());
-    ASKING.with(|a| a.borrow_mut().push((id, win)));
+    VIDEOS.with(|v| v.borrow_mut().push((id, win)));
+}
+
+fn forget_video(id: u64) {
+    VIDEOS.with(|v| {
+        v.borrow_mut().retain(|(i, w)| {
+            if *i == id {
+                let _ = w.hide();
+                false
+            } else {
+                true
+            }
+        })
+    });
+}
+
+/// Puts a window of this logical size in the middle of the work area.
+fn place_center(win: &slint::Window, w: f32, h: f32, nth: usize) {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+        let mut wa: RECT = std::mem::zeroed();
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) == 0 {
+            return;
+        }
+        let s = GetDpiForSystem().max(96) as f32 / 96.0;
+        let (w, h) = (w * s, h * s);
+        let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
+        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
+        let off = (nth % 6) as f32 * 40.0 * s;
+        win.set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
+    }
+    #[cfg(not(windows))]
+    let _ = (win, w, h, nth);
 }
 
 /// Does this download clash with something? (kind, gid in the list, file path)
@@ -346,7 +480,7 @@ pub fn update(items: &[Item]) {
 /// Is a progress popup on screen for this download?
 /// Any popup open (or about to open)? Then the list must keep updating every second.
 pub fn any_open() -> bool {
-    OPEN.with(|o| !o.borrow().is_empty()) || ASKING.with(|a| !a.borrow().is_empty()) || EXPECT.with(|e| !e.borrow().is_empty())
+    OPEN.with(|o| !o.borrow().is_empty()) || ASKING.with(|a| !a.borrow().is_empty()) || VIDEOS.with(|v| !v.borrow().is_empty()) || EXPECT.with(|e| !e.borrow().is_empty())
 }
 
 pub fn showing(gid: &str) -> bool {
