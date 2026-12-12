@@ -60,7 +60,7 @@ or generated). Compatibility: Firefox for desktop only (not Android).
 >
 > Settings (on/off, open Ferry when closed) are kept in Firefox's local extension storage. There is no analytics, tracking or remote server.
 
-**Screenshots** (2 or 3, any size, 1280×800 looks best): the button over a video, the extension's popup, and Ferry's "Download video" window.
+**Screenshots:** `store/ferry-firefox-1.png` (the button over a video), `store/ferry-firefox-2.png` (the popup), `store/ferry-firefox-3.png` (Ferry's "Download video" window), 1280×800. The video frame is Big Buck Bunny (© Blender Foundation, CC BY 3.0).
 
 ## Spanish (Add a localization → Español)
 
