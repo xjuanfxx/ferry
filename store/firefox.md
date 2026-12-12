@@ -60,7 +60,14 @@ or generated). Compatibility: Firefox for desktop only (not Android).
 >
 > Settings (on/off, open Ferry when closed) are kept in Firefox's local extension storage. There is no analytics, tracking or remote server.
 
-**Screenshots:** `store/ferry-firefox-1.png` (the button over a video), `store/ferry-firefox-2.png` (the popup), `store/ferry-firefox-3.png` (Ferry's "Download video" window), 1280×800. The video frame is Big Buck Bunny (© Blender Foundation, CC BY 3.0).
+**Screenshots** (1280×800, in this order, with these captions):
+
+1. `store/ferry-firefox-1.png`: "Downloads you start in Firefox go to Ferry, with the site's cookies, so they're faster and can be resumed." / "Las descargas que empiezas en Firefox van a Ferry, con las cookies del sitio, así son más rápidas y se pueden reanudar."
+2. `store/ferry-firefox-2.png`: "The toolbar popup: catch downloads, open Ferry when it's closed, the button on videos." / "El popup de la barra: capturar descargas, abrir Ferry si está cerrado, el botón en los vídeos."
+3. `store/ferry-firefox-3.png`: "Ferry can also save a page's video: a small button appears over it." / "Ferry también puede guardar el vídeo de una página: aparece un botoncito encima."
+4. `store/ferry-firefox-4.png`: "Choose video or audio and the quality, or let Ferry use your saved preset." / "Elige vídeo o audio y la calidad, o deja que Ferry use tu preset guardado."
+
+The video frame is Big Buck Bunny (© Blender Foundation, CC BY 3.0). The downloads in the first one are from a local test server.
 
 ## Spanish (Add a localization → Español)
 
