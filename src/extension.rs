@@ -161,3 +161,27 @@ pub fn drag(_: &std::path::Path) {}
 pub fn page(b: &Browser) -> &'static str {
     b.page
 }
+
+/// The Firefox extension signed by Mozilla, from this version's release
+/// (checked against its SHA256SUMS.txt), saved next to Ferry's settings.
+/// Firefox keeps a signed extension installed; the unsigned folder only
+/// loads until the browser closes.
+pub fn signed_xpi(data_dir: &std::path::Path) -> Result<PathBuf, String> {
+    const NAME: &str = "ferry-extension-firefox.xpi";
+    let base = format!("https://github.com/{}/releases/download/v{}", crate::update::REPO, env!("CARGO_PKG_VERSION"));
+    let path = data_dir.join(NAME);
+    let part = data_dir.join(format!("{NAME}.part"));
+    let sums = crate::net::fetch(&format!("{base}/SHA256SUMS.txt"), 256 << 10)?;
+    let want = crate::update::checksum_for(&String::from_utf8_lossy(&sums), NAME).ok_or("no signed extension for this version")?;
+    let ok = |p: &std::path::Path| std::fs::read(p).ok().and_then(|d| crate::update::sha256_hex(&d)).as_deref() == Some(want.as_str());
+    if ok(&path) {
+        return Ok(path);
+    }
+    crate::net::download_to(&format!("{base}/{NAME}"), &part, |_| {})?;
+    if !ok(&part) {
+        let _ = std::fs::remove_file(&part);
+        return Err("the download is damaged (checksum mismatch)".into());
+    }
+    std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
+    Ok(path)
+}

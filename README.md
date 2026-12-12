@@ -109,7 +109,7 @@ Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished 
 1. **Download [`Ferry-Setup.exe`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe) and run it.** It installs for your user only, in `%LOCALAPPDATA%\Programs\Ferry`, with no admin rights. Optional extras: a desktop shortcut, start with Windows, and opening `.torrent` files and magnet links.
 2. **Add the browser extension from Ferry:** *Settings → Browser*, then pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page:
    - **Chrome / Edge / Brave / Vivaldi:** turn on *Developer mode*, click *Load unpacked* and paste the folder.
-   - **Firefox:** *Load Temporary Add-on…* and pick `manifest.json` in that folder. It stays until Firefox closes, until the add-on is signed.
+   - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): Ferry gets the extension signed by Mozilla and opens it in the browser; click *Add* and it stays installed. Or download `ferry-extension-firefox.xpi` from the release and drag it onto a Firefox window.
 
 > [!TIP]
 > Prefer no installer? [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) runs from any folder. Keep `ferry.exe`, `aria2-next.exe` and 7-Zip's `7z.exe` and `7z.dll` together. It gets a notice when there's a new version instead of updating itself.

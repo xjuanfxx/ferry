@@ -3276,6 +3276,39 @@ fn main() {
                     ui.set_ext_browser(b);
                     ui.set_ext_ff(ff);
                     ui.set_ext_opened(false);
+                    // Firefox: the signed extension, opened in the browser to
+                    // install it for good; the temporary guide if it can't.
+                    if ff {
+                        ui.set_ext_xpi(1);
+                        let exe = known.and_then(extension::exe);
+                        let dir = dir.clone();
+                        let w = ui.as_weak();
+                        std::thread::spawn(move || {
+                            let got = extension::signed_xpi(&dir);
+                            if let Ok(x) = &got {
+                                if let Some(exe) = &exe {
+                                    let _ = std::process::Command::new(exe).arg(x).spawn();
+                                }
+                            }
+                            let _ = slint::invoke_from_event_loop(move || {
+                                let Some(ui) = w.upgrade() else { return };
+                                if !ui.get_ext_ff() || ui.get_ext_xpi() != 1 {
+                                    return;
+                                }
+                                match got {
+                                    Ok(x) => {
+                                        EXT_DIR.with(|d| *d.borrow_mut() = x.to_string_lossy().to_string());
+                                        ui.set_ext_opened(exe.is_some());
+                                        ui.set_ext_xpi(2);
+                                    }
+                                    Err(e) => {
+                                        eprintln!("signed Firefox extension: {e}");
+                                        ui.set_ext_xpi(3);
+                                    }
+                                }
+                            });
+                        });
+                    }
                 }
                 Err(e) => {
                     ui.set_ext_browser(-1);
@@ -3310,7 +3343,9 @@ fn main() {
             if p.is_empty() {
                 return;
             }
-            if ui.get_ext_ff() {
+            if ui.get_ext_ff() && ui.get_ext_xpi() == 2 {
+                open_in_explorer(format!("/select,\"{p}\""));
+            } else if ui.get_ext_ff() {
                 open_in_explorer(format!("/select,\"{}\"", ui.get_ext_path()));
             } else {
                 open_in_explorer(format!("\"{p}\""));

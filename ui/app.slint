@@ -2030,6 +2030,9 @@ component SettingsDialog inherits Modal {
     in property <int> ext-browser: -1;
     in property <bool> ext-ff;
     in property <bool> ext-opened;
+    // Firefox: the signed extension. 1 getting it, 2 got it (opened in the
+    // browser if Ferry knows where it is), 3 none: the temporary guide.
+    in-out property <int> ext-xpi;
     // The extensions page to paste (Chromium browsers).
     in property <string> ext-page;
     callback ext-copy-page();
@@ -2273,9 +2276,41 @@ component SettingsDialog inherits Modal {
                                     }
                                 }
                             }
-                            // Firefox and its forks: a temporary add-on, loaded
-                            // from manifest.json on about:debugging.
-                            if root.ext-ff : VerticalLayout {
+                            // Firefox and its forks: the extension signed by
+                            // Mozilla, which stays installed.
+                            if root.ext-ff && root.ext-xpi == 1 : HorizontalLayout {
+                                Text { text: @tr("Getting the extension signed by Mozilla…"); font-size: 13px; color: Theme.dim; }
+                            }
+                            if root.ext-ff && root.ext-xpi == 2 : VerticalLayout {
+                                spacing: 12px;
+                                GuideText {
+                                    n: 1;
+                                    text: root.ext-opened
+                                        ? @tr("The browser opened and asks to add Ferry: click “Add”. If it didn't, drag this file onto a browser window:")
+                                        : @tr("Drag this file onto a browser window, then click “Add”:");
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    padding-left: 28px;
+                                    spacing: 10px;
+                                    DragChip { text: "ferry-extension-firefox.xpi"; drag => { root.ext-drag(); } }
+                                    TextBtn { text: @tr("Show"); icon: "\u{E838}"; clicked => { root.ext-folder(); } }
+                                }
+                                Text {
+                                    text: @tr("It stays installed, also after closing the browser. When a Ferry update brings a new extension, add it again from here.");
+                                    wrap: word-wrap;
+                                    font-size: 12px;
+                                    color: Theme.dim;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    TextBtn { text: @tr("Load it temporarily instead"); clicked => { root.ext-xpi = 3; } }
+                                }
+                            }
+                            // No signed one (offline, or an older release): a
+                            // temporary add-on, loaded from manifest.json on
+                            // about:debugging.
+                            if root.ext-ff && root.ext-xpi == 3 : VerticalLayout {
                                 spacing: 16px;
                                 if root.ext-page != "" : HorizontalLayout {
                                     spacing: 14px;
@@ -3448,6 +3483,7 @@ export component AppWindow inherits Window {
     in property <[ExtRow]> ext-rows;
     in property <bool> ext-ff;
     in property <bool> ext-opened;
+    in-out property <int> ext-xpi;
     in property <string> ext-page;
     callback ext-copy-page();
     callback ext-drag();
@@ -4261,6 +4297,7 @@ export component AppWindow inherits Window {
         ext-rows: root.ext-rows;
         ext-ff: root.ext-ff;
         ext-opened: root.ext-opened;
+        ext-xpi <=> root.ext-xpi;
         ext-page: root.ext-page;
         ext-copy-page => { root.ext-copy-page(); }
         ext-drag => { root.ext-drag(); }

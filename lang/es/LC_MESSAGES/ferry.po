@@ -939,3 +939,18 @@ msgstr "Guardar en la carpeta Música"
 
 msgid "Name (the video's title if empty)"
 msgstr "Nombre (el título del vídeo si se deja vacío)"
+
+msgid "Getting the extension signed by Mozilla…"
+msgstr "Obteniendo la extensión firmada por Mozilla…"
+
+msgid "The browser opened and asks to add Ferry: click “Add”. If it didn't, drag this file onto a browser window:"
+msgstr "El navegador se abrió y pregunta si añadir Ferry: haz clic en «Añadir». Si no se abrió, arrastra este archivo a una ventana del navegador:"
+
+msgid "Drag this file onto a browser window, then click “Add”:"
+msgstr "Arrastra este archivo a una ventana del navegador y haz clic en «Añadir»:"
+
+msgid "It stays installed, also after closing the browser. When a Ferry update brings a new extension, add it again from here."
+msgstr "Se queda instalada, también al cerrar el navegador. Cuando una actualización de Ferry traiga una extensión nueva, añádela otra vez desde aquí."
+
+msgid "Load it temporarily instead"
+msgstr "Cargarla de forma temporal"
