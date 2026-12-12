@@ -156,25 +156,37 @@ It's over in seconds and 7-Zip closes when it's done. *Light* is the default: on
 
 The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.md).
 
-**Just shipped**
-- Light, dark or system theme
-- Each debrid service's connection limits respected
-- Light and fast extraction modes, `.tar.gz` and friends, resuming a cut extraction
-- Torrents: keep sharing up to a ratio or time, DHT, PEX, encryption-only, peers and upload in the details
+**Downloads**
+- [x] Multi-connection, resumable downloads that survive restarts
+- [x] Speed limits, a schedule by hours and weekdays, sleep or shut down when done
+- [x] Automatic retries, HTTP and SOCKS5 proxies, checksum checks
+- [x] Categories with their own folders, auto-extraction (ZIP, RAR, 7z, TAR) with saved passwords
+- [ ] Several queues with priorities
+- [ ] More detail per download: connections, segments, server, headers
+- [ ] Export and import the download list
 
-**Next**
-- Video from websites, as an optional add-on (yt-dlp + ffmpeg), streaming video (HLS/DASH) included
-- Export and import the download list
-- Several queues with priorities
-- Folder links (MEGA, 1fichier) and password-protected links
-- More detail per download: connections, segments, server, headers
-- More debrid services: Debrid-Link, Offcloud, LinkSnappy
+**Browser**
+- [x] Extension for Chrome, Edge, Brave, Vivaldi, Opera and Firefox: catches downloads with the site's cookies
+- [x] Opens Ferry in the tray when it's closed; small files or chosen sites can stay with the browser
+- [x] Firefox extension signed by Mozilla and submitted to addons.mozilla.org
+- [ ] The extension in the Chrome Web Store and Edge Add-ons
 
-**Later**
-- A beta update channel and more languages
-- Linux and macOS builds
-- A code-signed `ferry.exe`
-- The extension in the Chrome, Edge and Firefox stores
+**Torrents and debrid**
+- [x] Magnets and `.torrent` files, picking files, seeding up to a ratio or time
+- [x] Real-Debrid, AllDebrid, Premiumize and TorBox, with fallback between them and their limits respected
+- [ ] More debrid services: Debrid-Link, Offcloud, LinkSnappy
+- [ ] Folder links (MEGA, 1fichier) and password-protected links
+
+**Video**
+- [x] Video and audio from websites as an optional add-on (yt-dlp + ffmpeg), streaming video (HLS/DASH) included
+- [x] Quality presets, playlists, a download button over videos
+
+**Polish**
+- [x] Installer, one-click updates, light, dark and system themes
+- [x] English and Spanish
+- [ ] More languages and a beta update channel
+- [ ] A code-signed `ferry.exe`
+- [ ] Linux and macOS builds
 
 ## 💛 Support Ferry
 
