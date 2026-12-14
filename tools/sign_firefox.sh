@@ -34,19 +34,36 @@ if [ ! -f "$out" ]; then
   python "$here/amo_signed.py" "$ver" "$out" || rm -f "$out"
 fi
 
+older=""
 if [ ! -f "$out" ]; then
   channel="${AMO_CHANNEL:-listed}"
   echo "Signing extension $ver with Mozilla ($channel)…"
-  npx --yes web-ext@8 sign \
+  if npx --yes web-ext@8 sign \
     --channel "$channel" \
     --source-dir "$src" \
     --artifacts-dir "$tmp/signed" \
     --api-key "$AMO_JWT_ISSUER" \
     --api-secret "$AMO_JWT_SECRET" \
-    --approval-timeout 1800000
-  cp "$tmp"/signed/*.xpi "$out"
+    --approval-timeout 1800000; then
+    cp "$tmp"/signed/*.xpi "$out"
+  else
+    # Not signed yet (e.g. still in Mozilla's review): the newest signed
+    # extension of an earlier release, so the release always has one that
+    # Firefox keeps installed. Run "Sign Firefox extension" once Mozilla
+    # approves $ver to swap it in.
+    for t in $(gh release list --limit 30 --json tagName -q '.[].tagName'); do
+      [ "$t" = "$tag" ] && continue
+      if gh release download "$t" -p "$name" -D "$tmp/old-$t" 2>/dev/null; then
+        cp "$tmp/old-$t/$name" "$out"
+        older="$(xpi_version "$out") from $t"
+        echo "::warning::Extension $ver isn't signed yet: using $older for now"
+        break
+      fi
+    done
+    [ -f "$out" ] || { echo "no signed extension to use"; exit 1; }
+  fi
 fi
-[ "$(xpi_version "$out")" = "$ver" ] || { echo "signed file has the wrong version"; exit 1; }
+[ -n "$older" ] || [ "$(xpi_version "$out")" = "$ver" ] || { echo "signed file has the wrong version"; exit 1; }
 
 # Into the release, with its line in SHA256SUMS.txt.
 gh release upload "$tag" "$out" --clobber
