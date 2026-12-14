@@ -470,6 +470,8 @@ component Stepper inherits Rectangle {
 
 component Check inherits Rectangle {
     in property <string> text;
+    // Cut the text with "…" when the row is too narrow (long translations).
+    in property <bool> elide;
     in-out property <bool> checked;
     callback toggled(bool);
     height: 26px;
@@ -487,7 +489,14 @@ component Check inherits Rectangle {
             border-color: ta.has-hover ? Theme.border-hover : Theme.border;
             if root.checked : Glyph { text: "\u{E73E}"; font-size: 11.5px; color: Theme.on-accent; }
         }
-        Text { text: root.text; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+        Text {
+            text: root.text;
+            font-size: 14px;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: root.elide ? TextOverflow.elide : TextOverflow.clip;
+            min-width: root.elide ? 40px : self.preferred-width;
+        }
     }
 }
 
@@ -4511,7 +4520,7 @@ export component AddWindow inherits Window {
                         HorizontalLayout {
                             height: 26px;
                             spacing: 10px;
-                            Check { checked <=> root.use-category; text: @tr("Save in the category folder"); }
+                            Check { checked <=> root.use-category; text: @tr("Save in the category folder"); elide: true; }
                             // The category as a tag in its own colour (dimmed when not used).
                             VerticalLayout {
                                 alignment: center;

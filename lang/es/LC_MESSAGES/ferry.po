@@ -344,7 +344,7 @@ msgid "Add paused"
 msgstr "Añadir en pausa"
 
 msgid "Save in the category folder"
-msgstr "Guardar en la carpeta de la categoría"
+msgstr "Guardar en su categoría"
 
 msgid "Unknown size"
 msgstr "Tamaño desconocido"

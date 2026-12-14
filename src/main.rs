@@ -2930,6 +2930,9 @@ fn main() {
     theme::set_mode(settings.get("theme").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
     let scale = system_scale();
     let ui = AppWindow::new().expect("window");
+    // Again now that Slint is running: picked before, its own texts stayed in
+    // Windows' language (only Ferry's messages followed the setting).
+    apply_language(lang);
     ui.global::<Theme>().set_light(theme::is_light());
     {
         // Picked in Settings: shown at once (saved with the rest on OK).
