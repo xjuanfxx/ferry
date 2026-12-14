@@ -252,6 +252,10 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
 - [ ] Más servicios debrid: Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
+- [ ] Debrid: enlaces que nacen rotos y hosters caídos. Visto el 2026-12-13: con ClicknUpload caído en Real-Debrid, el enlace que dio respondía `503` con `X-Error: failed_generation` (su web daba el mismo error) y la fila solo decía «HTTP 503», sin reintentar (las descargas por debrid no se reintentan solas). Plan:
+  - Antes de pedir el enlace, mirar el estado del hoster en el servicio (Real-Debrid: `/hosts/status`) y, si está caído, pasar al siguiente servicio que lo admita.
+  - Con un 5xx en una descarga por debrid, pedir un enlace nuevo y reintentar sola (5 s, 10 s, 20 s…); si sigue fallando, probar el siguiente servicio.
+  - Explicarlo en palabras: «ClicknUpload está caído en Real-Debrid. Prueba más tarde.»
 - [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
 
 ### Fase 6 — Pulido y distribución
