@@ -190,13 +190,24 @@ fn kind_name(k: i32) -> String {
     }
 }
 
+/// Downloaded, and its archive being extracted (or waiting its turn).
+fn extracting(i: &Item) -> bool {
+    i.extract.starts_with("run:")
+}
+
+/// The state for tabs and counters: one still extracting is active.
+fn shown_state(i: &Item) -> i32 {
+    if extracting(i) { 0 } else { state_of(i) }
+}
+
 /// Status tab: 0 all, 1 active, 2 queued/paused, 3 completed, 4 failed.
+/// One still extracting counts as active, not completed.
 fn matches_status(filter: i32, i: &Item) -> bool {
     let st = state_of(i);
     match filter {
-        1 => st == 0,
+        1 => st == 0 || extracting(i),
         2 => st == 1 || st == 2,
-        3 => st == 4,
+        3 => st == 4 && !extracting(i),
         4 => st == 3,
         _ => true,
     }
@@ -676,7 +687,7 @@ fn refresh(ui: &AppWindow) {
             .map(|k| KindCount { kind: *k, count: s.items.iter().filter(|i| kind_of(&i.name) == *k).count() as i32 })
             .collect();
         // Tab counts inside the chosen category.
-        let in_cat = |want: &dyn Fn(i32) -> bool| s.items.iter().filter(|i| matches_category(cat, i) && want(state_of(i))).count() as i32;
+        let in_cat = |want: &dyn Fn(i32) -> bool| s.items.iter().filter(|i| matches_category(cat, i) && want(shown_state(i))).count() as i32;
         ui.set_tab_all(in_cat(&|_| true));
         ui.set_tab_down(in_cat(&|st| st == 0));
         ui.set_tab_queue(in_cat(&|st| st == 1 || st == 2));
@@ -704,7 +715,7 @@ fn refresh(ui: &AppWindow) {
         }
         update_disk(ui, s);
 
-        let count = |p: &dyn Fn(i32) -> bool| s.items.iter().filter(|i| p(state_of(i))).count() as i32;
+        let count = |p: &dyn Fn(i32) -> bool| s.items.iter().filter(|i| p(shown_state(i))).count() as i32;
         let active = count(&|st| st == 0);
         let paused = count(&|st| st == 2);
         let done = count(&|st| st == 4);
@@ -2258,7 +2269,7 @@ thread_local! {
 /// set → a minute's countdown, then sleep or shut down.
 fn check_done(ui: &AppWindow) {
     let busy = ST.with(|s| {
-        s.borrow().as_ref().map(|s| s.items.iter().any(|i| state_of(i) <= 1 || i.error == "retry")).unwrap_or(false)
+        s.borrow().as_ref().map(|s| s.items.iter().any(|i| state_of(i) <= 1 || i.error == "retry" || extracting(i))).unwrap_or(false)
     });
     let was = BUSY.with(|b| b.replace(busy));
     let done = ST.with(|s| s.borrow().as_ref().map(|s| s.items.iter().filter(|i| state_of(i) == 4).count()).unwrap_or(0));
@@ -3882,7 +3893,7 @@ fn main() {
         let tx = tx.clone();
         ui.on_clear_completed(move || {
             let gids: Vec<String> = ST.with(|s| {
-                s.borrow().as_ref().map(|s| s.items.iter().filter(|i| state_of(i) == 4).map(|i| i.gid.clone()).collect()).unwrap_or_default()
+                s.borrow().as_ref().map(|s| s.items.iter().filter(|i| state_of(i) == 4 && !extracting(i)).map(|i| i.gid.clone()).collect()).unwrap_or_default()
             });
             if !gids.is_empty() {
                 let _ = tx.send(Cmd::Remove(gids, false));
