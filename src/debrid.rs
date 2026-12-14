@@ -297,6 +297,9 @@ fn fetch_down(a: &Account) -> Vec<(String, String)> {
 
 /// Is this link's hoster down at that service right now? Its name if so.
 fn hoster_down(a: &Account, host: &str) -> Option<String> {
+    // Several links at once: one asks the service, the others wait for it.
+    static ASKING: Mutex<()> = Mutex::new(());
+    let _one = ASKING.lock();
     let cached = DOWN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&a.svc)).filter(|(_, at)| at.elapsed() < Duration::from_secs(600)).map(|(l, _)| l.clone()));
     let list = match cached {
         Some(l) => l,

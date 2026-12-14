@@ -742,6 +742,11 @@ fn torrent_close(id: u64) {
 /// right away (so its metadata comes while you look) and waits, paused, for
 /// the answer; a .torrent is only added once you say so.
 pub fn torrent_window(url: String, dir: String, conns: u32, tx: Rc<Sender<Cmd>>) {
+    // Already in the list (aria2 would refuse it): show that one instead.
+    if let Some(gid) = crate::torrent_in_list(&url) {
+        crate::show_in_list(&gid);
+        return;
+    }
     let Ok(win) = crate::TorrentAddWindow::new() else { return };
     win.global::<Theme>().set_light(crate::theme::is_light());
     let id = NEXT_ID.with(|n| n.replace(n.get() + 1));

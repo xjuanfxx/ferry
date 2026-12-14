@@ -1985,6 +1985,54 @@ fn on_browser_add(add: browser::BrowserAdd) {
     });
 }
 
+/// A torrent's info hash (40 hex digits, lowercase) from a magnet (hex or
+/// base32) or a .torrent file.
+fn info_hash_of(url: &str) -> Option<String> {
+    let magnet = if torrent::is_file(url) {
+        std::fs::read(torrent::path_of(url)).ok().and_then(|d| torrent::parse(&d))?.magnet
+    } else {
+        url.to_string()
+    };
+    let h = magnet.split(['?', '&']).find_map(|p| p.get(..12).filter(|x| x.eq_ignore_ascii_case("xt=urn:btih:")).map(|_| &p[12..]))?;
+    if h.len() == 40 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(h.to_ascii_lowercase());
+    }
+    if h.len() == 32 {
+        // Base32 (RFC 4648), 5 bits a letter.
+        let mut bits: u64 = 0;
+        let mut n = 0;
+        let mut out = String::new();
+        for c in h.chars() {
+            let v = match c.to_ascii_uppercase() {
+                c @ 'A'..='Z' => c as u64 - 'A' as u64,
+                c @ '2'..='7' => c as u64 - '2' as u64 + 26,
+                _ => return None,
+            };
+            bits = (bits << 5) | v;
+            n += 5;
+            while n >= 8 {
+                n -= 8;
+                out.push_str(&format!("{:02x}", (bits >> n) & 0xff));
+            }
+        }
+        return Some(out);
+    }
+    None
+}
+
+/// The download in the list for this torrent, if it's there and not ended.
+pub(crate) fn torrent_in_list(url: &str) -> Option<String> {
+    let h = info_hash_of(url)?;
+    ST.with(|s| {
+        s.borrow()
+            .as_ref()?
+            .items
+            .iter()
+            .find(|i| i.info_hash.eq_ignore_ascii_case(&h) && !matches!(i.status.as_str(), "complete" | "error" | "removed"))
+            .map(|i| i.gid.clone())
+    })
+}
+
 /// A magnet or a .torrent file on this computer: these get "Add torrent".
 fn torrent_like(u: &str) -> bool {
     u.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("magnet:")) || torrent::is_file(u)
@@ -4455,5 +4503,16 @@ fn main() {
     let _ = tx.send(Cmd::Quit);
     if let Some(w) = worker {
         let _ = w.join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn magnet_info_hash() {
+        let hex = "acb47ba3958759fdf09f36eeb80fe51c45c1abc9";
+        assert_eq!(super::info_hash_of(&format!("magnet:?xt=urn:btih:{}&dn=x", hex.to_uppercase())).as_deref(), Some(hex));
+        assert_eq!(super::info_hash_of("magnet:?dn=x&xt=urn:btih:VS2HXI4VQ5M734E7G3XLQD7FDRC4DK6J").as_deref(), Some(hex));
+        assert_eq!(super::info_hash_of("magnet:?xt=urn:btih:nope"), None);
     }
 }
