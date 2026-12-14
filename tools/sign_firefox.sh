@@ -72,4 +72,4 @@ grep -v "  $name\$" "$tmp/sums/SHA256SUMS.txt" > "$tmp/sums/new.txt" || true
 echo "$(sha256sum "$out" | cut -d' ' -f1)  $name" >> "$tmp/sums/new.txt"
 mv "$tmp/sums/new.txt" "$tmp/sums/SHA256SUMS.txt"
 gh release upload "$tag" "$tmp/sums/SHA256SUMS.txt" --clobber
-echo "Added $name ($ver) to $tag"
+echo "Added $name ($(xpi_version "$out")) to $tag"
