@@ -112,6 +112,9 @@ pub enum Cmd {
     /// The file question for this magnet was dismissed: it stays paused and
     /// isn't asked again.
     SkipPick(String),
+    /// A torrent waiting for its files to be picked goes to this folder
+    /// instead (picked in the "Add torrent" window).
+    SetDir(String, String),
     /// Nothing to do: just poll now (the window was shown again).
     Wake,
     /// A new aria2-next was put in place (engine.rs): restart it once
@@ -165,6 +168,68 @@ static OFFERS: std::sync::Mutex<Vec<(String, Job, Vec<crate::debrid::Link>)>> = 
 
 /// Offers to ask about with the next snapshot (gid, name).
 static ASK_NEXT: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Magnets opened in an "Add torrent" window: their files are always asked
+/// (even just one), since the window also asks where to save them.
+static HELD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn hold_magnet(url: &str) {
+    if let Ok(mut h) = HELD.lock() {
+        if !h.iter().any(|u| u == url) {
+            h.push(url.to_string());
+        }
+    }
+}
+
+pub fn release_magnet(url: &str) {
+    if let Ok(mut h) = HELD.lock() {
+        h.retain(|u| u != url);
+    }
+    if let Ok(mut h) = HELD_GIDS.lock() {
+        h.retain(|x| x.0 != url);
+    }
+}
+
+fn held(url: &str) -> bool {
+    HELD.lock().is_ok_and(|h| h.iter().any(|u| u == url))
+}
+
+/// Every download made for a held magnet so far (magnet, gid): what to take
+/// out if its window is cancelled before the file list comes.
+static HELD_GIDS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn note_held(url: &str, gid: &str) {
+    if held(url) {
+        if let Ok(mut h) = HELD_GIDS.lock() {
+            h.push((url.to_string(), gid.to_string()));
+        }
+    }
+}
+
+/// The downloads made so far for a magnet in an "Add torrent" window.
+pub fn held_gids(url: &str) -> Vec<String> {
+    HELD_GIDS.lock().map(|h| h.iter().filter(|x| x.0 == url).map(|x| x.1.clone()).collect()).unwrap_or_default()
+}
+
+/// Downloads whose files are being asked for a held magnet: (gid, magnet).
+static HELD_PICKS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn note_pick(gid: &str, url: &str) {
+    if held(url) {
+        if let Ok(mut p) = HELD_PICKS.lock() {
+            p.retain(|x| x.0 != gid);
+            p.push((gid.to_string(), url.to_string()));
+        }
+    }
+}
+
+/// The magnet an "Add torrent" window is waiting on, if this file question
+/// is for one.
+pub fn take_held(gid: &str) -> Option<String> {
+    let mut p = HELD_PICKS.lock().ok()?;
+    let i = p.iter().position(|x| x.0 == gid)?;
+    Some(p.remove(i).1)
+}
 
 /// Magnets added with pause-metadata whose files haven't been asked yet (gids).
 static META: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -660,6 +725,7 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
             if let Ok(mut m) = META.lock() {
                 m.push(gid.clone());
             }
+            note_held(url, &gid);
         }
         hist.insert(Rec {
             gid: gid.clone(),
@@ -671,6 +737,7 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
             status: "waiting".into(),
             origin: origin.to_string(),
             ask: meta,
+            tries: if origin.is_empty() { 0 } else { debrid_tries(origin) },
             ..Default::default()
         });
         return Some(gid);
@@ -734,6 +801,7 @@ pub(crate) fn debrid_candidate(url: &str) -> bool {
 fn start_resolve(hist: &mut History, me: &Sender<Cmd>, job: Job) {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let ph = format!("dbr{:013x}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    note_held(&job.url, &ph);
     hist.insert(Rec {
         gid: ph.clone(),
         url: job.url.clone(),
@@ -751,11 +819,27 @@ fn start_resolve(hist: &mut History, me: &Sender<Cmd>, job: Job) {
     resolve_again(me, ph, job);
 }
 
+/// Debrid links being tried again: (hoster link, tries so far, the service
+/// to ask last this time).
+static DEBRID_TRIES: std::sync::Mutex<Vec<(String, u32, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Tries so far for a debrid link being tried again (0 if it isn't).
+fn debrid_tries(origin: &str) -> u32 {
+    DEBRID_TRIES.lock().ok().and_then(|d| d.iter().find(|x| x.0 == origin).map(|x| x.1)).unwrap_or(0)
+}
+
+/// Can this debrid download be tried again with a new link? A hoster's link,
+/// not one file of a torrent (that would bring the whole torrent back).
+fn debrid_retry_ok(r: &Rec) -> bool {
+    !r.origin.is_empty() && r.group.is_empty() && !r.origin.to_ascii_lowercase().starts_with("magnet:") && !crate::torrent::is_file(&r.origin)
+}
+
 /// Asks the services in the background for the link behind `ph`.
 fn resolve_again(me: &Sender<Cmd>, ph: String, job: Job) {
     let me = me.clone();
+    let last = DEBRID_TRIES.lock().ok().and_then(|d| d.iter().find(|x| x.0 == job.url).map(|x| x.2.clone())).unwrap_or_default();
     std::thread::spawn(move || {
-        let outcome = crate::debrid::resolve(&job.url);
+        let outcome = crate::debrid::resolve_with(&job.url, crate::debrid::Svc::from_id(&last));
         let _ = me.send(Cmd::Resolved { ph, job, outcome });
     });
 }
@@ -909,6 +993,7 @@ fn offer(hist: &mut History, ph: String, job: Job, links: Vec<crate::debrid::Lin
         ..Default::default()
     });
     if ask {
+        note_pick(&ph, &job.url);
         if let Ok(mut q) = ASK_NEXT.lock() {
             q.push((ph.clone(), name));
         }
@@ -1058,7 +1143,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         }
                     }
                     let magnet = job.url.to_ascii_lowercase().starts_with("magnet:");
-                    if magnet && job.torrent.is_none() && want.is_empty() && links.len() > 1 {
+                    if magnet && job.torrent.is_none() && want.is_empty() && (links.len() > 1 || held(&job.url)) {
                         // A magnet the service had ready, with several files:
                         // ask which ones first, as for one going peer to peer.
                         // A question dismissed before a restart stays dismissed.
@@ -1073,6 +1158,9 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     }
                 }
                 Outcome::Failed(e) => {
+                    if let Ok(mut d) = DEBRID_TRIES.lock() {
+                        d.retain(|x| x.0 != job.url);
+                    }
                     crate::notify::finished(vec![crate::notify::Notice {
                         gid: ph.clone(),
                         name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out.clone() },
@@ -1359,6 +1447,27 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
             hist.touch();
         }
+        Cmd::SetDir(gid, dir) => {
+            if dir.trim().is_empty() {
+                return;
+            }
+            if hist.get(&gid).is_some_and(|r| r.status == "choosing") {
+                // A debrid service's links: they'll be added in that folder.
+                if let Ok(mut o) = OFFERS.lock() {
+                    for x in o.iter_mut().filter(|x| x.0 == gid) {
+                        x.1.dir = dir.clone();
+                        x.1.sort_base = None;
+                    }
+                }
+            } else {
+                // Peer to peer, paused after its metadata: nothing is written yet.
+                let _ = a.call("aria2.changeOption", vec![json!(gid), json!({"dir": dir.clone()})]);
+            }
+            if let Some(r) = hist.get_mut(&gid) {
+                r.dir = dir;
+            }
+            hist.touch();
+        }
         Cmd::Wake | Cmd::RestartEngine | Cmd::Quit => {}
     }
 }
@@ -1451,11 +1560,27 @@ fn hold(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
 
 /// Failed downloads whose next automatic try is due: add them again, keeping
 /// their place in the list and counting the tries.
-fn retry_due(a: &Aria2, hist: &mut History) {
+fn retry_due(a: &Aria2, hist: &mut History, me: &Sender<Cmd>) {
     let t = now();
     let due: Vec<Rec> = hist.recs.iter().filter(|r| r.retry_at > 0 && r.retry_at <= t && r.status == "error").cloned().collect();
     for r in due {
         hist.remove(&r.gid);
+        if !r.origin.is_empty() {
+            // A debrid link that failed (a 503 while the service makes the
+            // file, say): its old link is likely dead, so ask for a new one,
+            // another service first from the second try on.
+            if let Ok(mut d) = DEBRID_TRIES.lock() {
+                d.retain(|x| x.0 != r.origin);
+                d.push((r.origin.clone(), r.tries + 1, if r.tries >= 1 { r.via.clone() } else { String::new() }));
+            }
+            let mut job = job_of(&r);
+            job.dir = r.dir.clone();
+            let ph = r.gid.clone();
+            hist.insert(Rec { status: "resolving".into(), error: String::new(), retry_at: 0, finished: 0, ..r });
+            resolve_again(me, ph, job);
+            hist.touch();
+            continue;
+        }
         if let Some(gid) = add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin) {
             if let Some(n) = hist.get_mut(&gid) {
                 n.tries = r.tries + 1;
@@ -1642,7 +1767,10 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
                     if files.is_empty() || files.iter().any(|p| p.starts_with("[METADATA]")) {
                         return true; // paused by the user while getting the metadata
                     }
-                    if files.len() > 1 {
+                    if files.len() > 1 || hist.get(g).is_some_and(|r| held(&r.url)) {
+                        if let Some(r) = hist.get(g) {
+                            note_pick(g, &r.url);
+                        }
                         let name = v.pointer("/bittorrent/info/name").and_then(Value::as_str).unwrap_or(&it.name).to_string();
                         pick.push((g.clone(), name));
                     } else {
@@ -1720,11 +1848,15 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
                 && retryable(&it.code)
                 && !refused(&it.error)
                 && !it.torrent
-                && rec.origin.is_empty()
+                && (rec.origin.is_empty() || debrid_retry_ok(rec))
                 && !crate::torrent::is_file(&rec.url)
                 && rec.tries < RETRIES.load(std::sync::atomic::Ordering::Relaxed);
             if again {
                 rec.retry_at = t + (5u64 << rec.tries.min(6));
+            } else if !rec.origin.is_empty() {
+                if let Ok(mut d) = DEBRID_TRIES.lock() {
+                    d.retain(|x| x.0 != rec.origin);
+                }
             }
             if !was_final && !again {
                 ended.push(crate::notify::Notice {
@@ -2077,7 +2209,7 @@ pub fn run_worker(
         }
         hold(&a, &mut hist, &status);
         slots(&a, &mut hist, &status);
-        retry_due(&a, &mut hist);
+        retry_due(&a, &mut hist, &me);
         match a.poll() {
             Ok(snap) => {
                 status = snap.items.iter().map(|i| (i.gid.clone(), i.status.clone())).collect();

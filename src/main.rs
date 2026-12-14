@@ -378,7 +378,7 @@ fn done_text(i: &Item) -> String {
 
 /// Where a download comes from: its debrid service, P2P for a torrent,
 /// nothing for a plain link.
-fn source_of(i: &Item) -> String {
+pub(crate) fn source_of(i: &Item) -> String {
     match crate::debrid::Svc::from_id(&i.via) {
         Some(s) => s.name().to_string(),
         None if i.via == "video" => tr("Video", "Vídeo"),
@@ -1954,6 +1954,17 @@ fn on_browser_add(add: browser::BrowserAdd) {
             queue_videos(&ui, urls.into_iter().map(|url| VideoJob { url, dir: dir.clone(), sort, audio: add.audio }).collect());
             return;
         }
+        // Magnets and .torrent files: an "Add torrent" window each, with
+        // where to save them and which of their files.
+        let conns = ui.get_default_conns().clamp(1, 16) as u32;
+        let (torrents, urls): (Vec<String>, Vec<String>) = add.urls.iter().cloned().partition(|u| torrent_like(u));
+        for u in torrents {
+            popup::torrent_window(u, dir.clone(), conns, tx.clone());
+        }
+        if urls.is_empty() {
+            return;
+        }
+        let add = browser::BrowserAdd { urls, ..add };
         if add.show {
             // A second ferry.exe with links: same as typing them in the link bar.
             show_window(&ui);
@@ -1962,7 +1973,6 @@ fn on_browser_add(add: browser::BrowserAdd) {
         }
         // From the browser: a small window to check the folder and the name.
         // A file that already exists is saved as "name.1.ext", no questions.
-        let conns = ui.get_default_conns().clamp(1, 16) as u32;
         let sort = SORT_FOLDERS.with(|c| c.get());
         if add.urls.len() == 1 {
             let name = if name.is_empty() { guess_name(&add.urls[0]) } else { name };
@@ -1973,6 +1983,11 @@ fn on_browser_add(add: browser::BrowserAdd) {
             send_adds(tx, add.urls, &None, conns, &dir, sort, false, false);
         }
     });
+}
+
+/// A magnet or a .torrent file on this computer: these get "Add torrent".
+fn torrent_like(u: &str) -> bool {
+    u.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("magnet:")) || torrent::is_file(u)
 }
 
 /// Native folder picker; returns `current` when cancelled.
@@ -2453,58 +2468,107 @@ fn open_trees(s: &UiState, rows: &mut [TaskData]) {
 /// Shows FILES as a folder tree in the file list.
 fn render_files() {
     let dir = FILE_DIR.with(|d| d.borrow().clone());
-    let rows: Vec<FileRow> = FILES.with(|f| {
-        let list = &f.borrow().1;
-        let view = FOLDED.with(|fo| {
-            let mut v = vec![];
-            flatten(&file_tree(list, &dir), 0, &fo.borrow(), &mut v);
-            v
-        });
-        let rows = view
-            .iter()
-            .map(|r| match r {
-                FRow::Folder(key, depth) => {
-                    let inside: Vec<&aria2::TFile> = list.iter().filter(|f| under(f, &dir, key)).collect();
-                    let on = inside.iter().filter(|f| f.selected).count();
-                    FileRow {
-                        name: key.rsplit('\\').next().unwrap_or(key).into(),
-                        size: human(inside.iter().map(|f| f.size).sum()).into(),
-                        on: on > 0 && on == inside.len(),
-                        part: on > 0 && on < inside.len(),
-                        folder: true,
-                        open: FOLDED.with(|fo| !fo.borrow().contains(key)),
-                        depth: *depth as i32,
-                    }
-                }
-                FRow::File(i, depth) => {
-                    let f = &list[*i];
-                    let rel = rel_path(f, &dir);
-                    FileRow {
-                        name: rel.rsplit('\\').next().unwrap_or(&rel).into(),
-                        size: human(f.size).into(),
-                        on: f.selected,
-                        part: false,
-                        folder: false,
-                        open: false,
-                        depth: *depth as i32,
-                    }
-                }
-            })
-            .collect();
-        FILE_VIEW.with(|v| *v.borrow_mut() = view);
-        rows
-    });
-    FILE_ROWS.with(|m| {
-        if m.row_count() == rows.len() {
-            for (n, r) in rows.into_iter().enumerate() {
-                if m.row_data(n).as_ref() != Some(&r) {
-                    m.set_row_data(n, r);
+    let (view, rows) = FILES.with(|f| FOLDED.with(|fo| tree_rows(&f.borrow().1, &dir, &fo.borrow())));
+    FILE_VIEW.with(|v| *v.borrow_mut() = view);
+    FILE_ROWS.with(|m| sync_rows(m, rows));
+}
+
+/// A file list as a folder tree (folded folders hidden): what each row is,
+/// and the rows to show.
+fn tree_rows(list: &[aria2::TFile], dir: &str, folded: &HashSet<String>) -> (Vec<FRow>, Vec<FileRow>) {
+    let mut view = vec![];
+    flatten(&file_tree(list, dir), 0, folded, &mut view);
+    let rows = view
+        .iter()
+        .map(|r| match r {
+            FRow::Folder(key, depth) => {
+                let inside: Vec<&aria2::TFile> = list.iter().filter(|f| under(f, dir, key)).collect();
+                let on = inside.iter().filter(|f| f.selected).count();
+                FileRow {
+                    name: key.rsplit('\\').next().unwrap_or(key).into(),
+                    size: human(inside.iter().map(|f| f.size).sum()).into(),
+                    on: on > 0 && on == inside.len(),
+                    part: on > 0 && on < inside.len(),
+                    folder: true,
+                    open: !folded.contains(key),
+                    depth: *depth as i32,
                 }
             }
-        } else {
-            m.set_vec(rows);
+            FRow::File(i, depth) => {
+                let f = &list[*i];
+                let rel = rel_path(f, dir);
+                FileRow {
+                    name: rel.rsplit('\\').next().unwrap_or(&rel).into(),
+                    size: human(f.size).into(),
+                    on: f.selected,
+                    part: false,
+                    folder: false,
+                    open: false,
+                    depth: *depth as i32,
+                }
+            }
+        })
+        .collect();
+    (view, rows)
+}
+
+/// Puts new rows in a list model, touching only the rows that changed.
+fn sync_rows(m: &VecModel<FileRow>, rows: Vec<FileRow>) {
+    if m.row_count() == rows.len() {
+        for (n, r) in rows.into_iter().enumerate() {
+            if m.row_data(n).as_ref() != Some(&r) {
+                m.set_row_data(n, r);
+            }
         }
-    });
+    } else {
+        m.set_vec(rows);
+    }
+}
+
+/// Ticks or unticks row `i` of a tree (a folder: everything in it), or
+/// every file when `i` is None.
+fn tree_toggle(list: &mut [aria2::TFile], view: &[FRow], dir: &str, i: Option<usize>, on: Option<bool>) {
+    match i.map(|i| view.get(i).cloned()) {
+        Some(Some(FRow::File(n, _))) => {
+            if let Some(t) = list.get_mut(n) {
+                t.selected = on.unwrap_or(!t.selected);
+            }
+        }
+        Some(Some(FRow::Folder(key, _))) => {
+            let all = list.iter().filter(|t| under(t, dir, &key)).all(|t| t.selected);
+            for t in list.iter_mut().filter(|t| under(t, dir, &key)) {
+                t.selected = on.unwrap_or(!all);
+            }
+        }
+        None => list.iter_mut().for_each(|t| t.selected = on.unwrap_or(!t.selected)),
+        Some(None) => {}
+    }
+}
+
+/// Folds or unfolds folder row `i` of a tree, or every folder.
+fn tree_fold(list: &[aria2::TFile], view: &[FRow], dir: &str, folded: &mut HashSet<String>, i: Option<usize>, open: bool) {
+    match i {
+        Some(i) => {
+            let Some(FRow::Folder(key, _)) = view.get(i).cloned() else { return };
+            if !folded.remove(&key) {
+                folded.insert(key);
+            }
+        }
+        None => {
+            fn walk(n: &Folder, out: &mut Vec<String>) {
+                for s in &n.folders {
+                    out.push(s.key.clone());
+                    walk(s, out);
+                }
+            }
+            let mut keys = vec![];
+            walk(&file_tree(list, dir), &mut keys);
+            folded.clear();
+            if !open {
+                folded.extend(keys);
+            }
+        }
+    }
 }
 
 /// A new file list: everything unfolded, paths shown under `dir`.
@@ -2551,64 +2615,15 @@ fn open_files(ui: &AppWindow, gid: String, tx: Sender<Cmd>) {
 
 /// Ticks or unticks row `i` (a folder: everything in it), or every file.
 fn files_set(i: Option<usize>, on: Option<bool>) {
-    let row = i.and_then(|i| FILE_VIEW.with(|v| v.borrow().get(i).cloned()));
     let dir = FILE_DIR.with(|d| d.borrow().clone());
-    FILES.with(|f| {
-        let list = &mut f.borrow_mut().1;
-        match row {
-            Some(FRow::File(n, _)) => {
-                if let Some(t) = list.get_mut(n) {
-                    t.selected = on.unwrap_or(!t.selected);
-                }
-            }
-            Some(FRow::Folder(key, _)) => {
-                let all = list.iter().filter(|t| under(t, &dir, &key)).all(|t| t.selected);
-                for t in list.iter_mut().filter(|t| under(t, &dir, &key)) {
-                    t.selected = on.unwrap_or(!all);
-                }
-            }
-            None if i.is_none() => list.iter_mut().for_each(|t| t.selected = on.unwrap_or(!t.selected)),
-            None => {}
-        }
-    });
+    FILE_VIEW.with(|v| FILES.with(|f| tree_toggle(&mut f.borrow_mut().1, &v.borrow(), &dir, i, on)));
     render_files();
 }
 
 /// Folds or unfolds folder row `i`, or every folder.
 fn files_fold(i: Option<usize>, open: bool) {
-    match i {
-        Some(i) => {
-            let Some(FRow::Folder(key, _)) = FILE_VIEW.with(|v| v.borrow().get(i).cloned()) else { return };
-            FOLDED.with(|f| {
-                let mut f = f.borrow_mut();
-                if !f.remove(&key) {
-                    f.insert(key);
-                }
-            });
-        }
-        None => {
-            let dir = FILE_DIR.with(|d| d.borrow().clone());
-            let keys: Vec<String> = FILES.with(|f| {
-                let list = &f.borrow().1;
-                let mut keys = vec![];
-                fn walk(n: &Folder, out: &mut Vec<String>) {
-                    for s in &n.folders {
-                        out.push(s.key.clone());
-                        walk(s, out);
-                    }
-                }
-                walk(&file_tree(list, &dir), &mut keys);
-                keys
-            });
-            FOLDED.with(|f| {
-                let mut f = f.borrow_mut();
-                f.clear();
-                if !open {
-                    f.extend(keys);
-                }
-            });
-        }
-    }
+    let dir = FILE_DIR.with(|d| d.borrow().clone());
+    FILE_VIEW.with(|v| FILES.with(|f| FOLDED.with(|fo| tree_fold(&f.borrow().1, &v.borrow(), &dir, &mut fo.borrow_mut(), i, open))));
     render_files();
 }
 
@@ -3011,6 +3026,11 @@ fn main() {
                                 s.members = snap.members;
                             }
                         });
+                        // Those an "Add torrent" window is waiting for go there.
+                        let pick = match app_tx() {
+                            Some(tx) if !pick.is_empty() => ST.with(|s| popup::take_picks(pick, s.borrow().as_ref().map(|s| &s.items[..]).unwrap_or(&[]), &tx)),
+                            _ => pick,
+                        };
                         if !pick.is_empty() {
                             // A magnet's metadata arrived: ask which files.
                             MAGNET_PICK.with(|q| q.borrow_mut().extend(pick));
@@ -3060,7 +3080,15 @@ fn main() {
             // a moment after start so the list from aria2 has loaded.
             let w = ui.as_weak();
             slint::Timer::single_shot(std::time::Duration::from_millis(1200), move || {
-                if let Some(ui) = w.upgrade() {
+                let Some(ui) = w.upgrade() else { return };
+                // A magnet or .torrent opened with Ferry: "Add torrent".
+                let (torrents, urls): (Vec<String>, Vec<String>) = urls.into_iter().partition(|u| torrent_like(u));
+                if let Some(tx) = APP_CTX.with(|a| a.borrow().as_ref().map(|(_, tx)| tx.clone())) {
+                    for u in torrents {
+                        popup::torrent_window(u, dir.clone(), conns.clamp(1, 16) as u32, tx.clone());
+                    }
+                }
+                if !urls.is_empty() {
                     ui.invoke_add_download(urls.join("\n").into(), "".into(), conns, dir.into());
                 }
             });

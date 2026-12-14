@@ -954,3 +954,24 @@ msgstr "Se queda instalada, también al cerrar el navegador. Cuando una actualiz
 
 msgid "Load it temporarily instead"
 msgstr "Cargarla de forma temporal"
+
+msgid "Add torrent"
+msgstr "Añadir torrent"
+
+msgid "Getting the file list…"
+msgstr "Obteniendo la lista de archivos…"
+
+msgid "It can take a while if the torrent has few sources. You can download everything now or add it paused."
+msgstr "Puede tardar si el torrent tiene pocas fuentes. Puedes descargarlo todo ya o añadirlo en pausa."
+
+msgid "Download all"
+msgstr "Descargar todo"
+
+msgid "1 more download waiting after this one"
+msgstr "1 descarga más en espera después de esta"
+
+msgid "{} more downloads waiting after this one"
+msgstr "{} descargas más en espera después de esta"
+
+msgid "Download all here"
+msgstr "Descargar todas aquí"

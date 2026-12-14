@@ -185,6 +185,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] «Comprobar checksum» ya no sale en un torrent agrupado (es para un solo archivo).
 - [x] Arreglado: Suprimir y luego Enter abría el archivo en vez de confirmar la eliminación.
 - [x] Arreglado: reintentar un archivo de debrid dentro de una carpeta del torrent la anidaba dos veces.
+- [x] Enlaces de debrid que nacen rotos y hosters caídos (visto el 2026-12-13 con ClicknUpload en Real-Debrid: `503` con `X-Error: failed_generation`). Antes de pedir el enlace, Ferry mira si el hoster está caído en el servicio (Real-Debrid: `/hosts/status`; AllDebrid: `/hosts`; se guarda 10 min) y, si lo está, pasa al siguiente servicio que lo admita. Si ninguno puede, la fila lo dice en palabras: «ClicknUpload está caído en Real-Debrid ahora mismo. Prueba más tarde.» Una descarga por debrid que falla por la red o con un 5xx se reintenta sola (5 s, 10 s, 20 s…) con un enlace nuevo, y desde el segundo intento se pregunta antes a los otros servicios. Comprobado con un Real-Debrid de prueba local.
 - [x] Detalles en una ventana baja: si no cabe todo, se esconden la gráfica y la línea de pico/promedio, el nombre queda en dos líneas y las filas se juntan, para que Carpeta y Enlace sigan a la vista.
 - [x] La extensión saluda a Ferry al abrir el navegador y cada minuto, así Ajustes → Navegador la marca conectada sin abrir su ventana (antes, en Chrome, solo al abrirla).
 - [x] Ventanas del navegador (Añadir descarga y progreso): arriba solo al abrirse, luego ventanas normales que el navegador puede tapar. Al terminar, la de progreso tiene «Cerrar».
@@ -217,6 +218,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 ### Fase 3 — Torrents (paridad con Rayburst)
 - [x] Magnets y archivos `.torrent` («Abrir .torrent…» en Nueva descarga, la línea de comandos o doble clic). Se sigue la descarga real después de los metadatos del magnet (`followedBy`), y termina al completarse (sin sembrar, `--seed-time=0`).
 - [x] Selección de archivos dentro del torrent: «Elegir archivos…» en el menú de clic derecho (cuando ya se conocen los archivos). Ferry pausa, cambia `select-file` y reanuda. aria2-next guarda los trozos de lo que no elegiste en un archivo oculto `.<hash>.parts`, que Ferry borra al terminar. Al abrir un `.torrent` con varios archivos, Ferry pregunta antes qué archivos bajar. Con un magnet pregunta en cuanto llegan los metadatos (`--pause-metadata`): la descarga espera en pausa hasta que eliges; si se cancela, se queda en pausa en la lista. Si cierras Ferry sin contestar, vuelve a preguntar al abrirlo. Antes de reanudar un magnet así, Ferry fija `select-file`: aria2-next 3.1 deja colgadas al 100 % (nunca «completadas») las descargas paradas por `pause-metadata` si se reanudan sin cambiarlo.
+- [x] Ventana «Añadir torrent» para magnets y `.torrent` que llegan de fuera de Ferry (navegador, protocolo `magnet:`, doble clic): como «Añadir descarga», con la carpeta (y las recientes), el árbol de archivos con casillas, «Todo» / «Nada», el tamaño de lo elegido y Descargar · Añadir en pausa · Cancelar. Un `.torrent` muestra su lista al momento; un magnet dice «Obteniendo la lista de archivos…» mientras llegan los metadatos (o el servicio debrid contesta) y ofrece «Descargar todo» sin esperar. Si un servicio debrid lo tiene en caché, lo dice («Real-Debrid lo tiene listo»). Cancelar lo quita de la lista. Dentro de la app (Nueva descarga, «Abrir .torrent…») sigue el diálogo de siempre.
 - [x] Panel de detalles: pares conectados, semillas, trackers, subido, ratio y velocidad de subida.
 - [x] Ajustes → Descargas → Torrents: DHT, PEX, solo conexiones cifradas, y seguir compartiendo al terminar hasta un ratio (1–10) o unas horas (0 = sin límite). Mientras comparte, el torrent sale como completado («Compartiendo · ↑ 1,2 MB/s»): se avisa y se extrae al terminar de bajar. Los cambios reinician el motor (las descargas siguen).
 
@@ -244,6 +246,7 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] Al terminar todo: suspender o apagar el equipo (Ajustes → Descargas o menú de la bandeja), una sola vez, con un aviso de 60 s para cancelar.
 - [x] Horario por días de la semana (Lun–Dom). Si la ventana cruza la medianoche, la madrugada cuenta como parte del día en que empezó. La tarjeta dice «En pausa hasta el lun 01:00» si no abre hoy.
 - [x] Categorías automáticas por extensión, con una carpeta por categoría.
+- [x] Varias descargas seguidas del navegador (p. ej. las partes de un archivo grande de Google Drive) ya no abren una ventana cada una: van en cola en la misma ventana «Añadir descarga», que dice cuántas esperan («2 descargas más en espera después de esta») y ofrece «Descargar todas aquí» con la misma carpeta. La X cierra la ventana y descarta las que esperan.
 - [ ] Colas múltiples con prioridad.
 - [x] Proxy HTTP para las descargas (Ajustes → Descargas, `all-proxy` de aria2).
 - [x] Proxy SOCKS5 (`socks5://host:puerto`) y «Usar el proxy de Windows»: lee el proxy manual de Windows (Configuración → Red → Proxy). Los scripts automáticos (PAC) no se pueden usar con aria2.
@@ -252,10 +255,6 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
 - [ ] Más servicios debrid: Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
-- [ ] Debrid: enlaces que nacen rotos y hosters caídos. Visto el 2026-12-13: con ClicknUpload caído en Real-Debrid, el enlace que dio respondía `503` con `X-Error: failed_generation` (su web daba el mismo error) y la fila solo decía «HTTP 503», sin reintentar (las descargas por debrid no se reintentan solas). Plan:
-  - Antes de pedir el enlace, mirar el estado del hoster en el servicio (Real-Debrid: `/hosts/status`) y, si está caído, pasar al siguiente servicio que lo admita.
-  - Con un 5xx en una descarga por debrid, pedir un enlace nuevo y reintentar sola (5 s, 10 s, 20 s…); si sigue fallando, probar el siguiente servicio.
-  - Explicarlo en palabras: «ClicknUpload está caído en Real-Debrid. Prueba más tarde.»
 - [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
 
 ### Fase 6 — Pulido y distribución

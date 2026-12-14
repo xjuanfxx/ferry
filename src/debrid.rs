@@ -256,15 +256,86 @@ fn hosts(a: &Account) -> Vec<String> {
     list
 }
 
+/// Hosters a service says are down right now, by domain (name to show),
+/// asked again after 10 minutes.
+static DOWN: Mutex<Option<HashMap<Svc, (Vec<(String, String)>, Instant)>>> = Mutex::new(None);
+
+/// The hosters a service reports as down: (domain, name). Real-Debrid's
+/// /hosts/status and AllDebrid's /hosts; the others say nothing here
+/// (TorBox leaves hosters that are down out of its list already).
+fn fetch_down(a: &Account) -> Vec<(String, String)> {
+    let mut out = vec![];
+    match a.svc {
+        Svc::RealDebrid => {
+            if let Ok(Value::Object(m)) = call(a, "GET", "/hosts/status", None) {
+                for (domain, h) in m {
+                    if h.get("status").and_then(Value::as_str) == Some("down") {
+                        let name = h.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).unwrap_or(&domain).to_string();
+                        out.push((domain.to_ascii_lowercase(), name));
+                    }
+                }
+            }
+        }
+        Svc::AllDebrid => {
+            if let Ok(v) = call(a, "GET", "/hosts?hostsOnly=true", None) {
+                if let Some(Value::Object(hs)) = v.pointer("/data/hosts") {
+                    for h in hs.values() {
+                        if h.get("status").and_then(Value::as_bool) == Some(false) {
+                            let name = s(h, "name");
+                            for d in h.get("domains").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                                out.push((d.to_ascii_lowercase(), name.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Svc::Premiumize | Svc::TorBox => {}
+    }
+    out
+}
+
+/// Is this link's hoster down at that service right now? Its name if so.
+fn hoster_down(a: &Account, host: &str) -> Option<String> {
+    let cached = DOWN.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&a.svc)).filter(|(_, at)| at.elapsed() < Duration::from_secs(600)).map(|(l, _)| l.clone()));
+    let list = match cached {
+        Some(l) => l,
+        None => {
+            let l = fetch_down(a);
+            if let Ok(mut g) = DOWN.lock() {
+                g.get_or_insert_with(HashMap::new).insert(a.svc, (l.clone(), Instant::now()));
+            }
+            l
+        }
+    };
+    list.into_iter().find(|(d, _)| matches(host, std::slice::from_ref(d))).map(|(_, n)| n)
+}
+
+/// "ClicknUpload is down at Real-Debrid right now. Try again later."
+fn down_message(hoster: &str, svcs: &[Svc]) -> String {
+    let names = svcs.iter().map(|s| s.name()).collect::<Vec<_>>().join(", ");
+    crate::tr(
+        &format!("{hoster} is down at {names} right now. Try again later."),
+        &format!("{hoster} está caído en {names} ahora mismo. Prueba más tarde."),
+    )
+}
+
 /// Turns a hoster link or magnet into direct links. Services are tried in
 /// order, only those that support the link's host, and the next one is asked
 /// when one fails. A magnet that no service has ready (cached) is left to
 /// aria2, peer to peer. Blocking: call it off the UI thread.
-pub fn resolve(url: &str) -> Outcome {
-    let accts = enabled();
+/// `last`: a service to ask only after the others (it just gave a link
+/// that failed).
+pub fn resolve_with(url: &str, last: Option<Svc>) -> Outcome {
+    let mut accts = enabled();
     if accts.is_empty() {
         return Outcome::NotHandled;
     }
+    if let Some(l) = last {
+        accts.sort_by_key(|a| a.svc == l);
+    }
+    // Hosters down at the services that support them: (hoster, services).
+    let mut down: Option<(String, Vec<Svc>)> = None;
     let magnet = url.to_ascii_lowercase().starts_with("magnet:");
     let host = host_of(url);
     let mut errors = vec![];
@@ -274,6 +345,13 @@ pub fn resolve(url: &str) -> Outcome {
     for a in &accts {
         if !magnet && !matches(&host, &hosts(a)) {
             continue;
+        }
+        if !magnet {
+            if let Some(name) = hoster_down(a, &host) {
+                let d = down.get_or_insert((name, vec![]));
+                d.1.push(a.svc);
+                continue;
+            }
         }
         let r = if magnet { magnet_links(a, url) } else { unrestrict(a, url).map(|v| (v, false)) };
         match r {
@@ -288,6 +366,13 @@ pub fn resolve(url: &str) -> Outcome {
     }
     if let Some((v, svc)) = packed {
         return Outcome::Links(v, svc, None);
+    }
+    // Only skipped because the hoster is down: say so plainly.
+    if let Some((name, svcs)) = down {
+        if errors.is_empty() {
+            return Outcome::Failed(down_message(&name, &svcs));
+        }
+        errors.push(down_message(&name, &svcs));
     }
     if errors.is_empty() || magnet {
         if magnet && !errors.is_empty() {
@@ -730,6 +815,8 @@ fn friendly(m: &str) -> String {
     } else if l.contains("too_many") || l.contains("too many") {
         // Real-Debrid's error 21, AllDebrid's LINK_TOO_MANY_DOWNLOADS.
         crate::tr("the service has too many downloads of yours at once; try again when some end", "el servicio tiene demasiadas descargas tuyas a la vez; prueba cuando terminen algunas")
+    } else if l.contains("failed_generation") || l.contains("hoster_unavailable") || l.contains("hoster_not_free") {
+        crate::tr("the file host isn't answering the service right now; try again later", "el servidor del archivo no responde al servicio ahora mismo; prueba más tarde")
     } else if !m.contains(' ') && m.contains('_') {
         // Codes such as "hoster_unavailable" or "LINK_DOWN".
         m.replace('_', " ").to_lowercase()

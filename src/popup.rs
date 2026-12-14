@@ -36,6 +36,32 @@ thread_local! {
     /// "Download video" windows waiting for an answer.
     static VIDEOS: RefCell<Vec<(u64, crate::VideoAddWindow)>> = const { RefCell::new(Vec::new()) };
     static NEXT_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+    /// Browser downloads that came while an "Add download" window was open
+    /// (several parts of one Google Drive file, say): shown one after the
+    /// other in that same window instead of a window each.
+    static QUEUE: RefCell<std::collections::VecDeque<Pending>> = const { RefCell::new(std::collections::VecDeque::new()) };
+}
+
+struct Pending {
+    url: String,
+    name: String,
+    size: u64,
+}
+
+fn size_text(size: u64) -> String {
+    if size > 0 { human(size) } else { crate::tr("Unknown size", "Tamaño desconocido") }
+}
+
+/// Shows the next queued download in this window; false when none is left.
+fn next_queued(w: &AddWindow) -> bool {
+    let Some(p) = QUEUE.with(|q| q.borrow_mut().pop_front()) else { return false };
+    w.set_url(p.url.into());
+    w.set_filename(p.name.into());
+    w.set_size_text(size_text(p.size).into());
+    w.set_choice(0);
+    w.set_more(QUEUE.with(|q| q.borrow().len()) as i32);
+    w.set_conflict(clash(w).0);
+    true
 }
 
 fn forget(id: u64) {
@@ -53,6 +79,12 @@ fn forget(id: u64) {
 
 /// Asks where to save a download from the browser (like ABDM's Add Download).
 pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, conns: u32, tx: Rc<Sender<Cmd>>) {
+    // A window is already asking: this one waits its turn in it.
+    if let Some(w) = ASKING.with(|a| a.borrow().first().map(|(_, w)| w.clone_strong())) {
+        QUEUE.with(|q| q.borrow_mut().push_back(Pending { url, name, size }));
+        w.set_more(QUEUE.with(|q| q.borrow().len()) as i32);
+        return;
+    }
     let Ok(win) = AddWindow::new() else { return };
     win.global::<Theme>().set_light(crate::theme::is_light());
     let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
@@ -61,7 +93,7 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
     win.set_folder(dir.into());
     win.set_recent_dirs(crate::recent_dirs_model());
     win.set_use_category(sort);
-    win.set_size_text(if size > 0 { human(size) } else { crate::tr("Unknown size", "Tamaño desconocido") }.into());
+    win.set_size_text(size_text(size).into());
     win.on_kind_of(|n| kind_of(n.as_str()));
     win.on_browse(|cur| crate::pick_folder(cur));
     {
@@ -99,26 +131,53 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
         crate::send_adds(&tx, vec![url], &name, conns, &folder, w.get_use_category(), overwrite, paused);
     };
     let go = Rc::new(go);
+    // Answered: the next one in the queue, or close.
+    let done = move |w: &AddWindow| {
+        if !next_queued(w) {
+            forget(id);
+        }
+    };
     {
         let (weak, go) = (win.as_weak(), go.clone());
         win.on_download(move || {
-            if let Some(w) = weak.upgrade() {
+            let Some(w) = weak.upgrade() else { return };
+            go(&w, false);
+            done(&w);
+        });
+    }
+    {
+        let (weak, go) = (win.as_weak(), go.clone());
+        win.on_add(move || {
+            let Some(w) = weak.upgrade() else { return };
+            go(&w, true);
+            done(&w);
+        });
+    }
+    {
+        let weak = win.as_weak();
+        win.on_cancel(move || {
+            let Some(w) = weak.upgrade() else { return };
+            done(&w);
+        });
+    }
+    {
+        // This one and every one waiting, in the same folder.
+        let (weak, go) = (win.as_weak(), go.clone());
+        win.on_download_all(move || {
+            let Some(w) = weak.upgrade() else { return };
+            go(&w, false);
+            while next_queued(&w) {
                 go(&w, false);
             }
             forget(id);
         });
     }
     {
-        let (weak, go) = (win.as_weak(), go.clone());
-        win.on_add(move || {
-            if let Some(w) = weak.upgrade() {
-                go(&w, true);
-            }
+        // The window's X: none of them.
+        win.on_close_all(move || {
+            QUEUE.with(|q| q.borrow_mut().clear());
             forget(id);
         });
-    }
-    {
-        win.on_cancel(move || forget(id));
     }
     {
         let weak = win.as_weak();
@@ -480,7 +539,7 @@ pub fn update(items: &[Item]) {
 /// Is a progress popup on screen for this download?
 /// Any popup open (or about to open)? Then the list must keep updating every second.
 pub fn any_open() -> bool {
-    OPEN.with(|o| !o.borrow().is_empty()) || ASKING.with(|a| !a.borrow().is_empty()) || VIDEOS.with(|v| !v.borrow().is_empty()) || EXPECT.with(|e| !e.borrow().is_empty())
+    OPEN.with(|o| !o.borrow().is_empty()) || ASKING.with(|a| !a.borrow().is_empty()) || VIDEOS.with(|v| !v.borrow().is_empty()) || EXPECT.with(|e| !e.borrow().is_empty()) || TORRENTS.with(|t| !t.borrow().is_empty())
 }
 
 pub fn showing(gid: &str) -> bool {
@@ -505,6 +564,7 @@ pub fn retheme() {
     let light = crate::theme::is_light();
     OPEN.with(|o| o.borrow().iter().for_each(|p| p.win.global::<Theme>().set_light(light)));
     ASKING.with(|a| a.borrow().iter().for_each(|(_, w)| w.global::<Theme>().set_light(light)));
+    TORRENTS.with(|t| t.borrow().iter().for_each(|o| o.win.global::<Theme>().set_light(light)));
 }
 
 fn open_popup(i: &Item) {
@@ -589,3 +649,335 @@ fn place(win: &DownloadPopup, slot: usize) {
     let _ = (win, slot);
 }
 
+
+// ---------- "Add torrent": a magnet or .torrent opened from outside ----------
+
+/// The files of an "Add torrent" window, as a folder tree.
+#[derive(Default)]
+struct TTree {
+    list: Vec<crate::aria2::TFile>,
+    /// The download's folder: file paths are shown under it.
+    dir: String,
+    view: Vec<crate::FRow>,
+    folded: std::collections::HashSet<String>,
+    rows: Rc<slint::VecModel<crate::FileRow>>,
+}
+
+impl TTree {
+    fn render(&mut self) {
+        let (view, rows) = crate::tree_rows(&self.list, &self.dir, &self.folded);
+        self.view = view;
+        crate::sync_rows(&self.rows, rows);
+    }
+    fn info(&self) -> String {
+        let on: Vec<&crate::aria2::TFile> = self.list.iter().filter(|f| f.selected).collect();
+        let size = human(on.iter().map(|f| f.size).sum());
+        if self.list.len() == 1 {
+            size
+        } else {
+            crate::tr(&format!("{size} · {} of {} files", on.len(), self.list.len()), &format!("{size} · {} de {} archivos", on.len(), self.list.len()))
+        }
+    }
+}
+
+struct TOpen {
+    id: u64,
+    /// The magnet, or the .torrent's path.
+    url: String,
+    win: crate::TorrentAddWindow,
+    tree: Rc<RefCell<TTree>>,
+    /// A magnet's download once its files are asked (None while they come).
+    gid: Option<String>,
+}
+
+/// A magnet whose window was answered before its file list came.
+enum Later {
+    Start(String),
+    Paused(String),
+    Cancel,
+}
+
+thread_local! {
+    static TORRENTS: RefCell<Vec<TOpen>> = const { RefCell::new(Vec::new()) };
+    static LATER: RefCell<Vec<(String, Later)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Centers a window of this logical size on the screen's work area, each
+/// further one a little lower and to the right.
+fn center_any(win: &slint::Window, w: f32, h: f32, nth: usize) {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+        let mut wa: RECT = std::mem::zeroed();
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) == 0 {
+            return;
+        }
+        let s = GetDpiForSystem().max(96) as f32 / 96.0;
+        let (w, h) = (w * s, h * s);
+        let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
+        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
+        let off = (nth % 6) as f32 * 40.0 * s;
+        win.set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
+    }
+    #[cfg(not(windows))]
+    let _ = (win, w, h, nth);
+}
+
+fn torrent_close(id: u64) {
+    TORRENTS.with(|t| {
+        t.borrow_mut().retain(|o| {
+            if o.id == id {
+                let _ = o.win.hide();
+                false
+            } else {
+                true
+            }
+        })
+    });
+}
+
+/// Opens "Add torrent" for a magnet or a .torrent file. A magnet is added
+/// right away (so its metadata comes while you look) and waits, paused, for
+/// the answer; a .torrent is only added once you say so.
+pub fn torrent_window(url: String, dir: String, conns: u32, tx: Rc<Sender<Cmd>>) {
+    let Ok(win) = crate::TorrentAddWindow::new() else { return };
+    win.global::<Theme>().set_light(crate::theme::is_light());
+    let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
+    let magnet = url.to_ascii_lowercase().starts_with("magnet:");
+    let tree = Rc::new(RefCell::new(TTree::default()));
+    win.set_files(slint::ModelRc::from(tree.borrow().rows.clone()));
+    win.set_folder(dir.clone().into());
+    win.set_recent_dirs(crate::recent_dirs_model());
+    win.on_browse(|cur| crate::pick_folder(cur));
+    if magnet {
+        win.set_name(crate::aria2::name_from_url(&url).into());
+        win.set_loading(true);
+        crate::aria2::hold_magnet(&url);
+        crate::send_adds(&tx, vec![url.clone()], &None, conns, &dir, false, false, false);
+    } else {
+        let t = std::fs::read(crate::torrent::path_of(&url)).ok().and_then(|d| crate::torrent::parse(&d));
+        let Some(t) = t else {
+            // Unreadable: add it as it is and let the engine say what's wrong.
+            crate::send_adds(&tx, vec![url], &None, conns, &dir, false, false, false);
+            return;
+        };
+        let root = if t.files.len() > 1 && !t.name.is_empty() { format!("{}\\", t.name) } else { String::new() };
+        let mut tr = tree.borrow_mut();
+        tr.list = t
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, (p, size))| crate::aria2::TFile { index: i + 1, path: format!("{root}{p}"), size: *size, selected: true })
+            .collect();
+        tr.render();
+        win.set_info(tr.info().into());
+        win.set_folders(tr.view.iter().any(|r| matches!(r, crate::FRow::Folder(..))));
+        win.set_name(t.name.into());
+        win.set_loading(false);
+    }
+    {
+        let (tree, weak) = (tree.clone(), win.as_weak());
+        win.on_toggle(move |i| {
+            let mut t = tree.borrow_mut();
+            let TTree { list, view, dir, .. } = &mut *t;
+            crate::tree_toggle(list, view, dir, Some(i as usize), None);
+            t.render();
+            if let Some(w) = weak.upgrade() {
+                w.set_info(t.info().into());
+            }
+        });
+    }
+    {
+        let (tree, weak) = (tree.clone(), win.as_weak());
+        win.on_all(move |on| {
+            let mut t = tree.borrow_mut();
+            let TTree { list, view, dir, .. } = &mut *t;
+            crate::tree_toggle(list, view, dir, None, Some(on));
+            t.render();
+            if let Some(w) = weak.upgrade() {
+                w.set_info(t.info().into());
+            }
+        });
+    }
+    {
+        let tree = tree.clone();
+        win.on_fold(move |i| {
+            let mut t = tree.borrow_mut();
+            let TTree { list, view, folded, dir, .. } = &mut *t;
+            crate::tree_fold(list, view, dir, folded, Some(i as usize), true);
+            t.render();
+        });
+    }
+    {
+        let tree = tree.clone();
+        win.on_fold_all(move |open| {
+            let mut t = tree.borrow_mut();
+            let TTree { list, view, folded, dir, .. } = &mut *t;
+            crate::tree_fold(list, view, dir, folded, None, open);
+            t.render();
+        });
+    }
+    // Download (paused = false) or Add paused (true).
+    let go = {
+        let (tx, tree, url) = (tx.clone(), tree.clone(), url.clone());
+        Rc::new(move |w: &crate::TorrentAddWindow, paused: bool| {
+            let folder = w.get_folder().trim().to_string();
+            let folder = if folder.is_empty() { dir.clone() } else { folder };
+            crate::remember_dir(&folder);
+            let t = tree.borrow();
+            let idx: Vec<usize> = t.list.iter().filter(|f| f.selected).map(|f| f.index).collect();
+            let all = t.list.iter().all(|f| f.selected);
+            if magnet {
+                let gid = TORRENTS.with(|o| o.borrow().iter().find(|o| o.id == id).and_then(|o| o.gid.clone()));
+                match gid {
+                    Some(gid) => {
+                        crate::aria2::release_magnet(&url);
+                        let _ = tx.send(Cmd::SetDir(gid.clone(), folder));
+                        if paused || idx.is_empty() {
+                            let _ = tx.send(Cmd::SkipPick(gid));
+                        } else {
+                            expect(std::slice::from_ref(&url));
+                            let _ = tx.send(Cmd::StartPicked(gid, if all { vec![] } else { idx }));
+                        }
+                    }
+                    // The list hasn't come yet: everything, once it does.
+                    None => LATER.with(|l| l.borrow_mut().push((url.clone(), if paused { Later::Paused(folder) } else { Later::Start(folder) }))),
+                }
+            } else if !idx.is_empty() {
+                if !all {
+                    let names = t.list.iter().filter(|f| f.selected).map(|f| (f.path.clone(), f.size)).collect();
+                    crate::torrent::set_selection(&crate::torrent::path_of(&url), idx, names);
+                }
+                crate::send_adds(&tx, vec![url.clone()], &None, conns, &folder, false, false, paused);
+            }
+        })
+    };
+    {
+        let (weak, go) = (win.as_weak(), go.clone());
+        win.on_download(move || {
+            if let Some(w) = weak.upgrade() {
+                go(&w, false);
+            }
+            torrent_close(id);
+        });
+    }
+    {
+        let (weak, go) = (win.as_weak(), go.clone());
+        win.on_add(move || {
+            if let Some(w) = weak.upgrade() {
+                go(&w, true);
+            }
+            torrent_close(id);
+        });
+    }
+    {
+        let (tx, url) = (tx.clone(), url.clone());
+        win.on_cancel(move || {
+            if magnet {
+                // Take the magnet back out of the list.
+                let gid = TORRENTS.with(|o| o.borrow().iter().find(|o| o.id == id).and_then(|o| o.gid.clone()));
+                let mut gids: Vec<String> = gid.into_iter().collect();
+                gids.extend(crate::aria2::held_gids(&url));
+                gids.dedup();
+                if !gids.is_empty() {
+                    let _ = tx.send(Cmd::Remove(gids, false));
+                }
+                if TORRENTS.with(|o| o.borrow().iter().any(|o| o.id == id && o.gid.is_none())) {
+                    LATER.with(|l| l.borrow_mut().push((url.clone(), Later::Cancel)));
+                } else {
+                    crate::aria2::release_magnet(&url);
+                }
+            }
+            torrent_close(id);
+        });
+    }
+    {
+        let weak = win.as_weak();
+        win.on_minimize(move || {
+            if let Some(w) = weak.upgrade() {
+                crate::minimize_popup(&w);
+            }
+        });
+    }
+    center_any(win.window(), 560.0, 480.0, TORRENTS.with(|t| t.borrow().len()));
+    let _ = win.show();
+    crate::native_setup(win.as_weak(), true);
+    crate::bring_to_front(win.window());
+    TORRENTS.with(|t| t.borrow_mut().push(TOpen { id, url, win, tree, gid: None }));
+}
+
+/// File questions from the engine: the ones for a magnet an "Add torrent"
+/// window has (or had) are answered here; the rest are returned for the
+/// main window's dialog.
+pub fn take_picks(pick: Vec<(String, String)>, items: &[Item], tx: &Sender<Cmd>) -> Vec<(String, String)> {
+    let mut rest = vec![];
+    for (gid, name) in pick {
+        let Some(url) = crate::aria2::take_held(&gid) else {
+            rest.push((gid, name));
+            continue;
+        };
+        // Answered before the list came.
+        let later = LATER.with(|l| {
+            let mut l = l.borrow_mut();
+            let i = l.iter().position(|x| x.0 == url)?;
+            Some(l.remove(i).1)
+        });
+        if let Some(later) = later {
+            crate::aria2::release_magnet(&url);
+            match later {
+                Later::Start(dir) => {
+                    let _ = tx.send(Cmd::SetDir(gid.clone(), dir));
+                    expect(std::slice::from_ref(&url));
+                    let _ = tx.send(Cmd::StartPicked(gid, vec![]));
+                }
+                Later::Paused(dir) => {
+                    let _ = tx.send(Cmd::SetDir(gid.clone(), dir));
+                    let _ = tx.send(Cmd::SkipPick(gid));
+                }
+                Later::Cancel => {
+                    let _ = tx.send(Cmd::Remove(vec![gid], false));
+                }
+            }
+            continue;
+        }
+        let found = TORRENTS.with(|t| {
+            let mut t = t.borrow_mut();
+            let o = t.iter_mut().find(|o| o.url == url && o.gid.is_none())?;
+            o.gid = Some(gid.clone());
+            if !name.is_empty() {
+                o.win.set_name(name.clone().into());
+            }
+            Some(o.id)
+        });
+        let Some(id) = found else {
+            // The window is gone without an answer: leave it paused in the list.
+            crate::aria2::release_magnet(&url);
+            let _ = tx.send(Cmd::SkipPick(gid));
+            continue;
+        };
+        let (via, dir) = items.iter().find(|i| i.gid == gid).map(|i| (crate::source_of(i), i.dir.clone())).unwrap_or_default();
+        let via = if via == "P2P" { String::new() } else { via };
+        let (stx, srx) = std::sync::mpsc::channel();
+        let _ = tx.send(Cmd::Files(gid.clone(), stx));
+        std::thread::spawn(move || {
+            let list = srx.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some((w, tree)) = TORRENTS.with(|t| t.borrow().iter().find(|o| o.id == id).map(|o| (o.win.clone_strong(), o.tree.clone()))) else { return };
+                let mut t = tree.borrow_mut();
+                t.list = list;
+                t.dir = dir;
+                t.folded.clear();
+                t.render();
+                w.set_info(t.info().into());
+                w.set_folders(t.view.iter().any(|r| matches!(r, crate::FRow::Folder(..))));
+                if !via.is_empty() {
+                    w.set_source(crate::tr(&format!("{via} has it ready"), &format!("{via} lo tiene listo")).into());
+                }
+                w.set_loading(false);
+            });
+        });
+    }
+    rest
+}
