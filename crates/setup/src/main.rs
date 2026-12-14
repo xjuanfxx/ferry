@@ -137,6 +137,11 @@ fn reg_read_default(key: &str) -> Option<String> {
 
 const CLASSES: &str = r"HKCU\Software\Classes";
 const PROGID: &str = "Ferry.Torrent";
+const MAGNET_PROGID: &str = "Ferry.Magnet";
+/// What Windows lists in "Select an app to open this 'magnet' link" and in
+/// Default apps: programs registered with these capabilities.
+const CAPABILITIES: &str = r"Software\Ferry\Capabilities";
+const REGISTERED_APPS: &str = r"HKCU\Software\RegisteredApplications";
 
 /// .torrent files and magnet links: Ferry shows up in "Open with" and takes
 /// over only what no other program handles.
@@ -149,6 +154,17 @@ fn register_torrents(exe: &Path) {
     if reg_read_default(r"HKCR\.torrent").filter(|v| !v.is_empty()).is_none() {
         reg_default(&format!(r"{CLASSES}\.torrent"), PROGID);
     }
+    reg_default(&format!(r"{CLASSES}\{MAGNET_PROGID}"), "URL:Magnet link");
+    reg_add(&format!(r"{CLASSES}\{MAGNET_PROGID}"), "URL Protocol", "REG_SZ", "");
+    reg_default(&format!(r"{CLASSES}\{MAGNET_PROGID}\DefaultIcon"), &format!("{},0", exe.display()));
+    reg_default(&format!(r"{CLASSES}\{MAGNET_PROGID}\shell\open\command"), &open);
+    let caps = format!(r"HKCU\{CAPABILITIES}");
+    reg_add(&caps, "ApplicationName", "REG_SZ", "Ferry");
+    reg_add(&caps, "ApplicationDescription", "REG_SZ", "Download manager for Windows");
+    reg_add(&caps, "ApplicationIcon", "REG_SZ", &format!("{},0", exe.display()));
+    reg_add(&format!(r"{caps}\FileAssociations"), ".torrent", "REG_SZ", PROGID);
+    reg_add(&format!(r"{caps}\URLAssociations"), "magnet", "REG_SZ", MAGNET_PROGID);
+    reg_add(REGISTERED_APPS, "Ferry", "REG_SZ", CAPABILITIES);
     let magnet_taken = reg_read_default(r"HKCR\magnet\shell\open\command").filter(|v| !v.is_empty());
     if magnet_taken.as_deref().is_none_or(|v| v.to_lowercase().contains("ferry.exe")) {
         reg_default(&format!(r"{CLASSES}\magnet"), "URL:Magnet link");
@@ -159,6 +175,9 @@ fn register_torrents(exe: &Path) {
 
 fn unregister_torrents() {
     reg_delete(&format!(r"{CLASSES}\{PROGID}"), None);
+    reg_delete(&format!(r"{CLASSES}\{MAGNET_PROGID}"), None);
+    reg_delete(REGISTERED_APPS, Some("Ferry"));
+    reg_delete(r"HKCU\Software\Ferry", None);
     reg_delete(&format!(r"{CLASSES}\.torrent\OpenWithProgids"), Some(PROGID));
     if reg_read_default(&format!(r"{CLASSES}\.torrent")).as_deref() == Some(PROGID) {
             let _ = cmd("reg").args(["delete", &format!(r"{CLASSES}\.torrent"), "/ve", "/f"]).status();
