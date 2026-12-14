@@ -47,11 +47,15 @@ if [ ! -f "$out" ]; then
     --approval-timeout 1800000; then
     cp "$tmp"/signed/*.xpi "$out"
   else
-    # Not signed yet (e.g. still in Mozilla's review): the newest signed
-    # extension of an earlier release, so the release always has one that
-    # Firefox keeps installed. Run "Sign Firefox extension" once Mozilla
-    # approves $ver to swap it in.
-    for t in $(gh release list --limit 30 --json tagName -q '.[].tagName'); do
+    # Not signed yet (e.g. still in Mozilla's review): the newest version
+    # Mozilla did sign (or else that of an earlier release), so the release
+    # always has one that Firefox keeps installed. Run "Sign Firefox
+    # extension" once Mozilla approves $ver to swap it in.
+    if python "$here/amo_signed.py" --newest "$out"; then
+      older="$(xpi_version "$out") from addons.mozilla.org"
+      echo "::warning::Extension $ver isn't signed yet: using $older for now"
+    fi
+    [ -f "$out" ] || for t in $(gh release list --limit 30 --json tagName -q '.[].tagName'); do
       [ "$t" = "$tag" ] && continue
       if gh release download "$t" -p "$name" -D "$tmp/old-$t" 2>/dev/null; then
         cp "$tmp/old-$t/$name" "$out"

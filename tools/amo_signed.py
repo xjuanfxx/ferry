@@ -1,6 +1,7 @@
 """Downloads a version of the Firefox extension Mozilla already signed.
 
     python tools/amo_signed.py 0.2.3 out.xpi
+    python tools/amo_signed.py --newest out.xpi   (newest signed one, any channel)
 
 Uses AMO_JWT_ISSUER / AMO_JWT_SECRET. Exit 0 with the file written, 1 if
 that version isn't on addons.mozilla.org (or isn't signed yet).
@@ -50,5 +51,27 @@ def main(version, out):
     return 0
 
 
+def newest(out):
+    """The newest version Mozilla has signed (listed or unlisted)."""
+    url = f"{API}/addons/addon/{ADDON}/versions/?filter=all_with_unlisted&page_size=50"
+    try:
+        found = json.loads(get(url)).get("results", [])
+    except urllib.error.HTTPError as e:
+        print(f"no versions from AMO ({e.code})")
+        return 1
+    key = lambda v: [int(x) if x.isdigit() else 0 for x in v.get("version", "").split(".")]
+    for v in sorted(found, key=key, reverse=True):
+        f = v.get("file") or {}
+        if f.get("status") == "public" and f.get("url"):
+            with open(out, "wb") as o:
+                o.write(get(f["url"]))
+            print(f"got signed {v.get('version')} ({v.get('channel')}) from AMO")
+            return 0
+    print("no signed version on AMO")
+    return 1
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--newest":
+        sys.exit(newest(sys.argv[2]))
     sys.exit(main(sys.argv[1], sys.argv[2]))
