@@ -3357,8 +3357,10 @@ fn main() {
                         (true, _) => "about:debugging#/runtime/this-firefox".to_string(),
                         (false, k) => k.map(extension::page).unwrap_or("chrome://extensions").to_string(),
                     };
-                    if let Ok(mut c) = arboard::Clipboard::new() {
-                        let _ = c.set_text(if page.is_empty() { shown.clone() } else { page.clone() });
+                    if !ff {
+                        if let Ok(mut c) = arboard::Clipboard::new() {
+                            let _ = c.set_text(if page.is_empty() { shown.clone() } else { page.clone() });
+                        }
                     }
                     ui.set_ext_page(page.into());
                     ui.set_ext_path(shown.into());
@@ -3366,23 +3368,11 @@ fn main() {
                     ui.set_ext_browser(b);
                     ui.set_ext_ff(ff);
                     ui.set_ext_opened(false);
-                    // Firefox: Ferry's page on addons.mozilla.org, opened in
-                    // that browser (it then keeps the extension up to date);
-                    // the signed file from the release stays as a fallback.
+                    // Firefox: the guide's button opens Ferry's page on
+                    // addons.mozilla.org (see on_ext_open_store); the signed
+                    // file from the release stays as a fallback.
                     if ff {
-                        let exe = known.and_then(extension::exe);
-                        match &exe {
-                            Some(exe) => {
-                                let _ = std::process::Command::new(exe).arg(extension::AMO).spawn();
-                            }
-                            None => {
-                                if let Ok(mut c) = arboard::Clipboard::new() {
-                                    let _ = c.set_text(extension::AMO);
-                                }
-                            }
-                        }
                         ui.set_ext_page(extension::AMO.into());
-                        ui.set_ext_opened(exe.is_some());
                         ui.set_ext_xpi(4);
                     }
                 }
@@ -3391,6 +3381,22 @@ fn main() {
                     ui.set_ext_status(e.into());
                 }
             }
+        });
+    }
+    // Firefox: Ferry's page on addons.mozilla.org, in the browser picked
+    // (a fork Ferry doesn't know: the default browser). From there the
+    // browser keeps the extension up to date.
+    {
+        let w = ui.as_weak();
+        ui.on_ext_open_store(move || {
+            let ui = w.unwrap();
+            match usize::try_from(ui.get_ext_browser()).ok().and_then(|i| extension::ALL.get(i)).and_then(extension::exe) {
+                Some(exe) => {
+                    let _ = std::process::Command::new(exe).arg(extension::AMO).spawn();
+                }
+                None => open_in_explorer(format!("\"{}\"", extension::AMO)),
+            }
+            ui.set_ext_opened(true);
         });
     }
     // Firefox, from a file instead of the store: the extension Mozilla

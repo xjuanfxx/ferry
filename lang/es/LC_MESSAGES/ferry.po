@@ -940,14 +940,14 @@ msgstr "Guardar en la carpeta Música"
 msgid "Name (the video's title if empty)"
 msgstr "Nombre (el título del vídeo si se deja vacío)"
 
-msgid "Ferry's page on addons.mozilla.org opened in the browser: click “Add to Firefox”, then “Add”. If it didn't open, paste this address in the browser:"
-msgstr "La página de Ferry en addons.mozilla.org se abrió en el navegador: haz clic en «Agregar a Firefox» y luego en «Añadir». Si no se abrió, pega esta dirección en el navegador:"
+msgid "Get Ferry from Firefox Add-ons, Mozilla's store, and click “Add to Firefox”. The browser keeps it installed and up to date."
+msgstr "Consigue Ferry en Complementos de Firefox, la tienda de Mozilla, y haz clic en «Agregar a Firefox». El navegador la mantiene instalada y actualizada."
 
-msgid "Paste this address in the browser (it's copied, Ctrl+V), then click “Add to Firefox” and “Add”:"
-msgstr "Pega esta dirección en el navegador (está copiada, Ctrl+V) y haz clic en «Agregar a Firefox» y luego en «Añadir»:"
+msgid "Get it on Firefox Add-ons"
+msgstr "Consíguelo en Complementos de Firefox"
 
-msgid "The browser keeps it installed and updates it by itself."
-msgstr "El navegador la mantiene instalada y la actualiza solo."
+msgid "Opened in the browser"
+msgstr "Abierto en el navegador"
 
 msgid "Install it from a file instead"
 msgstr "Instalarla desde un archivo"
