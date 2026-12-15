@@ -474,7 +474,9 @@ component Check inherits Rectangle {
     in property <bool> elide;
     in-out property <bool> checked;
     callback toggled(bool);
-    height: 26px;
+    // Otherwise a text too long for the row goes on to a second line, so a
+    // long translation never pushes the rest of a dialog past its edge.
+    height: root.elide ? 26px : max(26px, label.preferred-height + 6px);
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }
     HorizontalLayout {
         spacing: 9px;
@@ -489,13 +491,14 @@ component Check inherits Rectangle {
             border-color: ta.has-hover ? Theme.border-hover : Theme.border;
             if root.checked : Glyph { text: "\u{E73E}"; font-size: 11.5px; color: Theme.on-accent; }
         }
-        Text {
+        label := Text {
             text: root.text;
             font-size: 14px;
             color: Theme.text;
             vertical-alignment: center;
             overflow: root.elide ? TextOverflow.elide : TextOverflow.clip;
-            min-width: root.elide ? 40px : self.preferred-width;
+            wrap: root.elide ? TextWrap.no-wrap : TextWrap.word-wrap;
+            min-width: 40px;
         }
     }
 }
