@@ -3366,38 +3366,24 @@ fn main() {
                     ui.set_ext_browser(b);
                     ui.set_ext_ff(ff);
                     ui.set_ext_opened(false);
-                    // Firefox: the signed extension, opened in the browser to
-                    // install it for good; the temporary guide if it can't.
+                    // Firefox: Ferry's page on addons.mozilla.org, opened in
+                    // that browser (it then keeps the extension up to date);
+                    // the signed file from the release stays as a fallback.
                     if ff {
-                        ui.set_ext_xpi(1);
                         let exe = known.and_then(extension::exe);
-                        let dir = dir.clone();
-                        let w = ui.as_weak();
-                        std::thread::spawn(move || {
-                            let got = extension::signed_xpi(&dir);
-                            if let Ok(x) = &got {
-                                if let Some(exe) = &exe {
-                                    let _ = std::process::Command::new(exe).arg(x).spawn();
+                        match &exe {
+                            Some(exe) => {
+                                let _ = std::process::Command::new(exe).arg(extension::AMO).spawn();
+                            }
+                            None => {
+                                if let Ok(mut c) = arboard::Clipboard::new() {
+                                    let _ = c.set_text(extension::AMO);
                                 }
                             }
-                            let _ = slint::invoke_from_event_loop(move || {
-                                let Some(ui) = w.upgrade() else { return };
-                                if !ui.get_ext_ff() || ui.get_ext_xpi() != 1 {
-                                    return;
-                                }
-                                match got {
-                                    Ok(x) => {
-                                        EXT_DIR.with(|d| *d.borrow_mut() = x.to_string_lossy().to_string());
-                                        ui.set_ext_opened(exe.is_some());
-                                        ui.set_ext_xpi(2);
-                                    }
-                                    Err(e) => {
-                                        eprintln!("signed Firefox extension: {e}");
-                                        ui.set_ext_xpi(3);
-                                    }
-                                }
-                            });
-                        });
+                        }
+                        ui.set_ext_page(extension::AMO.into());
+                        ui.set_ext_opened(exe.is_some());
+                        ui.set_ext_xpi(4);
                     }
                 }
                 Err(e) => {
@@ -3405,6 +3391,49 @@ fn main() {
                     ui.set_ext_status(e.into());
                 }
             }
+        });
+    }
+    // Firefox, from a file instead of the store: the extension Mozilla
+    // signed, from this version's release; the temporary guide if it can't.
+    {
+        let w = ui.as_weak();
+        let dir = cfg_dir.clone();
+        ui.on_ext_xpi_file(move || {
+            let ui = w.unwrap();
+            let exe = usize::try_from(ui.get_ext_browser()).ok().and_then(|i| extension::ALL.get(i)).and_then(extension::exe);
+            ui.set_ext_page("about:debugging#/runtime/this-firefox".into());
+            ui.set_ext_opened(false);
+            ui.set_ext_xpi(1);
+            let dir = dir.clone();
+            let w = ui.as_weak();
+            std::thread::spawn(move || {
+                let got = extension::signed_xpi(&dir);
+                if let Ok(x) = &got {
+                    if let Some(exe) = &exe {
+                        let _ = std::process::Command::new(exe).arg(x).spawn();
+                    }
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = w.upgrade() else { return };
+                    if !ui.get_ext_ff() || ui.get_ext_xpi() != 1 {
+                        return;
+                    }
+                    match got {
+                        Ok(x) => {
+                            EXT_DIR.with(|d| *d.borrow_mut() = x.to_string_lossy().to_string());
+                            ui.set_ext_opened(exe.is_some());
+                            ui.set_ext_xpi(2);
+                        }
+                        Err(e) => {
+                            eprintln!("signed Firefox extension: {e}");
+                            if let Ok(mut c) = arboard::Clipboard::new() {
+                                let _ = c.set_text("about:debugging#/runtime/this-firefox");
+                            }
+                            ui.set_ext_xpi(3);
+                        }
+                    }
+                });
+            });
         });
     }
     {

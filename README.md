@@ -112,7 +112,7 @@ Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished 
 1. **Download [`Ferry-Setup.exe`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe) and run it.** It installs for your user only, in `%LOCALAPPDATA%\Programs\Ferry`, with no admin rights. Optional extras: a desktop shortcut, start with Windows, and opening `.torrent` files and magnet links.
 2. **Add the browser extension from Ferry:** *Settings → Browser*, then pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page:
    - **Chrome / Edge / Brave / Vivaldi:** turn on *Developer mode*, click *Load unpacked* and paste the folder.
-   - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): drag [`ferry-extension-firefox.xpi`](https://github.com/xjuanfxx/ferry/releases/latest/download/ferry-extension-firefox.xpi), signed by Mozilla, onto a Firefox window and click *Add*. It stays installed. It's also being reviewed for [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/ferry/).
+   - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): get it from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/ferry/) and click *Add to Firefox*. It stays installed and updates itself. Or drag [`ferry-extension-firefox.xpi`](https://github.com/xjuanfxx/ferry/releases/latest/download/ferry-extension-firefox.xpi), signed by Mozilla, onto a Firefox window.
 3. **Want video?** *Settings → Video → Install* adds yt-dlp and ffmpeg (about 115 MB, optional).
 
 > [!TIP]
@@ -169,7 +169,7 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 **Browser**
 - [x] Extension for Chrome, Edge, Brave, Vivaldi, Opera and Firefox: catches downloads with the site's cookies
 - [x] Opens Ferry in the tray when it's closed; small files or chosen sites can stay with the browser
-- [x] Firefox extension signed by Mozilla and submitted to addons.mozilla.org
+- [x] Firefox extension signed by Mozilla and listed on addons.mozilla.org
 - [ ] The extension in the Chrome Web Store and Edge Add-ons
 
 **Torrents and debrid**

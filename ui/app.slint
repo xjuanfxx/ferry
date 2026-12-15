@@ -2048,6 +2048,7 @@ component SettingsDialog inherits Modal {
     // The extensions page to paste (Chromium browsers).
     in property <string> ext-page;
     callback ext-copy-page();
+    callback ext-xpi-file();
     callback ext-drag();
     // Video add-on: 0 not installed, 1 installing, 2 installed, 3 failed.
     in property <int> vid-state;
@@ -2288,8 +2289,34 @@ component SettingsDialog inherits Modal {
                                     }
                                 }
                             }
-                            // Firefox and its forks: the extension signed by
-                            // Mozilla, which stays installed.
+                            // Firefox and its forks: Ferry's page on
+                            // addons.mozilla.org, which installs it for good
+                            // and keeps it up to date.
+                            if root.ext-ff && root.ext-xpi == 4 : VerticalLayout {
+                                spacing: 12px;
+                                GuideText {
+                                    n: 1;
+                                    text: root.ext-opened
+                                        ? @tr("Ferry's page on addons.mozilla.org opened in the browser: click “Add to Firefox”, then “Add”. If it didn't open, paste this address in the browser:")
+                                        : @tr("Paste this address in the browser (it's copied, Ctrl+V), then click “Add to Firefox” and “Add”:");
+                                }
+                                HorizontalLayout {
+                                    padding-left: 28px;
+                                    CopyField { text: root.ext-page; TextBtn { text: @tr("Copy"); icon: "\u{E8C8}"; clicked => { root.ext-copy-page(); } } }
+                                }
+                                Text {
+                                    text: @tr("The browser keeps it installed and updates it by itself.");
+                                    wrap: word-wrap;
+                                    font-size: 12px;
+                                    color: Theme.dim;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    TextBtn { text: @tr("Install it from a file instead"); clicked => { root.ext-xpi-file(); } }
+                                }
+                            }
+                            // From a file: the extension signed by Mozilla,
+                            // which stays installed.
                             if root.ext-ff && root.ext-xpi == 1 : HorizontalLayout {
                                 Text { text: @tr("Getting the extension signed by Mozilla…"); font-size: 13px; color: Theme.dim; }
                             }
@@ -3498,6 +3525,7 @@ export component AppWindow inherits Window {
     in-out property <int> ext-xpi;
     in property <string> ext-page;
     callback ext-copy-page();
+    callback ext-xpi-file();
     callback ext-drag();
     in-out property <int> set-vid-preset;
     in property <[string]> set-vid-presets;
@@ -4312,6 +4340,7 @@ export component AppWindow inherits Window {
         ext-xpi <=> root.ext-xpi;
         ext-page: root.ext-page;
         ext-copy-page => { root.ext-copy-page(); }
+        ext-xpi-file => { root.ext-xpi-file(); }
         ext-drag => { root.ext-drag(); }
         vid-state: root.vid-state;
         vid-preset <=> root.set-vid-preset;

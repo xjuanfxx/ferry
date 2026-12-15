@@ -162,6 +162,9 @@ pub fn page(b: &Browser) -> &'static str {
     b.page
 }
 
+/// Ferry's page on addons.mozilla.org (the site picks the visitor's language).
+pub const AMO: &str = "https://addons.mozilla.org/firefox/addon/ferry/";
+
 /// The Firefox extension signed by Mozilla, from this version's release
 /// (checked against its SHA256SUMS.txt), saved next to Ferry's settings.
 /// Firefox keeps a signed extension installed; the unsigned folder only
