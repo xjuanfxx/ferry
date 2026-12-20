@@ -265,11 +265,9 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] Instalador propio (`crates/setup`, Slint, sin Inno ni NSIS): instala para el usuario en `%LOCALAPPDATA%\Programs\Ferry` sin admin, con acceso en Inicio, entrada en Configuración → Aplicaciones y desinstalador; opciones de escritorio, iniciar con Windows y torrents. Diseño tipo tarjeta. La versión portable (zip) sigue disponible.
 - [x] Actualización en un clic: un Ferry instalado baja el `Ferry-Setup.exe` nuevo, lo comprueba con `SHA256SUMS.txt` y lo ejecuta con `--update` (cierra, instala y vuelve a abrir). Ajustes → Actualizaciones: «Comprobar ahora» y búsqueda automática opcional. La búsqueda automática se hace nada más abrir (si no hay red, reintenta cada minuto durante un rato) y luego cada 12 h. Al actualizar desde Ferry, el instalador sale en una ventana pequeña solo con el progreso: sin opciones (se mantienen las que había) ni pantalla final; abre Ferry y se cierra. Al abrir, Ferry borra de `%TEMP%` los instaladores que dejaron las actualizaciones anteriores.
 - [x] El motor (aria2-next) se actualiza solo desde sus releases de GitHub: misma versión mayor, comprobado con su archivo de checksums, se cambia el exe y se reinicia cuando no hay descargas en curso (si el nuevo no arranca, vuelve al anterior). El instalador no reemplaza un motor más nuevo por el que lleva dentro.
-- [ ] Canal beta de actualizaciones.
 - [x] La X pregunta la primera vez si dejar Ferry en la bandeja o salir (se cambia en Ajustes). Lista de categorías plegable (plegada por defecto).
 - [x] Idiomas: inglés y español (`lang/es/LC_MESSAGES/ferry.po`).
-- [ ] Más idiomas.
-- [ ] Builds para Linux y macOS (Slint y aria2 son multiplataforma).
+- [ ] Más idiomas: los traduce la comunidad. Antes hay que poder hacerlo entero desde un archivo `.po`: los textos que están en el código de Rust (`tr("inglés", "español")`) todavía solo admiten esos dos idiomas.
 - [ ] Exportar e importar la lista de descargas.
 
 ## Presupuesto de rendimiento (no negociable)
@@ -298,14 +296,17 @@ Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/rele
 - [x] Licencia GPL-3.0-only (Slint se usa con su licencia GPL-3.0). aria2-next (GPL-2.0-or-later) va como programa aparte con su licencia y enlace a su código; las demás crates son MIT/Apache/BSD/Zlib/ISC y sus avisos van en `THIRD-PARTY-LICENSES.txt`.
 - [x] GitHub Actions compila en cada push y, con una etiqueta `v*`, publica el zip, las extensiones y `SHA256SUMS.txt` en Releases.
 - [x] Página web en `docs/` (GitHub Pages): https://xjuanfxx.github.io/ferry/
-- [ ] Firmar el exe (evita avisos de SmartScreen/Defender). Aplicar a la SignPath Foundation cuando el proyecto tenga uso (estrellas, descargas, comunidad); plan B, el certificado de Certum para código abierto.
+- [ ] (Irrelevante por ahora) Firmar el exe (evita avisos de SmartScreen/Defender). Aplicar a la SignPath Foundation cuando el proyecto tenga uso (estrellas, descargas, comunidad); plan B, el certificado de Certum para código abierto.
+
+## Importantísimo, cuando esté todo lo demás
+
+- [ ] **Versiones para Linux y macOS.** Slint y aria2 son multiplataforma; hay que rehacer lo propio de Windows (instalador, bandeja, registro, actualizador, conexión con el navegador, arrastrar archivos, suspender / apagar).
 
 ## Para el final
 
-Lo que cuesta dinero o no urge; se deja para cuando todo lo demás esté hecho.
+Irrelevante por ahora: lo que cuesta dinero o depende de otros.
 
 - [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente). La tienda de Chrome cobra una cuota.
   - [x] Firefox: en la tienda (AMO) desde el 2026-12-15 (0.2.4); desde ahí se actualiza sola. Ajustes → Navegador abre su página, con el `.xpi` como alternativa.
   - Chrome y Edge: al final. La versión para sus tiendas irá sin el botón de vídeo, la opción del popup ni el clic derecho en YouTube (youtube.com, music.youtube.com, youtu.be y reproductores incrustados); pegar el enlace en Ferry sigue funcionando. Ferry tendrá que aceptar el ID que asigna cada tienda. Edge Add-ons también es gratis: Ferry abriría su página o la registraría (`ExternalExtensions` con `update_url`) para que Edge pregunte al abrirse. Con la tienda de Chrome ($5), lo mismo para Chrome, Brave, Vivaldi, Opera y Helium. El registro con un `.crx` local no sirve en Windows.
 - [x] Ajuste (Ajustes → Navegador, apagado por defecto): dejar al navegador los archivos de menos de X MB y las descargas de ciertos sitios.
-- [ ] Ajuste: no mostrar la ventana de progreso.
