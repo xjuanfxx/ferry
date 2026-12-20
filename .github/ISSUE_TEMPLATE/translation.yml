@@ -1,0 +1,42 @@
+name: Send a translation
+description: Ferry in your language, or a fix for one it already has
+title: "Translation: "
+body:
+  - type: markdown
+    attributes:
+      value: "How to make the file, step by step: [Translating Ferry](https://github.com/xjuanfxx/ferry/blob/main/lang/README.md). It doesn't have to be finished."
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      description: With the country, if it matters.
+      placeholder: French, Portuguese (Brazil)…
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Its name in the language itself
+      description: What people will see in Settings.
+      placeholder: Français, Português (Brasil)…
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Your file
+      description: Put the .po file in a zip and drop it here. For a small fix, just write the text that's wrong and how it should be.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything we should know
+      description: Texts you weren't sure about, or where you saw the mistake.
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Before sending
+      options:
+        - label: I made or read through this translation myself, and it can be part of Ferry under its GPL-3.0 licence.
+          required: true
