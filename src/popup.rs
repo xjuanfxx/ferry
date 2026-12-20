@@ -609,6 +609,10 @@ fn open_popup(i: &Item) {
     win.on_close(move || close(&gid_of(id)));
     {
         let weak = win.as_weak();
+        win.on_drag(move || crate::drag_out(weak.clone(), vec![gid_of(id)]));
+    }
+    {
+        let weak = win.as_weak();
         win.on_minimize(move || {
             if let Some(w) = weak.upgrade() {
                 crate::minimize_popup(&w);

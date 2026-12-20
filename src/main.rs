@@ -4,6 +4,7 @@ mod aria2;
 mod history;
 mod browser;
 mod debrid;
+mod drag;
 mod net;
 mod host;
 mod popup;
@@ -334,6 +335,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
         short_url(&i.url)
     };
     TaskData {
+        drag: drag::allowed(i),
         gid: i.gid.clone().into(),
         name: i.name.clone().into(),
         url: url.into(),
@@ -1070,11 +1072,32 @@ fn initial_size(ui: &AppWindow, scale: f32) {
 /// Windows runs its own move/resize loop after a drag starts, so Slint never
 /// sees the mouse button go up and its touch area stays "pressed" (the next
 /// drag then does nothing). Tell Slint the button is up, far off any control.
-fn release_pointer(ui: &AppWindow) {
+fn release_pointer(ui: &impl slint::ComponentHandle) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let position = slint::LogicalPosition::new(-10_000.0, -10_000.0);
     ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
     ui.window().dispatch_event(WindowEvent::PointerExited);
+}
+
+/// Drags the files of these downloads out of Ferry (see drag.rs), from the
+/// window `w`. Windows takes the mouse until they're dropped.
+pub(crate) fn drag_out<T: slint::ComponentHandle + 'static>(w: slint::Weak<T>, gids: Vec<String>) {
+    let paths = ST.with(|s| {
+        let s = s.borrow();
+        let Some(s) = s.as_ref() else { return vec![] };
+        let found = s.items.iter().filter(|i| gids.contains(&i.gid));
+        found.flat_map(|i| drag::paths(i, s.members.get(&i.gid).map(Vec::as_slice).unwrap_or_default())).collect::<Vec<_>>()
+    });
+    if paths.is_empty() {
+        return;
+    }
+    // Out of the mouse event that asked for it.
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        drag::start(&paths);
+        if let Some(w) = w.upgrade() {
+            release_pointer(&w);
+        }
+    });
 }
 
 thread_local! {
@@ -3714,6 +3737,11 @@ fn main() {
             ST.with(|s| {
                 let mut s = s.borrow_mut();
                 let Some(s) = s.as_mut() else { return };
+                // Several selected and one of them pressed: they may be
+                // dragged together, so the rest go when it's let go.
+                if !shift && !ctrl && s.selected.len() > 1 && s.selected.contains(&gid) {
+                    return;
+                }
                 if shift {
                     let a = s.anchor.clone().unwrap_or(gid.clone());
                     let ia = s.visible.iter().position(|g| *g == a);
@@ -3738,6 +3766,24 @@ fn main() {
                 }
             });
             refresh(&w.unwrap());
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_row_released(move |gid: SharedString| {
+            let many = ST.with(|s| s.borrow().as_ref().is_some_and(|s| s.selected.len() > 1));
+            if many {
+                select_only(&[gid.to_string()]);
+                refresh(&w.unwrap());
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_row_drag(move |gid: SharedString| {
+            let sel = selected_gids();
+            let gids = if sel.iter().any(|g| *g == gid.as_str()) { sel } else { vec![gid.to_string()] };
+            drag_out(w.clone(), gids);
         });
     }
     ui.on_row_activated(|gid| open_item(&gid));

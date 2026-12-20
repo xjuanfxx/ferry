@@ -987,3 +987,6 @@ msgstr "{} descargas más en espera después de esta"
 
 msgid "Download all here"
 msgstr "Descargar todas aquí"
+
+msgid "Drag it to a folder or another program"
+msgstr "Arrástralo a una carpeta u otro programa"

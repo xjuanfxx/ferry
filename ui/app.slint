@@ -62,6 +62,8 @@ export struct TaskData {
     archive: bool,
     // Its archive wants a password none of the saved ones opened.
     locked: bool,
+    // Finished and not extracted: its file can be dragged out of Ferry.
+    drag: bool,
 }
 
 // One row of a torrent's file list (Choose files): a file, or a folder
@@ -690,6 +692,22 @@ component FilesPill inherits Rectangle {
     }
 }
 
+// Where a finished download is dragged out from.
+component DragArea inherits TouchArea {
+    callback drag();
+    property <bool> fired;
+    mouse-cursor: self.enabled ? MouseCursor.grab : MouseCursor.default;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down { root.fired = false; }
+    }
+    moved => {
+        if self.pressed && !root.fired && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+            root.fired = true;
+            root.drag();
+        }
+    }
+}
+
 component TaskRow inherits Rectangle {
     in property <TaskData> task;
     in property <bool> compact;
@@ -699,6 +717,10 @@ component TaskRow inherits Rectangle {
         ? task.pct + (task.speed != "" && task.speed != "—" ? "  ·  " + task.speed : "") + (task.eta != "" && task.eta != "—" ? "  ·  " + task.eta : "")
         : task.state == 4 ? task.size : "";
     callback pressed(bool, bool);
+    // Let go without dragging; with neither Ctrl nor Shift.
+    callback released();
+    callback drag();
+    property <bool> dragged;
     callback activated();
     callback context(length, length);
     callback quick(string);
@@ -718,13 +740,24 @@ component TaskRow inherits Rectangle {
     ta := TouchArea {
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.dragged = false;
                 root.pressed(e.modifiers.control, e.modifiers.shift);
+            }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && !root.dragged && !e.modifiers.control && !e.modifiers.shift) {
+                root.released();
             }
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                 root.context(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
             }
         }
         double-clicked => { root.activated(); }
+        // A finished download: drag its file to a folder or another program.
+        moved => {
+            if (self.pressed && task.drag && !root.dragged && (abs(self.mouse-x - self.pressed-x) > 5px || abs(self.mouse-y - self.pressed-y) > 5px)) {
+                root.dragged = true;
+                root.drag();
+            }
+        }
     }
     if task.selected : Rectangle { x: 0; width: 2px; background: Theme.accent; }
     HorizontalLayout {
@@ -3583,6 +3616,8 @@ export component AppWindow inherits Window {
     callback row-pressed(string, bool, bool);
     callback row-context(string);
     callback row-activated(string);
+    callback row-released(string);
+    callback row-drag(string);
     callback row-menu(string, string);
     // Speed limit: "" when there's none (shown on the speed card).
     in property <string> limit-text;
@@ -4027,6 +4062,8 @@ export component AppWindow inherits Window {
                                 compact: root.compact;
                                 stacked: root.stacked;
                                 pressed(ctrl, shift) => { root.row-pressed(r.gid, ctrl, shift); }
+                                released => { root.row-released(r.gid); }
+                                drag => { root.row-drag(r.gid); }
                                 activated => { root.row-activated(r.gid); }
                                 context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, x, y); }
                                 quick(a) => { root.row-quick(r.gid, a); }
@@ -4399,6 +4436,9 @@ export component DownloadPopup inherits Window {
     callback retry();
     callback close();
     callback minimize();
+    // Drag the finished file out, to a folder or another program.
+    callback drag();
+    property <bool> can-drag: root.task.state == 4 && root.task.drag;
 
     // Height of the part that drags the window (see chrome.rs).
     out property <length> drag-height: 50px;
@@ -4451,7 +4491,13 @@ export component DownloadPopup inherits Window {
                 }
             }
             Bar { height: 6px; value: root.task.state == 4 ? 1 : root.task.progress; tint: Theme.state-color(root.task.state); }
-            Text { text: root.detail; font-family: Theme.mono; font-size: 11px; color: Theme.faint; overflow: elide; }
+            Text {
+                text: root.can-drag && (middle.has-hover || grip.has-hover) ? @tr("Drag it to a folder or another program") : root.detail;
+                font-family: Theme.mono;
+                font-size: 11px;
+                color: Theme.faint;
+                overflow: elide;
+            }
             // Like ABDM: what to do on the left, Cancel / Close on the right.
             HorizontalLayout {
                 spacing: 8px;
@@ -4464,11 +4510,24 @@ export component DownloadPopup inherits Window {
                 if root.task.state == 3 : Btn { primary: true; icon: "\u{E72C}"; text: @tr("Retry"); clicked => { root.retry(); } }
                 if root.task.state == 4 : Btn { primary: true; icon: "\u{E8E5}"; text: @tr("Open"); clicked => { root.open(); } }
                 if root.task.state == 4 : Btn { icon: "\u{E838}"; text: @tr("Open folder"); clicked => { root.open-folder(); } }
+                Rectangle {
+                    visible: root.can-drag;
+                    width: root.can-drag ? 34px : 0px;
+                    height: 34px;
+                    border-radius: 7px;
+                    background: grip.has-hover ? Theme.el2 : Theme.btn;
+                    border-width: 1px;
+                    border-color: grip.has-hover ? Theme.border-hover : Theme.border;
+                    Glyph { text: "\u{E7C2}"; font-size: 13px; color: Theme.accent; }
+                    grip := DragArea { enabled: root.can-drag; drag => { root.drag(); } }
+                }
                 Rectangle { horizontal-stretch: 1; }
                 if root.task.state <= 2 : Btn { ghost: true; icon: "\u{E711}"; text: @tr("Cancel"); clicked => { root.cancel(); } }
                 if root.task.state >= 3 : Btn { ghost: true; text: @tr("Close"); clicked => { root.close(); } }
             }
         }
+        // The whole middle (size, bar, path) drags the file too.
+        middle := DragArea { y: 52px; height: 90px; enabled: root.can-drag; drag => { root.drag(); } }
     }
 }
 
