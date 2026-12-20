@@ -226,7 +226,7 @@ Un gestor de descargas con **las funciones de Rayburst**, una interfaz **compact
 - [x] Panel de detalles: pares conectados, semillas, trackers, subido, ratio y velocidad de subida.
 - [x] Ajustes → Descargas → Torrents: DHT, PEX, solo conexiones cifradas, y seguir compartiendo al terminar hasta un ratio (1–10) o unas horas (0 = sin límite). Mientras comparte, el torrent sale como completado («Compartiendo · ↑ 1,2 MB/s»): se avisa y se extrae al terminar de bajar. Los cambios reinician el motor (las descargas siguen).
 
-### Fase 4 — Vídeo de sitios web (yt-dlp + ffmpeg) · hecha (sin publicar)
+### Fase 4 — Vídeo de sitios web (yt-dlp + ffmpeg + Deno) · hecha
 Prioridad alta: es lo que más se pide en un gestor de descargas y cubre también HLS/DASH. Un complemento opcional: si no se instala, Ferry pesa y consume lo mismo que ahora, y yt-dlp/ffmpeg solo corren mientras descargan.
 - [x] **Complemento «Vídeo»** (Ajustes → Vídeo): «Instalar» baja `yt-dlp.exe` nightly (la que recomiendan sus autores; comprobado con su `SHA2-256SUMS`) y el build de ffmpeg de yt-dlp (`checksums.sha256`), a `%LOCALAPPDATA%\Ferry\tools`. Unos 115 MB de descarga y 210 MB en disco, con barra de progreso; se puede quitar. No va en el instalador ni en el zip.
 - [x] yt-dlp se actualiza solo: un minuto después de abrir y cada 12 h, con su checksum. Deno va con el complemento desde la versión siguiente a la 0.6.0: sin él YouTube aún llega a 2160p, pero yt-dlp avisa de que ese modo está obsoleto y faltan formatos. Quien ya tenía el complemento lo recibe solo; se renueva una vez al mes como mucho (pesa 42 MB).
@@ -303,12 +303,21 @@ Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/rele
 ## Importantísimo, cuando esté todo lo demás
 
 - [ ] **Versiones para Linux y macOS.** Slint y aria2 son multiplataforma; hay que rehacer lo propio de Windows (instalador, bandeja, registro, actualizador, conexión con el navegador, arrastrar archivos, suspender / apagar).
+  - **Lo siguiente: Linux**, por pasos:
+    - [ ] Separar en el código lo que es solo de Windows, sin cambiar nada allí.
+    - [ ] Que Ferry abra y descargue en Linux (pruebas en WSL).
+    - [ ] Bandeja, avisos, abrir carpetas, suspender / apagar y conexión con el navegador.
+    - [ ] **AppImage** primero: un archivo, casi cualquier distro, sin instalar.
+    - [ ] **Flatpak** después: aísla la aplicación, y eso complica el navegador y apagar el equipo.
+    - [ ] `.deb`, `.rpm` y AUR: solo si se piden.
+  - **El nombre sigue siendo Ferry.** Ya hay otro gestor llamado así en Linux (codesxlab/ferry, que planea Windows para 2027). AppImage y Flatpak no chocan con él (en Flatpak, el identificador sería `io.github.xjuanfxx.Ferry`); la carpeta de ajustes tiene que ser distinta de la suya. En `.deb`, `.rpm` y AUR el paquete `ferry` sí chocaría: se decide si llega el momento.
+  - macOS, después de Linux: hace falta un Mac para probarlo.
 
 ## Para el final
 
 Irrelevante por ahora: lo que cuesta dinero o depende de otros.
 
-- [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO (Firefox necesita firma para instalarla de forma permanente). La tienda de Chrome cobra una cuota.
+- [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y AMO. La tienda de Chrome cobra una cuota.
   - [x] Firefox: en la tienda (AMO) desde el 2026-12-15 (0.2.4); desde ahí se actualiza sola. Ajustes → Navegador abre su página, con el `.xpi` como alternativa.
   - Chrome y Edge: al final. La versión para sus tiendas irá sin el botón de vídeo, la opción del popup ni el clic derecho en YouTube (youtube.com, music.youtube.com, youtu.be y reproductores incrustados); pegar el enlace en Ferry sigue funcionando. Ferry tendrá que aceptar el ID que asigna cada tienda. Edge Add-ons también es gratis: Ferry abriría su página o la registraría (`ExternalExtensions` con `update_url`) para que Edge pregunte al abrirse. Con la tienda de Chrome ($5), lo mismo para Chrome, Brave, Vivaldi, Opera y Helium. El registro con un `.crx` local no sirve en Windows.
 - [x] Ajuste (Ajustes → Navegador, apagado por defecto): dejar al navegador los archivos de menos de X MB y las descargas de ciertos sitios.
