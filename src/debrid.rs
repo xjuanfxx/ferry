@@ -323,10 +323,7 @@ fn hoster_down(a: &Account, host: &str) -> Option<String> {
 /// "ClicknUpload is down at Real-Debrid right now. Try again later."
 fn down_message(hoster: &str, svcs: &[Svc]) -> String {
     let names = svcs.iter().map(|s| s.name()).collect::<Vec<_>>().join(", ");
-    crate::tr(
-        &format!("{hoster} is down at {names} right now. Try again later."),
-        &format!("{hoster} está caído en {names} ahora mismo. Prueba más tarde."),
-    )
+    crate::i18n::trf("{} is down at {} right now. Try again later.", &[&hoster, &names])
 }
 
 /// Turns a hoster link or magnet into direct links. Services are tried in
@@ -371,7 +368,7 @@ pub fn resolve_with(url: &str, last: Option<Svc>) -> Outcome {
         let r = if magnet { magnet_links(a, url) } else { unrestrict(a, url).map(|v| (v, false)) };
         match r {
             Ok((v, true)) if !v.is_empty() => {
-                errors.push((a.svc, crate::tr("packed in one archive", "empaquetado en un solo archivo")));
+                errors.push((a.svc, crate::tr("packed in one archive")));
                 packed.get_or_insert((v, a.svc));
             }
             Ok((v, _)) if !v.is_empty() => return Outcome::Links(v, a.svc, packed),
@@ -418,7 +415,7 @@ pub fn finish(links: Vec<Link>) -> Result<Vec<Link>, String> {
         let a = accts
             .iter()
             .find(|a| a.svc == svc)
-            .ok_or_else(|| format!("{}: {}", svc.name(), crate::tr("not set up", "sin configurar")))?;
+            .ok_or_else(|| format!("{}: {}", svc.name(), crate::tr("not set up")))?;
         for mut d in unrestrict(a, &l.url).map_err(|e| format!("{}: {e}", svc.name()))? {
             if d.name.is_empty() {
                 d.name = l.name.clone();
@@ -438,11 +435,11 @@ pub fn check(svc: Svc, key: &str) -> Result<String, String> {
     let a = Account { svc, key: key.trim().to_string(), on: true };
     let line = |user: String, premium: bool, until: String| {
         let tail = if !premium {
-            crate::tr("free account", "cuenta gratuita")
+            crate::tr("free account")
         } else if until.is_empty() {
             "premium".to_string()
         } else {
-            format!("{} {until}", crate::tr("until", "hasta"))
+            format!("{} {until}", crate::tr("until"))
         };
         if user.is_empty() { tail } else { format!("{user} · {tail}") }
     };
@@ -767,10 +764,7 @@ pub fn folder_name(url: &str) -> String {
 }
 
 pub fn no_folder_service() -> String {
-    crate::tr(
-        "Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid",
-        "Ferry lee las carpetas con Real-Debrid o AllDebrid: añade uno en Ajustes → Debrid",
-    )
+    crate::tr("Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid")
 }
 
 /// The files of a folder: links of the hoster, each made direct on its own
@@ -785,7 +779,7 @@ fn folder_links(a: &Account, url: &str) -> Result<Vec<Link>, String> {
     let mut seen = std::collections::HashSet::new();
     links.retain(|l| seen.insert(l.clone()));
     if links.is_empty() {
-        return Err(crate::tr("the folder is empty or no longer exists", "la carpeta está vacía o ya no existe"));
+        return Err(crate::tr("the folder is empty or no longer exists"));
     }
     let info = folder_info(a, &links);
     Ok(links
@@ -886,7 +880,7 @@ fn alldebrid_slots(a: &Account) {
 }
 
 fn not_cached() -> String {
-    crate::tr("not cached", "no está en caché")
+    crate::tr("not cached")
 }
 
 fn alldebrid_unlock(a: &Account, url: &str) -> Result<Vec<Link>, String> {
@@ -1035,7 +1029,7 @@ fn call(a: &Account, method: &str, path: &str, body: Option<&str>) -> Result<Val
             let (code, text) = (s(&v, "error"), s(&v, "error_description"));
             match code.as_str() {
                 "badToken" | "expired_token" => "bad_token".into(),
-                "fileNotFound" => crate::tr("the file no longer exists", "el archivo ya no existe"),
+                "fileNotFound" => crate::tr("the file no longer exists"),
                 _ if code.to_ascii_lowercase().contains("password") => code,
                 _ if text.is_empty() => code,
                 _ => text,
@@ -1047,8 +1041,8 @@ fn call(a: &Account, method: &str, path: &str, body: Option<&str>) -> Result<Val
     }
     match r.status {
         200..=299 => Ok(v),
-        401 | 403 => Err(crate::tr("the API key was refused", "la clave de API fue rechazada")),
-        429 => Err(crate::tr("too many requests, try again in a minute", "demasiadas peticiones, prueba en un minuto")),
+        401 | 403 => Err(crate::tr("the API key was refused")),
+        429 => Err(crate::tr("too many requests, try again in a minute")),
         st => Err(format!("HTTP {st}")),
     }
 }
@@ -1058,12 +1052,12 @@ fn friendly(m: &str) -> String {
     if l.contains("password") || l.contains("pass_protected") {
         NEEDS_PASSWORD.to_string()
     } else if l.contains("bad_token") || l.contains("bad token") || l.contains("apikey") && l.contains("invalid") || l.contains("auth") && l.contains("fail") {
-        crate::tr("the API key was refused", "la clave de API fue rechazada")
+        crate::tr("the API key was refused")
     } else if l.contains("too_many") || l.contains("too many") {
         // Real-Debrid's error 21, AllDebrid's LINK_TOO_MANY_DOWNLOADS.
-        crate::tr("the service has too many downloads of yours at once; try again when some end", "el servicio tiene demasiadas descargas tuyas a la vez; prueba cuando terminen algunas")
+        crate::tr("the service has too many downloads of yours at once; try again when some end")
     } else if l.contains("failed_generation") || l.contains("hoster_unavailable") || l.contains("hoster_not_free") {
-        crate::tr("the file host isn't answering the service right now; try again later", "el servidor del archivo no responde al servicio ahora mismo; prueba más tarde")
+        crate::tr("the file host isn't answering the service right now; try again later")
     } else if !m.contains(' ') && m.contains('_') {
         // Codes such as "hoster_unavailable" or "LINK_DOWN".
         m.replace('_', " ").to_lowercase()

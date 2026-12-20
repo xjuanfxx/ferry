@@ -6,6 +6,19 @@ fn main() {
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).unwrap();
 
+    // The same files for the texts in the code (src/i18n.rs).
+    println!("cargo:rerun-if-changed=lang");
+    let lang = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("lang");
+    let mut langs: Vec<_> = std::fs::read_dir(&lang)
+        .unwrap()
+        .flatten()
+        .map(|d| (d.file_name().to_string_lossy().to_string(), d.path().join("LC_MESSAGES/ferry.po")))
+        .filter(|x| x.1.is_file())
+        .collect();
+    langs.sort();
+    let list: String = langs.iter().map(|(code, po)| format!("({code:?}, include_str!({:?})), ", po.to_string_lossy())).collect();
+    std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("langs.rs"), format!("const LANGS: &[(&str, &str)] = &[{list}];")).unwrap();
+
     // App icon for Explorer and the taskbar: assets/ferry.res is made by
     // tools/make_icon.py, and the MSVC linker takes .res files directly.
     let target = std::env::var("TARGET").unwrap_or_default();

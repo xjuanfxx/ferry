@@ -9,7 +9,7 @@ const SCHEMES: [&str; 5] = ["http://", "https://", "ftp://", "sftp://", "magnet:
 /// The links in the file, in order and without repeats.
 pub fn from_file(path: &std::path::Path) -> Result<Vec<String>, String> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > MAX {
-        return Err(crate::tr("That file is too big to be a list of links", "Ese archivo es demasiado grande para ser una lista de enlaces"));
+        return Err(crate::tr("That file is too big to be a list of links"));
     }
     Ok(find(&decode(&std::fs::read(path).map_err(|e| e.to_string())?)))
 }

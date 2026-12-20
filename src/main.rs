@@ -2,6 +2,7 @@
 
 mod aria2;
 mod history;
+mod i18n;
 mod inspect;
 mod links;
 mod browser;
@@ -28,6 +29,8 @@ mod autostart;
 mod theme;
 mod video;
 
+pub(crate) use i18n::tr;
+use i18n::{mark, trc, trf};
 use aria2::{Cmd, Item, Snapshot};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -41,26 +44,6 @@ slint::include_modules!();
 
 const APP: &str = "Ferry";
 const GRAPH_SAMPLES: usize = 60;
-
-// ---------- language ----------
-
-static SPANISH: AtomicBool = AtomicBool::new(false);
-
-/// Text built in Rust (the .slint strings use @tr and the bundled .po file).
-fn tr(en: &str, es: &str) -> String {
-    if SPANISH.load(Ordering::Relaxed) { es.to_string() } else { en.to_string() }
-}
-
-/// 0 = follow Windows, 1 = English, 2 = Spanish.
-fn apply_language(choice: i32) {
-    let spanish = match choice {
-        1 => false,
-        2 => true,
-        _ => sys_locale::get_locale().map(|l| l.to_lowercase().starts_with("es")).unwrap_or(false),
-    };
-    SPANISH.store(spanish, Ordering::Relaxed);
-    let _ = slint::select_bundled_translation(if spanish { "es" } else { "en" });
-}
 
 // ---------- state ----------
 
@@ -149,7 +132,7 @@ fn long_date(ts: u64) -> String {
     }
     let Some(t) = Local.timestamp_opt(ts as i64, 0).single() else { return String::new() };
     if t.date_naive() == Local::now().date_naive() {
-        format!("{} · {}", tr("Today", "Hoy"), t.format("%H:%M:%S"))
+        format!("{} · {}", tr("Today"), t.format("%H:%M:%S"))
     } else {
         t.format("%d/%m/%Y · %H:%M").to_string()
     }
@@ -182,14 +165,14 @@ fn kind_of(name: &str) -> i32 {
 
 fn kind_name(k: i32) -> String {
     match k {
-        1 => tr("Video", "Vídeo"),
-        2 => tr("Audio", "Audio"),
-        3 => tr("Archive", "Comprimido"),
-        4 => tr("Document", "Documento"),
-        5 => tr("Program", "Programa"),
-        6 => tr("Image", "Imagen"),
-        7 => tr("Disk image", "Imagen de disco"),
-        _ => tr("File", "Archivo"),
+        1 => tr("Video"),
+        2 => tr("Audio"),
+        3 => tr("Archive"),
+        4 => tr("Document"),
+        5 => tr("Program"),
+        6 => tr("Image"),
+        7 => tr("Disk image"),
+        _ => tr("File"),
     }
 }
 
@@ -245,27 +228,21 @@ pub(crate) fn target_dir(base: &str, file: &str, sort: bool) -> String {
 
 fn error_text(e: &str) -> String {
     if e == "interrupted" || e == "Interrumpida" {
-        tr("Interrupted", "Interrumpida")
+        tr("Interrupted")
     } else if e == "checksum" {
-        tr("The checksum doesn't match: the file is different or damaged", "El checksum no coincide: el archivo es distinto o está dañado")
+        tr("The checksum doesn't match: the file is different or damaged")
     } else if e == debrid::NEEDS_PASSWORD {
-        tr("The link has a password: right click → Link password…", "El enlace tiene contraseña: clic derecho → Contraseña del enlace…")
+        tr("The link has a password: right click → Link password…")
     } else if e == debrid::BAD_PASSWORD {
-        tr("Wrong link password: right click → Link password…", "Contraseña del enlace incorrecta: clic derecho → Contraseña del enlace…")
+        tr("Wrong link password: right click → Link password…")
     } else if e == "retry" {
-        tr("Connection failed · trying again…", "Falló la conexión · reintentando…")
+        tr("Connection failed · trying again…")
     } else {
         // aria2 says "HTTP 404" and the like: say what it means.
         match e.trim().strip_prefix("HTTP ").and_then(|c| c.get(..3)) {
-            Some("404") | Some("410") => tr(
-                "The link no longer works (HTTP 404): it may have expired or work only once. Get a new one from the site",
-                "El enlace ya no funciona (HTTP 404): puede que haya caducado o solo sirviera una vez. Saca uno nuevo en la web",
-            ),
-            Some("401") | Some("403") => tr(
-                "The site refused the download (HTTP 403): it may need you signed in or a browser check. Download it from the browser",
-                "El sitio rechazó la descarga (HTTP 403): puede pedir iniciar sesión o una comprobación del navegador. Descárgalo desde el navegador",
-            ),
-            Some("429") => tr("The site is limiting downloads (HTTP 429): try again in a while", "El sitio está limitando las descargas (HTTP 429): prueba de nuevo en un rato"),
+            Some("404") | Some("410") => tr("The link no longer works (HTTP 404): it may have expired or work only once. Get a new one from the site"),
+            Some("401") | Some("403") => tr("The site refused the download (HTTP 403): it may need you signed in or a browser check. Download it from the browser"),
+            Some("429") => tr("The site is limiting downloads (HTTP 429): try again in a while"),
             _ => e.to_string(),
         }
     }
@@ -309,23 +286,23 @@ fn retheme(ui: &AppWindow) {
 
 /// A debrid download waiting until the service allows one more at once.
 fn waiting_for(svc: &str) -> String {
-    tr("Waiting for {}", "Esperando a {}").replace("{}", svc)
+    tr("Waiting for {}").replace("{}", svc)
 }
 
 fn to_row(i: &Item, selected: bool) -> TaskData {
     let st = state_of(i);
     let progress = progress_of(i);
     let status = match st {
-        0 if i.error == "merging" => tr("Joining video and audio…", "Uniendo vídeo y audio…"),
-        0 if i.error == "converting" => tr("Converting audio…", "Convirtiendo el audio…"),
-        0 => tr("Downloading", "Descargando"),
-        1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
+        0 if i.error == "merging" => tr("Joining video and audio…"),
+        0 if i.error == "converting" => tr("Converting audio…"),
+        0 => tr("Downloading"),
+        1 if i.error == "resolving" => tr("Getting the link…"),
         1 if i.error.starts_with("slot:") => waiting_for(&i.error[5..]),
-        1 => tr("Queued", "En cola"),
-        2 => tr("Paused", "Pausada"),
+        1 => tr("Queued"),
+        2 => tr("Paused"),
         3 => {
             let e = error_text(&i.error);
-            if e.is_empty() { tr("Failed", "Error") } else { e }
+            if e.is_empty() { trc("one download", "Failed") } else { e }
         }
         _ => done_text(i),
     };
@@ -336,7 +313,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
         (String::new(), String::new())
     };
     let url = if i.files.1 > 0 {
-        format!("{} {} {} {}", i.files.0, tr("of", "de"), i.files.1, tr("files", "archivos"))
+        format!("{} {} {} {}", i.files.0, tr("of"), i.files.1, tr("files"))
     } else {
         short_url(&i.url)
     };
@@ -371,29 +348,29 @@ fn done_text(i: &Item) -> String {
     let e = i.extract.as_str();
     if i.seeder {
         return if i.up_speed > 0 {
-            format!("{} · ↑ {}/s", tr("Sharing", "Compartiendo"), human(i.up_speed))
+            format!("{} · ↑ {}/s", tr("Sharing"), human(i.up_speed))
         } else {
-            tr("Sharing", "Compartiendo")
+            tr("Sharing")
         };
     }
     if e == "run:wait" {
-        return tr("Waiting to extract", "Esperando para extraer");
+        return tr("Waiting to extract");
     }
     if let Some(p) = e.strip_prefix("run:") {
         let p = if p.is_empty() { "0" } else { p };
-        return format!("{} {p}%", tr("Extracting…", "Extrayendo…"));
+        return format!("{} {p}%", tr("Extracting…"));
     }
     if e.starts_with("ok:") {
-        return tr("Extracted", "Extraído");
+        return tr("Extracted");
     }
     match e.strip_prefix("err:") {
-        Some("password") => tr("Couldn't extract: it has a password", "No se pudo extraer: tiene contraseña"),
-        Some("parts") => tr("Couldn't extract: a part is missing or damaged", "No se pudo extraer: falta una parte o está dañada"),
-        Some("space") => tr("Couldn't extract: not enough space", "No se pudo extraer: no hay espacio"),
-        Some("notarchive") => tr("Couldn't extract: not an archive", "No se pudo extraer: no es un comprimido"),
-        Some("no7z") => tr("Couldn't extract: 7-Zip not found", "No se pudo extraer: falta 7-Zip"),
-        Some(_) => tr("Couldn't extract", "No se pudo extraer"),
-        None => tr("Completed", "Completada"),
+        Some("password") => tr("Couldn't extract: it has a password"),
+        Some("parts") => tr("Couldn't extract: a part is missing or damaged"),
+        Some("space") => tr("Couldn't extract: not enough space"),
+        Some("notarchive") => tr("Couldn't extract: not an archive"),
+        Some("no7z") => tr("Couldn't extract: 7-Zip not found"),
+        Some(_) => tr("Couldn't extract"),
+        None => trc("one download", "Completed"),
     }
 }
 
@@ -402,7 +379,7 @@ fn done_text(i: &Item) -> String {
 pub(crate) fn source_of(i: &Item) -> String {
     match crate::debrid::Svc::from_id(&i.via) {
         Some(s) => s.name().to_string(),
-        None if i.via == "video" => tr("Video", "Vídeo"),
+        None if i.via == "video" => tr("Video"),
         None if !i.via.is_empty() => "Debrid".into(),
         None if i.torrent => "P2P".into(),
         None => String::new(),
@@ -435,7 +412,7 @@ fn peak_avg(h: Option<&VecDeque<u64>>) -> String {
     let peak = h.iter().copied().max().unwrap_or(0);
     let nz: Vec<u64> = h.iter().copied().filter(|x| *x > 0).collect();
     let avg = if nz.is_empty() { 0 } else { nz.iter().sum::<u64>() / nz.len() as u64 };
-    format!("{} {}/s  ·  {} {}/s", tr("PEAK", "PICO"), human(peak), tr("AVG", "MEDIA"), human(avg))
+    format!("{} {}/s  ·  {} {}/s", tr("PEAK"), human(peak), tr("AVG"), human(avg))
 }
 
 fn details_of(s: &UiState) -> (Details, Option<String>) {
@@ -459,14 +436,14 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             let hist = s.item_speeds.get(&i.gid);
             d.mode = 1;
             d.status = match st {
-                0 if i.error == "merging" => tr("Joining video and audio…", "Uniendo vídeo y audio…"),
-                0 if i.error == "converting" => tr("Converting audio…", "Convirtiendo el audio…"),
-                0 => tr("Downloading", "Descargando"),
-                1 if i.error == "resolving" => tr("Getting the link…", "Obteniendo el enlace…"),
+                0 if i.error == "merging" => tr("Joining video and audio…"),
+                0 if i.error == "converting" => tr("Converting audio…"),
+                0 => tr("Downloading"),
+                1 if i.error == "resolving" => tr("Getting the link…"),
                 1 if i.error.starts_with("slot:") => waiting_for(&i.error[5..]),
-                1 => tr("Queued", "En cola"),
-                2 => tr("Paused", "Pausada"),
-                3 => tr("Failed", "Error"),
+                1 => tr("Queued"),
+                2 => tr("Paused"),
+                3 => trc("one download", "Failed"),
                 _ => done_text(i),
             }
             .into();
@@ -490,28 +467,28 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
                     d.speed = a.into();
                     d.unit = b.into();
                     let took = i.finished.saturating_sub(i.added);
-                    d.sub = if took > 0 { format!("{} {}", tr("DOWNLOADED IN", "DESCARGADO EN"), eta(took).to_uppercase()) } else { String::new() }.into();
+                    d.sub = if took > 0 { format!("{} {}", tr("DOWNLOADED IN"), eta(took).to_uppercase()) } else { String::new() }.into();
                 }
                 3 => {
-                    d.speed = tr("Failed", "Error").into();
-                    d.sub = if i.total > 0 { format!("{}% {}", (p * 100.0).floor(), tr("WHEN IT STOPPED", "AL DETENERSE")) } else { String::new() }.into();
+                    d.speed = trc("one download", "Failed").into();
+                    d.sub = if i.total > 0 { format!("{}% {}", (p * 100.0).floor(), tr("WHEN IT STOPPED")) } else { String::new() }.into();
                     let e = error_text(&i.error);
-                    d.error = if e.is_empty() { tr("The download failed.", "La descarga falló.") } else { e }.into();
+                    d.error = if e.is_empty() { tr("The download failed.") } else { e }.into();
                 }
                 _ => {
                     d.speed = format!("{}", (p * 100.0).floor() as u32).into();
                     d.unit = "%".into();
-                    d.sub = if st == 2 { tr("PAUSED", "EN PAUSA") } else { tr("WAITING IN QUEUE", "ESPERANDO EN COLA") }.into();
+                    d.sub = if st == 2 { tr("PAUSED") } else { tr("WAITING IN QUEUE") }.into();
                 }
             }
             d.progress_text = if i.total > 0 {
-                format!("{:.1}%  ·  {} {} {}", p * 100.0, human(i.done), tr("of", "de"), human(i.total))
+                format!("{:.1}%  ·  {} {} {}", p * 100.0, human(i.done), tr("of"), human(i.total))
             } else {
-                tr("Size unknown", "Tamaño desconocido")
+                tr("Size unknown")
             }
             .into();
             d.size = if i.files.1 > 0 {
-                format!("{} · {} {}", human(i.total), i.files.1, tr("files", "archivos"))
+                format!("{} · {} {}", human(i.total), i.files.1, tr("files"))
             } else if i.total > 0 {
                 human(i.total)
             } else {
@@ -520,7 +497,7 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             .into();
             let ext = i.name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
             d.r#type = if i.files.1 > 0 {
-                format!("Torrent · {} {}", i.files.1, tr("files", "archivos"))
+                format!("{} · {} {}", if i.torrent { "Torrent".to_string() } else { tr("Folder") }, i.files.1, tr("files"))
             } else if ext.is_empty() {
                 kind_name(d.kind)
             } else {
@@ -532,15 +509,15 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
             d.added = long_date(i.added).into();
             d.finished = long_date(i.finished).into();
             let conns = if st == 0 {
-                format!("{} {} {}", i.connections, tr("of", "de"), i.conns.max(1))
+                format!("{} {} {}", i.connections, tr("of"), i.conns.max(1))
             } else {
-                format!("{} {}", tr("up to", "hasta"), i.conns.max(1))
+                format!("{} {}", tr("up to"), i.conns.max(1))
             };
             d.conns = if i.limit > 0 { format!("{conns} · ≤ {}", limit_text(i.limit)) } else { conns }.into();
             if i.torrent && (st == 0 || i.seeder) {
-                let mut p = vec![format!("{} {}", i.connections, tr("connected", "conectados"))];
+                let mut p = vec![format!("{} {}", i.connections, tr("connected"))];
                 if i.seeds > 0 {
-                    p.push(format!("{} {}", i.seeds, tr("seeds", "semillas")));
+                    p.push(format!("{} {}", i.seeds, tr("seeds")));
                 }
                 if i.trackers > 0 {
                     p.push(format!("{} trackers", i.trackers));
@@ -560,17 +537,17 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
         n => {
             let count = |want: i32| sel.iter().filter(|i| state_of(i) == want).count();
             let mut parts = vec![];
-            for (st, en, es) in [(0, "active", "activas"), (2, "paused", "pausadas"), (1, "queued", "en cola"), (4, "done", "completas"), (3, "failed", "con error")] {
+            for (st, what) in [(0, trc("several", "active")), (2, trc("several", "paused")), (1, trc("several", "queued")), (4, trc("several", "done")), (3, trc("several", "failed"))] {
                 let c = count(st);
                 if c > 0 {
-                    parts.push(format!("{c} {}", tr(en, es)));
+                    parts.push(format!("{c} {}", what));
                 }
             }
             let speed: u64 = sel.iter().map(|i| i.speed).sum();
             d.mode = 2;
             d.count = n as i32;
             d.speed = n.to_string().into();
-            d.unit = tr("downloads", "descargas").into();
+            d.unit = tr("downloads").into();
             d.sub = if speed > 0 { format!("↓ {}/s", human(speed)) } else { String::new() }.into();
             d.size = human(sel.iter().map(|i| i.total).sum()).into();
             d.status = parts.join(" · ").into();
@@ -614,8 +591,8 @@ fn update_disk(ui: &AppWindow, s: &mut UiState) {
     match &s.disk {
         Some((d, free, total, _)) => {
             let drive: String = d.chars().take(2).collect::<String>().to_uppercase();
-            ui.set_disk_free(format!("{} {}", human(*free), tr("free", "libres")).into());
-            ui.set_disk_sub(format!("{drive} {}  ·  {} {}", human(*total), human(in_list), tr("in Ferry", "en Ferry")).into());
+            ui.set_disk_free(format!("{} {}", human(*free), tr("free")).into());
+            ui.set_disk_sub(format!("{drive} {}  ·  {} {}", human(*total), human(in_list), tr("in Ferry")).into());
             ui.set_disk_used((1.0 - *free as f64 / *total as f64) as f32);
         }
         None => {
@@ -737,15 +714,15 @@ fn refresh(ui: &AppWindow) {
         ui.set_n_selected(s.selected.len() as i32);
         ui.set_can_retry(s.items.iter().any(|i| s.selected.contains(&i.gid) && state_of(i) == 3));
 
-        let mut parts = vec![format!("{} {}", s.items.len(), if s.items.len() == 1 { tr("ITEM", "ELEMENTO") } else { tr("ITEMS", "ELEMENTOS") })];
+        let mut parts = vec![format!("{} {}", s.items.len(), if s.items.len() == 1 { tr("ITEM") } else { tr("ITEMS") })];
         if active > 0 {
-            parts.push(format!("{active} {}", if active == 1 { tr("ACTIVE", "ACTIVA") } else { tr("ACTIVE", "ACTIVAS") }));
+            parts.push(format!("{active} {}", if active == 1 { trc("one download", "ACTIVE") } else { tr("ACTIVE") }));
         }
         if paused > 0 {
-            parts.push(format!("{paused} {}", tr("PAUSED", "EN PAUSA")));
+            parts.push(format!("{paused} {}", tr("PAUSED")));
         }
         if done > 0 {
-            parts.push(format!("{done} {}", if done == 1 { tr("DONE", "COMPLETA") } else { tr("DONE", "COMPLETAS") }));
+            parts.push(format!("{done} {}", if done == 1 { trc("one download", "DONE") } else { tr("DONE") }));
         }
         ui.set_footer_text(parts.join("  ·  ").into());
 
@@ -781,24 +758,23 @@ fn push_speed(ui: &AppWindow, down: u64, up: u64) {
             ui.set_global_line(line.into());
             ui.set_global_area(area.into());
             let active = s.items.iter().filter(|i| state_of(i) == 0).count();
-            let mut sub = format!("{active} {}", if active == 1 { tr("active", "activa") } else { tr("active", "activas") });
+            let mut sub = format!("{active} {}", if active == 1 { trc("one download", "active") } else { tr("active") });
             if active == 0 && schedule::closed_now() {
                 sub = match schedule::next_open() {
-                    Some((0, _, m)) => tr(&format!("Paused until {}", schedule::fmt(m)), &format!("En pausa hasta las {}", schedule::fmt(m))),
+                    Some((0, _, m)) => trf("Paused until {}", &[&schedule::fmt(m)]),
                     Some((_, d, m)) => {
-                        let en = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d as usize % 7];
-                        let es = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"][d as usize % 7];
-                        tr(&format!("Paused until {en} {}", schedule::fmt(m)), &format!("En pausa hasta el {es} {}", schedule::fmt(m)))
+                        let en = [mark("Mon"), mark("Tue"), mark("Wed"), mark("Thu"), mark("Fri"), mark("Sat"), mark("Sun")][d as usize % 7];
+                        trf("Paused until {} {}", &[&tr(en), &schedule::fmt(m)])
                     }
-                    None => tr("Paused by the schedule", "En pausa por el horario"),
+                    None => tr("Paused by the schedule"),
                 };
             }
             if up > 0 {
                 sub.push_str(&format!("  ·  ↑ {}/s", human(up)));
             }
             match power::get() {
-                1 => sub.push_str(&tr("  ·  then sleep", "  ·  luego suspender")),
-                2 => sub.push_str(&tr("  ·  then shut down", "  ·  luego apagar")),
+                1 => sub.push_str(&tr("  ·  then sleep")),
+                2 => sub.push_str(&tr("  ·  then shut down")),
                 _ => {}
             }
             #[cfg(windows)]
@@ -912,20 +888,20 @@ fn ask_remove(ui: &AppWindow, pending: &RefCell<Vec<String>>, sel: Vec<String>, 
     }
     let n = sel.len();
     *pending.borrow_mut() = sel;
-    ui.set_confirm_title(if n == 1 { tr("Remove download", "Quitar descarga") } else { tr("Remove downloads", "Quitar descargas") }.into());
+    ui.set_confirm_title(if n == 1 { tr("Remove download") } else { tr("Remove downloads") }.into());
     ui.set_confirm_text(
         if n == 1 {
-            tr("Remove the selected download from the list?", "¿Quitar la descarga seleccionada de la lista?")
+            tr("Remove the selected download from the list?")
         } else {
-            tr(&format!("Remove the {n} selected downloads from the list?"), &format!("¿Quitar las {n} descargas seleccionadas de la lista?"))
+            trf("Remove the {} selected downloads from the list?", &[&n])
         }
         .into(),
     );
     ui.set_confirm_check(
         if n == 1 {
-            tr("Also delete the file from disk (can't be undone)", "Borrar también el archivo del disco (no se puede deshacer)")
+            tr("Also delete the file from disk (can't be undone)")
         } else {
-            tr("Also delete the files from disk (can't be undone)", "Borrar también los archivos del disco (no se puede deshacer)")
+            tr("Also delete the files from disk (can't be undone)")
         }
         .into(),
     );
@@ -937,15 +913,15 @@ fn ask_remove(ui: &AppWindow, pending: &RefCell<Vec<String>>, sel: Vec<String>, 
         [] => String::new(),
         [one] => {
             let name = Path::new(one).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            tr(&format!("Also delete the extracted folder ({name})"), &format!("Borrar también la carpeta extraída ({name})"))
+            trf("Also delete the extracted folder ({})", &[&name])
         }
-        many => tr(&format!("Also delete the {} extracted folders", many.len()), &format!("Borrar también las {} carpetas extraídas", many.len())),
+        many => trf("Also delete the {} extracted folders", &[&many.len()]),
     }
     .into());
     ui.set_confirm_checked2(false);
     EXTRACTED.with(|e| *e.borrow_mut() = folders);
-    ui.set_confirm_ok(tr("Remove", "Quitar").into());
-    ui.set_confirm_ok_checked(tr("Remove and delete files", "Quitar y borrar archivos").into());
+    ui.set_confirm_ok(tr("Remove").into());
+    ui.set_confirm_ok_checked(tr("Remove and delete files").into());
     ui.set_show_confirm(true);
 }
 
@@ -986,15 +962,9 @@ fn ask_duplicate(ui: &AppWindow, p: &PendingAdd) {
     // Long names would push the dialog's buttons out of its card.
     let name = if name.chars().count() > 60 { format!("{}…", name.chars().take(58).collect::<String>()) } else { name };
     let text = if p.conflicts.len() == 1 {
-        tr(
-            &format!("“{name}” is already in your list or in the download folder. What do you want to do?"),
-            &format!("«{name}» ya está en tu lista o en la carpeta de descarga. ¿Qué quieres hacer?"),
-        )
+        trf("“{}” is already in your list or in the download folder. What do you want to do?", &[&name])
     } else {
-        tr(
-            &format!("{} links are already in your list or in the download folder, starting with “{name}”.", p.conflicts.len()),
-            &format!("{} enlaces ya están en tu lista o en la carpeta de descarga, empezando por «{name}».", p.conflicts.len()),
-        )
+        trf("{} links are already in your list or in the download folder, starting with “{}”.", &[&p.conflicts.len(), &name])
     };
     ui.set_dup_text(text.into());
     ui.set_dup_existing(existing.is_some());
@@ -1153,8 +1123,8 @@ fn found_update(ui: &AppWindow, r: update::Release, announce: bool) {
             TRAY.with(|t| {
                 if let Some(t) = t.borrow_mut().as_mut() {
                     t.notify(
-                        &tr(&format!("Ferry {} is available", r.version), &format!("Ferry {} está disponible", r.version)),
-                        &tr("Click to see what's new and update.", "Haz clic para ver lo nuevo y actualizar."),
+                        &trf("Ferry {} is available", &[&r.version]),
+                        &tr("Click to see what's new and update."),
                     );
                     NOTICE_UPDATE.with(|n| n.set(true));
                 }
@@ -1162,7 +1132,7 @@ fn found_update(ui: &AppWindow, r: update::Release, announce: bool) {
         }
     }
     ui.set_upd_state(2);
-    ui.set_upd_text(format!("{} {}", r.version, tr("is available", "está disponible")).into());
+    ui.set_upd_text(format!("{} {}", r.version, tr("is available")).into());
     UPDATE.with(|u| *u.borrow_mut() = Some(r));
 }
 
@@ -1191,14 +1161,14 @@ fn check_engine(w: slint::Weak<AppWindow>, tx: Sender<Cmd>, install: bool) {
             let Some(ui) = w.upgrade() else { return };
             match found {
                 Ok(Some(rel)) => {
-                    show_engine(&ui, 2, format!("{} {}", rel.version, tr("is available", "está disponible")));
+                    show_engine(&ui, 2, format!("{} {}", rel.version, tr("is available")));
                     ENGINE.with(|e| *e.borrow_mut() = Some(rel));
                     if install {
                         install_engine(&ui, tx);
                     }
                 }
-                Ok(None) => show_engine(&ui, 1, tr("Up to date", "Al día")),
-                Err(e) => show_engine(&ui, 3, format!("{}: {e}", tr("Could not check", "No se pudo comprobar"))),
+                Ok(None) => show_engine(&ui, 1, tr("Up to date")),
+                Err(e) => show_engine(&ui, 3, format!("{}: {e}", tr("Could not check"))),
             }
         });
     });
@@ -1212,7 +1182,7 @@ fn install_engine(ui: &AppWindow, tx: Sender<Cmd>) {
     }
     let Some(rel) = ENGINE.with(|e| e.borrow().clone()) else { return };
     let Some(bin) = engine::binary() else { return };
-    show_engine(ui, 4, format!("{} {}…", tr("Updating to", "Actualizando a"), rel.version));
+    show_engine(ui, 4, format!("{} {}…", tr("Updating to"), rel.version));
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let r = engine::install(&rel, &bin);
@@ -1222,12 +1192,12 @@ fn install_engine(ui: &AppWindow, tx: Sender<Cmd>) {
                 Ok(()) => {
                     ENGINE.with(|e| *e.borrow_mut() = None);
                     ui.set_eng_version(rel.version.clone().into());
-                    show_engine(&ui, 5, format!("{} {}", tr("Updated to", "Actualizado a"), rel.version));
+                    show_engine(&ui, 5, format!("{} {}", tr("Updated to"), rel.version));
                     let _ = tx.send(Cmd::RestartEngine);
                 }
                 Err(e) => {
                     eprintln!("Ferry: engine update failed: {e}");
-                    show_engine(&ui, 3, format!("{}: {e}", tr("Could not update", "No se pudo actualizar")));
+                    show_engine(&ui, 3, format!("{}: {e}", tr("Could not update")));
                 }
             }
         });
@@ -1240,18 +1210,18 @@ fn refresh_extension_status(ui: &AppWindow) {
         Some((secs, name)) => {
             ui.set_ext_ok(true);
             let when = if secs < 90 {
-                tr("just now", "ahora mismo")
+                tr("just now")
             } else if secs < 3600 {
-                format!("{} {}", secs / 60, tr("min ago", "min"))
+                format!("{} {}", secs / 60, tr("min ago"))
             } else {
                 format!("{} h", secs / 3600)
             };
-            ui.set_ext_status(format!("{name}  ·  {} {when}", tr("last seen", "visto")).into());
+            ui.set_ext_status(format!("{name}  ·  {} {when}", tr("last seen")).into());
         }
         None => {
             ui.set_ext_ok(false);
             ui.set_ext_status(
-                tr("Install it below. If it is already installed, it shows up here when the browser starts.", "Instálala abajo. Si ya la tienes, aparece aquí cuando se abre el navegador.").into(),
+                tr("Install it below. If it is already installed, it shows up here when the browser starts.").into(),
             );
         }
     }
@@ -1278,17 +1248,17 @@ pub(crate) fn tray_readd() {
 #[cfg(windows)]
 fn tray_labels() {
     tray::set_labels([
-        tr("Show Ferry", "Mostrar Ferry"),
-        tr("Pause all", "Pausar todo"),
-        tr("Resume all", "Reanudar todo"),
-        tr("Quit", "Salir"),
-        tr("Speed limit", "Límite de velocidad"),
-        tr("No limit", "Sin límite"),
-        tr("Custom…", "Personalizado…"),
-        tr("When downloads finish", "Al terminar las descargas"),
-        tr("Do nothing", "No hacer nada"),
-        tr("Sleep", "Suspender"),
-        tr("Shut down", "Apagar"),
+        tr("Show Ferry"),
+        tr("Pause all"),
+        tr("Resume all"),
+        tr("Quit"),
+        tr("Speed limit"),
+        tr("No limit"),
+        tr("Custom…"),
+        tr("When downloads finish"),
+        tr("Do nothing"),
+        tr("Sleep"),
+        tr("Shut down"),
     ]);
 }
 
@@ -1299,7 +1269,7 @@ const MIB: u64 = 1024 * 1024;
 /// "5 MB/s", "1.5 MB/s", "500 KB/s", or "No limit" for 0.
 pub(crate) fn limit_text(bytes: u64) -> String {
     if bytes == 0 {
-        tr("No limit", "Sin límite")
+        tr("No limit")
     } else if bytes >= MIB {
         let mb = bytes as f64 / MIB as f64;
         let s = format!("{mb:.1}");
@@ -1335,12 +1305,12 @@ fn set_global_limit(bytes: u64) {
 /// Opens the Speed limit dialog for everything (None) or for some downloads.
 fn open_limit(ui: &AppWindow, gids: Option<Vec<String>>) {
     let (target, cur) = match &gids {
-        None => (tr("All downloads", "Todas las descargas"), GLOBAL_LIMIT.load(Ordering::Relaxed)),
+        None => (tr("All downloads"), GLOBAL_LIMIT.load(Ordering::Relaxed)),
         Some(g) => {
             let items: Vec<Item> = ST.with(|s| s.borrow().as_ref().map(|s| s.items.iter().filter(|i| g.contains(&i.gid)).cloned().collect()).unwrap_or_default());
             let target = match items.as_slice() {
                 [one] => one.name.clone(),
-                _ => tr(&format!("{} downloads", g.len()), &format!("{} descargas", g.len())),
+                _ => trf("{} downloads", &[&g.len()]),
             };
             let cur = items.first().map(|i| i.limit).filter(|l| items.iter().all(|i| i.limit == *l)).unwrap_or(0);
             (target, cur)
@@ -1414,19 +1384,19 @@ pub(crate) fn show_notice(list: Vec<notify::Notice>) {
     let (title, body) = if list.len() == 1 {
         let n = &list[0];
         if n.ok {
-            (tr("Download complete", "Descarga completada"), n.name.clone())
+            (tr("Download complete"), n.name.clone())
         } else {
             let e = error_text(&n.error);
             let body = if e.is_empty() { n.name.clone() } else { format!("{}
 {e}", n.name) };
-            (tr("Download failed", "Error en la descarga"), body)
+            (tr("Download failed"), body)
         }
     } else {
         let done = list.len() - failed;
         let title = match (done, failed) {
-            (d, 0) => tr(&format!("{d} downloads complete"), &format!("{d} descargas completadas")),
-            (0, f) => tr(&format!("{f} downloads failed"), &format!("{f} descargas con error")),
-            (d, f) => tr(&format!("{d} complete, {f} failed"), &format!("{d} completadas, {f} con error")),
+            (d, 0) => trf("{} downloads complete", &[&d]),
+            (0, f) => trf("{} downloads failed", &[&f]),
+            (d, f) => trf("{} complete, {} failed", &[&d, &f]),
         };
         (title, list.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", "))
     };
@@ -1649,18 +1619,18 @@ thread_local! {
 fn video_status(ui: &AppWindow) {
     if !video::installed() {
         ui.set_vid_state(0);
-        ui.set_vid_text(tr("Not installed · about {} MB to download", "No instalado · unos {} MB de descarga").replace("{}", &video::DOWNLOAD_MB.to_string()).into());
+        ui.set_vid_text(tr("Not installed · about {} MB to download").replace("{}", &video::DOWNLOAD_MB.to_string()).into());
         return;
     }
     ui.set_vid_state(2);
-    ui.set_vid_text(tr("Installed", "Instalado").into());
+    ui.set_vid_text(tr("Installed").into());
     // Asking yt-dlp its version takes a moment: not on the UI thread.
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let v = video::version().unwrap_or_default();
         let _ = w.upgrade_in_event_loop(move |ui| {
             if ui.get_vid_state() == 2 && !v.is_empty() {
-                ui.set_vid_text(format!("{} · yt-dlp {v}", tr("Installed", "Instalado")).into());
+                ui.set_vid_text(format!("{} · yt-dlp {v}", tr("Installed")).into());
             }
         });
     });
@@ -1710,7 +1680,7 @@ fn next_video(ui: &AppWindow) {
     std::thread::spawn(move || {
         let r = match video::probe_cached(&url) {
             // No video, and a web page: say so instead of saving the page.
-            Err(e) if e == "no video" && is_web_page(&url) => Err(tr("No video found on this page.", "No se encontró ningún vídeo en esta página.")),
+            Err(e) if e == "no video" && is_web_page(&url) => Err(tr("No video found on this page.")),
             r => r,
         };
         let _ = w.upgrade_in_event_loop(move |ui| video_probed(&ui, &url, r));
@@ -1794,7 +1764,7 @@ fn video_probed(ui: &AppWindow, url: &str, r: Result<video::Probe, String>) {
 /// The qualities to offer for what yt-dlp found (labels, sizes, the one
 /// picked by the saved options).
 pub(crate) fn quality_lists(p: &video::Probe, o: &video::Opts) -> (Vec<String>, Vec<String>, usize) {
-    let mut quals = vec![tr("Best", "La mejor")];
+    let mut quals = vec![tr("Best")];
     let mut sizes = vec![if p.best > 0 { format!("≈ {}", human(p.best)) } else { String::new() }];
     let mut pick = 0;
     for (h, sz) in p.heights.iter().filter(|(h, _)| *h >= 144) {
@@ -1829,7 +1799,7 @@ pub(crate) fn video_info(p: &video::Probe) -> String {
             info.push(d);
         }
     } else {
-        info.push(format!("{} {}", p.entries.len(), tr("videos", "vídeos")));
+        info.push(format!("{} {}", p.entries.len(), tr("videos")));
     }
     info.join("  ·  ")
 }
@@ -1923,10 +1893,10 @@ pub(crate) fn preset_text(o: &video::Opts) -> String {
     if o.audio {
         return o.container.to_uppercase();
     }
-    let q = if o.height == 0 { tr("Best quality", "La mejor calidad") } else { format!("{}p", o.height) };
+    let q = if o.height == 0 { tr("Best quality") } else { format!("{}p", o.height) };
     let mut t = format!("{q} · {}", o.container.to_uppercase());
     if o.subs {
-        t.push_str(&tr(" · subtitles", " · subtítulos"));
+        t.push_str(&tr(" · subtitles"));
     }
     t
 }
@@ -1961,7 +1931,7 @@ pub(crate) fn save_video_preset(audio: bool, p: &str) {
 /// dialog that isn't in the list shows as a choice of its own.
 fn preset_choices(cur: &str, audio: bool) -> (Vec<SharedString>, i32) {
     let list = presets_for(audio);
-    let mut v: Vec<SharedString> = vec![tr("Ask every time", "Preguntar cada vez").into()];
+    let mut v: Vec<SharedString> = vec![tr("Ask every time").into()];
     v.extend(list.iter().map(|p| SharedString::from(preset_text(&video::Opts::decode(p)))));
     if cur.is_empty() {
         return (v, 0);
@@ -1970,7 +1940,7 @@ fn preset_choices(cur: &str, audio: bool) -> (Vec<SharedString>, i32) {
     if let Some(i) = list.iter().position(|p| video::Opts::decode(p).encode() == c) {
         return (v, i as i32 + 1);
     }
-    v.push(format!("{} ({})", preset_text(&video::Opts::decode(cur)), tr("yours", "el tuyo")).into());
+    v.push(format!("{} ({})", preset_text(&video::Opts::decode(cur)), tr("yours")).into());
     (v, list.len() as i32 + 1)
 }
 
@@ -2273,7 +2243,7 @@ fn debrid_check(rows: &Rc<VecModel<DebridRow>>, i: usize, svc: debrid::Svc, key:
         rows.set_row_data(i, r);
         return;
     }
-    r.status = tr("Checking…", "Comprobando…").into();
+    r.status = tr("Checking…").into();
     r.state = 1;
     rows.set_row_data(i, r);
     let weak = Rc::downgrade(rows);
@@ -2514,10 +2484,10 @@ fn tree_of(s: &UiState, gid: &str) -> Option<(Vec<FRow>, Vec<DetailFile>)> {
                 let st = state_of(i);
                 let info = match st {
                     0 => format!("{}%", (progress_of(i) * 100.0).floor() as u32),
-                    1 if i.error == "resolving" => tr("link…", "enlace…"),
-                    1 => tr("queued", "en cola"),
-                    2 => tr("paused", "en pausa"),
-                    3 => tr("failed", "error"),
+                    1 if i.error == "resolving" => tr("link…"),
+                    1 => tr("queued"),
+                    2 => tr("paused"),
+                    3 => tr("failed"),
                     _ => human(i.total),
                 };
                 let rel = rel_path(&list[*n], &dir);
@@ -3010,14 +2980,14 @@ fn main() {
             s.get("debrid_at_once").and_then(|v| v.as_u64()).unwrap_or(4) as u32,
         );
     }
-    let lang = settings.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-    apply_language(lang);
+    let lang = i18n::saved(settings.get("lang"));
+    i18n::set(&lang);
     theme::set_mode(settings.get("theme").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
     let scale = system_scale();
     let ui = AppWindow::new().expect("window");
     // Again now that Slint is running: picked before, its own texts stayed in
     // Windows' language (only Ferry's messages followed the setting).
-    apply_language(lang);
+    i18n::set(&lang);
     ui.global::<Theme>().set_light(theme::is_light());
     {
         // Picked in Settings: shown at once (saved with the rest on OK).
@@ -3187,10 +3157,7 @@ fn main() {
         }
         None => {
             ui.set_footer_text(
-                tr(
-                    "aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2.",
-                    "No se encontró aria2. Pon aria2c.exe junto a Ferry o define FERRY_ARIA2.",
-                )
+                tr("aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2.")
                 .into(),
             );
             None
@@ -3568,7 +3535,7 @@ fn main() {
             let ui = w.unwrap();
             ui.set_vid_state(1);
             ui.set_vid_progress(0.0);
-            ui.set_vid_text(tr("Downloading yt-dlp…", "Descargando yt-dlp…").into());
+            ui.set_vid_text(tr("Downloading yt-dlp…").into());
             let w = ui.as_weak();
             std::thread::spawn(move || {
                 let wp = w.clone();
@@ -3581,7 +3548,7 @@ fn main() {
                     last = pct;
                     let _ = wp.upgrade_in_event_loop(move |ui| {
                         ui.set_vid_progress(p);
-                        let what = if step == 0 { tr("Downloading yt-dlp…", "Descargando yt-dlp…") } else { tr("Downloading ffmpeg…", "Descargando ffmpeg…") };
+                        let what = if step == 0 { tr("Downloading yt-dlp…") } else { tr("Downloading ffmpeg…") };
                         ui.set_vid_text(format!("{what} {pct} %").into());
                     });
                 });
@@ -3589,7 +3556,7 @@ fn main() {
                     Ok(()) => video_status(&ui),
                     Err(e) => {
                         ui.set_vid_state(3);
-                        ui.set_vid_text(format!("{}: {e}", tr("Couldn't install", "No se pudo instalar")).into());
+                        ui.set_vid_text(format!("{}: {e}", tr("Couldn't install")).into());
                     }
                 });
             });
@@ -3601,7 +3568,7 @@ fn main() {
             let ui = w.unwrap();
             if let Err(e) = video::remove() {
                 ui.set_vid_state(3);
-                ui.set_vid_text(format!("{}: {e}", tr("Couldn't remove it", "No se pudo quitar")).into());
+                ui.set_vid_text(format!("{}: {e}", tr("Couldn't remove it")).into());
                 return;
             }
             video_status(&ui);
@@ -3678,7 +3645,7 @@ fn main() {
             let ui = w.unwrap();
             ui.set_upd_busy(true);
             if ui.get_eng_state() != 4 && ui.get_eng_state() != 5 {
-                show_engine(&ui, 0, tr("Checking…", "Comprobando…"));
+                show_engine(&ui, 0, tr("Checking…"));
                 check_engine(ui.as_weak(), tx.clone(), false);
             }
             let w = ui.as_weak();
@@ -3691,11 +3658,11 @@ fn main() {
                         Ok(Some(rel)) => found_update(&ui, rel, false),
                         Ok(None) => {
                             ui.set_upd_state(1);
-                            ui.set_upd_text(tr("You have the latest version", "Tienes la última versión").into());
+                            ui.set_upd_text(tr("You have the latest version").into());
                         }
                         Err(e) => {
                             ui.set_upd_state(3);
-                            ui.set_upd_text(format!("{}: {e}", tr("Could not check", "No se pudo comprobar")).into());
+                            ui.set_upd_text(format!("{}: {e}", tr("Could not check")).into());
                         }
                     }
                 });
@@ -4234,8 +4201,8 @@ fn main() {
             let ui = w.unwrap();
             let Some(f) = rfd::FileDialog::new()
                 .set_title("Ferry")
-                .add_filter(tr("Lists of links", "Listas de enlaces"), &["txt", "csv", "json", "list", "lst", "md", "urls"])
-                .add_filter(tr("All files", "Todos los archivos"), &["*"])
+                .add_filter(tr("Lists of links"), &["txt", "csv", "json", "list", "lst", "md", "urls"])
+                .add_filter(tr("All files"), &["*"])
                 .pick_file()
             else {
                 return now;
@@ -4243,12 +4210,12 @@ fn main() {
             let have: HashSet<&str> = now.lines().map(str::trim).collect();
             let (text, note) = match links::from_file(&f) {
                 Err(e) => (String::new(), e),
-                Ok(l) if l.is_empty() => (String::new(), tr("There are no links in that file", "En ese archivo no hay enlaces")),
+                Ok(l) if l.is_empty() => (String::new(), tr("There are no links in that file")),
                 Ok(l) => {
                     let new: Vec<String> = l.into_iter().filter(|u| !have.contains(u.as_str())).collect();
                     let note = match new.len() {
-                        1 => tr("1 link added", "1 enlace añadido"),
-                        n => tr("{} links added", "{} enlaces añadidos").replace("{}", &n.to_string()),
+                        1 => tr("1 link added"),
+                        n => tr("{} links added").replace("{}", &n.to_string()),
                     };
                     (new.join("\n"), note)
                 }
@@ -4334,7 +4301,11 @@ fn main() {
                 }
             }
             *draft.borrow_mut() = accts;
-            ui.set_set_lang(s.get("lang").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
+            let code = i18n::saved(s.get("lang"));
+            let langs = i18n::languages();
+            ui.set_set_lang(langs.iter().position(|l| l.0 == code).map_or(0, |i| i as i32 + 1));
+            let names = std::iter::once(tr("System")).chain(langs.into_iter().map(|l| l.1)).map(SharedString::from);
+            ui.set_languages(ModelRc::new(VecModel::from_iter(names)));
             ui.set_set_theme(theme::mode());
             ui.set_set_folder(ui.get_default_dir());
             ui.set_set_conns(ui.get_default_conns());
@@ -4397,7 +4368,7 @@ fn main() {
         let draft = debrid_draft.clone();
         ui.on_save_settings(move || {
             let ui = w.unwrap();
-            let lang = ui.get_set_lang();
+            let lang = i18n::languages().get((ui.get_set_lang() - 1) as usize).map(|l| l.0).unwrap_or("").to_string();
             let theme_mode = ui.get_set_theme();
             let folder = ui.get_set_folder().trim().to_string();
             let conns = ui.get_set_conns().clamp(1, 16);
@@ -4526,7 +4497,7 @@ fn main() {
                 ui.set_default_dir(folder.into());
             }
             ui.set_default_conns(conns);
-            apply_language(lang);
+            i18n::set(&lang);
             #[cfg(windows)]
             tray_labels();
             close_mode.set(close);

@@ -502,23 +502,23 @@ pub fn error_text(stderr: &str) -> String {
     let mut lines = stderr.lines().filter(|l| !l.starts_with("FERRY") && !l.trim().is_empty());
     let line = stderr.lines().rev().find(|l| l.starts_with("ERROR:")).or_else(|| lines.next_back()).unwrap_or("").trim_start_matches("ERROR:").trim();
     let l = line.to_ascii_lowercase();
-    let known: [(&str, &str, &str); 12] = [
-        ("private video", "This video is private.", "Este vídeo es privado."),
-        ("confirm your age", "This video is age-restricted: send it from the extension while signed in.", "Este vídeo tiene restricción de edad: envíalo desde la extensión con la sesión iniciada."),
-        ("not available in your country", "This video is not available in your country.", "Este vídeo no está disponible en tu país."),
-        ("geo restriction", "This video is not available in your country.", "Este vídeo no está disponible en tu país."),
-        ("not a bot", "The site wants you signed in to prove you're not a bot: send it from the extension while signed in.", "El sitio pide iniciar sesión para comprobar que no eres un bot: envíalo desde la extensión con la sesión iniciada."),
-        ("members-only", "This video is for channel members only.", "Este vídeo es solo para miembros del canal."),
-        ("sign in", "This video needs you signed in: send it from the extension while signed in.", "Este vídeo pide iniciar sesión: envíalo desde la extensión con la sesión iniciada."),
-        ("video unavailable", "This video is unavailable.", "Este vídeo no está disponible."),
-        ("unsupported url", "No video found at this link.", "No se encontró ningún vídeo en este enlace."),
-        ("requested format is not available", "That quality isn't available for this video.", "Esa calidad no está disponible para este vídeo."),
-        ("http error 403", "The site refused the download (HTTP 403). Updating the video add-on may help.", "El sitio rechazó la descarga (HTTP 403). Actualizar el complemento de vídeo puede ayudar."),
-        ("unable to download", "The download failed (network or site problem).", "La descarga falló (problema de red o del sitio)."),
+    let known: [(&str, &str); 12] = [
+        ("private video", crate::i18n::mark("This video is private.")),
+        ("confirm your age", crate::i18n::mark("This video is age-restricted: send it from the extension while signed in.")),
+        ("not available in your country", crate::i18n::mark("This video is not available in your country.")),
+        ("geo restriction", crate::i18n::mark("This video is not available in your country.")),
+        ("not a bot", crate::i18n::mark("The site wants you signed in to prove you're not a bot: send it from the extension while signed in.")),
+        ("members-only", crate::i18n::mark("This video is for channel members only.")),
+        ("sign in", crate::i18n::mark("This video needs you signed in: send it from the extension while signed in.")),
+        ("video unavailable", crate::i18n::mark("This video is unavailable.")),
+        ("unsupported url", crate::i18n::mark("No video found at this link.")),
+        ("requested format is not available", crate::i18n::mark("That quality isn't available for this video.")),
+        ("http error 403", crate::i18n::mark("The site refused the download (HTTP 403). Updating the video add-on may help.")),
+        ("unable to download", crate::i18n::mark("The download failed (network or site problem).")),
     ];
-    for (k, en, es) in known {
+    for (k, en) in known {
         if l.contains(k) {
-            return crate::tr(en, es);
+            return crate::tr(en);
         }
     }
     if line.is_empty() { "yt-dlp".into() } else { line.chars().take(300).collect() }
@@ -596,8 +596,11 @@ impl Opts {
             }
             a.extend([s("--merge-output-format"), s(if mkv { "mkv" } else { "mp4" })]);
             if self.subs {
-                let lang = if crate::tr("en", "es") == "es" { "es.*,en.*" } else { "en.*" };
-                a.extend([s("--write-subs"), s("--sub-langs"), s(lang), s("--embed-subs")]);
+                let lang = match crate::i18n::code().split('_').next() {
+                    None | Some("en") => s("en.*"),
+                    Some(c) => format!("{c}.*,en.*"),
+                };
+                a.extend([s("--write-subs"), s("--sub-langs"), lang, s("--embed-subs")]);
             }
         }
         a.push(s("--embed-metadata"));

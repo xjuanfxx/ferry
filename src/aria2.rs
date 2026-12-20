@@ -585,11 +585,11 @@ impl Aria2 {
                 return Ok(a);
             }
             if let Ok(Some(st)) = a.child.try_wait() {
-                return Err(format!("aria2 se cerró al iniciar ({st})"));
+                return Err(crate::i18n::trf("aria2 closed as it started ({})", &[&st]));
             }
             if Instant::now() > deadline {
                 a.kill();
-                return Err("aria2 no respondió a tiempo".into());
+                return Err(crate::tr("aria2 didn't answer in time"));
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -971,8 +971,8 @@ fn finish_links(hist: &mut History, me: &Sender<Cmd>, ph: String, mut job: Job, 
     std::thread::spawn(move || {
         let outcome = match (crate::debrid::finish(links), svc) {
             (Ok(v), Some(svc)) if !v.is_empty() => crate::debrid::Outcome::Links(v, svc, None),
-            (Ok(v), None) if !v.is_empty() => crate::debrid::Outcome::Failed(crate::tr("no service", "sin servicio")),
-            (Ok(_), _) => crate::debrid::Outcome::Failed(crate::tr("no files", "sin archivos")),
+            (Ok(v), None) if !v.is_empty() => crate::debrid::Outcome::Failed(crate::tr("no service")),
+            (Ok(_), _) => crate::debrid::Outcome::Failed(crate::tr("no files")),
             (Err(e), _) => crate::debrid::Outcome::Failed(e),
         };
         let _ = me.send(Cmd::Resolved { ph, job, outcome });

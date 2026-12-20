@@ -49,7 +49,7 @@ struct Pending {
 }
 
 fn size_text(size: u64) -> String {
-    if size > 0 { human(size) } else { crate::tr("Unknown size", "Tamaño desconocido") }
+    if size > 0 { human(size) } else { crate::tr("Unknown size") }
 }
 
 /// Shows the next queued download in this window; false when none is left.
@@ -261,7 +261,7 @@ pub fn video_window(url: String, title: String, dir: String, audio: Option<bool>
                         }
                     }
                     Err(e) if e == "no video" || e == "empty playlist" => {
-                        w.set_error(crate::tr("No video found on this page.", "No se encontró ningún vídeo en esta página.").into());
+                        w.set_error(crate::tr("No video found on this page.").into());
                     }
                     Err(e) => w.set_error(e.into()),
                 }
@@ -470,7 +470,7 @@ fn detail(i: &Item) -> String {
                 parts.push(human(i.done));
             }
             if i.connections > 0 {
-                parts.push(crate::tr(&format!("{} connections", i.connections), &format!("{} conexiones", i.connections)));
+                parts.push(crate::i18n::trf("{} connections", &[&i.connections]));
             }
             parts.join("  ·  ")
         }
@@ -679,7 +679,7 @@ impl TTree {
         if self.list.len() == 1 {
             size
         } else {
-            crate::tr(&format!("{size} · {} of {} files", on.len(), self.list.len()), &format!("{size} · {} de {} archivos", on.len(), self.list.len()))
+            crate::i18n::trf("{} · {} of {} files", &[&size, &on.len(), &self.list.len()])
         }
     }
 }
@@ -982,7 +982,7 @@ pub fn take_picks(pick: Vec<(String, String)>, items: &[Item], tx: &Sender<Cmd>)
                 w.set_info(t.info().into());
                 w.set_folders(t.view.iter().any(|r| matches!(r, crate::FRow::Folder(..))));
                 if !via.is_empty() {
-                    w.set_source(crate::tr(&format!("{via} has it ready"), &format!("{via} lo tiene listo")).into());
+                    w.set_source(crate::i18n::trf("{} has it ready", &[&via]).into());
                 }
                 w.set_loading(false);
             });

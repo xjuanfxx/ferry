@@ -116,14 +116,14 @@ fn show(ui: &AppWindow, i: &Inspect) {
     ui.set_ins_rows(sq.len().div_ceil(COLS).max(1) as i32);
     let have: u32 = i.bits.chars().filter_map(|c| c.to_digit(16)).map(u32::count_ones).sum();
     let pieces = if i.done {
-        tr("Complete", "Completo")
+        tr("Complete")
     } else if i.pieces == 0 {
-        tr("Not known until it starts", "No se sabe hasta que empiece")
+        tr("Not known until it starts")
     } else {
-        tr("{} of {} · {} each", "{} de {} · {} cada uno").replacen("{}", &have.to_string(), 1).replacen("{}", &i.pieces.to_string(), 1).replacen("{}", &human(i.piece), 1)
+        tr("{} of {} · {} each").replacen("{}", &have.to_string(), 1).replacen("{}", &i.pieces.to_string(), 1).replacen("{}", &human(i.piece), 1)
     };
     ui.set_ins_pieces(pieces.into());
-    ui.set_ins_conns(if i.active { format!("{} {} {}", i.connections, tr("of", "de"), i.max.max(1)) } else { String::new() }.into());
+    ui.set_ins_conns(if i.active { format!("{} {} {}", i.connections, tr("of"), i.max.max(1)) } else { String::new() }.into());
     // The server it's really downloaded from (after any redirect).
     let url = i.servers.first().map_or(&i.url, |s| &s.0);
     let web = url.starts_with("http://") || url.starts_with("https://");
@@ -155,7 +155,7 @@ pub fn headers(ui: &AppWindow) {
         let cookie = if host(&url) == host(&first) { x.cookie.as_str() } else { "" };
         let text = match crate::net::probe(&url, cookie, &x.referer, &x.user_agent) {
             Ok(r) => tidy(&r.headers),
-            Err(e) => format!("{} {e}", tr("The server didn't answer:", "El servidor no respondió:")),
+            Err(e) => format!("{} {e}", tr("The server didn't answer:")),
         };
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };

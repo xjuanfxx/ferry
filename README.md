@@ -185,7 +185,7 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 **Polish**
 - [x] Installer, one-click updates, light, dark and system themes
 - [x] English and Spanish
-- [ ] More languages, translated by the community
+- [ ] More languages, translated by the community: [add yours with one file](lang/README.md)
 - [ ] A code-signed `ferry.exe`
 - [ ] **Linux and macOS builds**, once everything else is done
 

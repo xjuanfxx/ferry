@@ -2069,6 +2069,8 @@ component CopyField inherits HorizontalLayout {
 component SettingsDialog inherits Modal {
     card: Theme.bg;
     in-out property <int> lang;
+    // "System", then each language by its own name.
+    in property <[string]> languages;
     // 0 = follow Windows, 1 = light, 2 = dark.
     in-out property <int> theme;
     in-out property <string> folder;
@@ -2981,7 +2983,7 @@ component SettingsDialog inherits Modal {
                             Text { text: @tr("Language"); font-size: 14px; color: Theme.dim; vertical-alignment: center; min-width: 196px; }
                             HorizontalLayout {
                                 colspan: 2;
-                                Segment { options: [@tr("System"), "English", "Español"]; current <=> root.lang; }
+                                Segment { options: root.languages; current <=> root.lang; }
                                 Rectangle { horizontal-stretch: 1; }
                             }
                         }
@@ -3663,6 +3665,7 @@ export component AppWindow inherits Window {
 
     in-out property <bool> show-settings: false;
     in-out property <int> set-lang;
+    in property <[string]> languages;
     in-out property <int> set-theme;
     // Shown the moment it is picked in Settings, before OK.
     callback theme-picked(int);
@@ -4514,6 +4517,7 @@ export component AppWindow inherits Window {
     if root.show-settings : SettingsDialog {
         x: 0; y: 0; width: root.width; height: root.height;
         lang <=> root.set-lang;
+        languages: root.languages;
         theme <=> root.set-theme;
         changed theme => { root.theme-picked(self.theme); }
         folder <=> root.set-folder;

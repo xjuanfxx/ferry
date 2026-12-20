@@ -2,6 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Ferry\n"
 "Language: es\n"
+"X-Language-Name: Español\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -1044,3 +1045,483 @@ msgstr "Esa contraseña no sirvió. Prueba otra."
 
 msgid "Whoever shared this link protected it with a password."
 msgstr "Quien compartió este enlace lo protegió con una contraseña."
+
+# ---------- texts from the code (src/*.rs) ----------
+
+msgid "no service"
+msgstr "sin servicio"
+
+msgid "no files"
+msgstr "sin archivos"
+
+msgid "{} is down at {} right now. Try again later."
+msgstr "{} está caído en {} ahora mismo. Prueba más tarde."
+
+msgid "packed in one archive"
+msgstr "empaquetado en un solo archivo"
+
+msgid "not set up"
+msgstr "sin configurar"
+
+msgid "free account"
+msgstr "cuenta gratuita"
+
+msgid "until"
+msgstr "hasta"
+
+msgid "Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid"
+msgstr "Ferry lee las carpetas con Real-Debrid o AllDebrid: añade uno en Ajustes → Debrid"
+
+msgid "the folder is empty or no longer exists"
+msgstr "la carpeta está vacía o ya no existe"
+
+msgid "not cached"
+msgstr "no está en caché"
+
+msgid "the file no longer exists"
+msgstr "el archivo ya no existe"
+
+msgid "the API key was refused"
+msgstr "la clave de API fue rechazada"
+
+msgid "too many requests, try again in a minute"
+msgstr "demasiadas peticiones, prueba en un minuto"
+
+msgid "the service has too many downloads of yours at once; try again when some end"
+msgstr "el servicio tiene demasiadas descargas tuyas a la vez; prueba cuando terminen algunas"
+
+msgid "the file host isn't answering the service right now; try again later"
+msgstr "el servidor del archivo no responde al servicio ahora mismo; prueba más tarde"
+
+msgid "Complete"
+msgstr "Completo"
+
+msgid "Not known until it starts"
+msgstr "No se sabe hasta que empiece"
+
+msgid "{} of {} · {} each"
+msgstr "{} de {} · {} cada uno"
+
+msgid "of"
+msgstr "de"
+
+msgid "The server didn't answer:"
+msgstr "El servidor no respondió:"
+
+msgid "That file is too big to be a list of links"
+msgstr "Ese archivo es demasiado grande para ser una lista de enlaces"
+
+msgid "Paused until {} {}"
+msgstr "En pausa hasta el {} {}"
+
+msgid "Paused until {}"
+msgstr "En pausa hasta las {}"
+
+msgid "Remove the {} selected downloads from the list?"
+msgstr "¿Quitar las {} descargas seleccionadas de la lista?"
+
+msgid "Also delete the extracted folder ({})"
+msgstr "Borrar también la carpeta extraída ({})"
+
+msgid "Also delete the {} extracted folders"
+msgstr "Borrar también las {} carpetas extraídas"
+
+msgid "“{}” is already in your list or in the download folder. What do you want to do?"
+msgstr "«{}» ya está en tu lista o en la carpeta de descarga. ¿Qué quieres hacer?"
+
+msgid "{} links are already in your list or in the download folder, starting with “{}”."
+msgstr "{} enlaces ya están en tu lista o en la carpeta de descarga, empezando por «{}»."
+
+msgid "{} downloads"
+msgstr "{} descargas"
+
+msgid "{} downloads complete"
+msgstr "{} descargas completadas"
+
+msgid "{} downloads failed"
+msgstr "{} descargas con error"
+
+msgid "{} complete, {} failed"
+msgstr "{} completadas, {} con error"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Archive"
+msgstr "Comprimido"
+
+msgid "Document"
+msgstr "Documento"
+
+msgid "Program"
+msgstr "Programa"
+
+msgid "Image"
+msgstr "Imagen"
+
+msgid "Disk image"
+msgstr "Imagen de disco"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "Interrupted"
+msgstr "Interrumpida"
+
+msgid "The checksum doesn't match: the file is different or damaged"
+msgstr "El checksum no coincide: el archivo es distinto o está dañado"
+
+msgid "The link has a password: right click → Link password…"
+msgstr "El enlace tiene contraseña: clic derecho → Contraseña del enlace…"
+
+msgid "Wrong link password: right click → Link password…"
+msgstr "Contraseña del enlace incorrecta: clic derecho → Contraseña del enlace…"
+
+msgid "Connection failed · trying again…"
+msgstr "Falló la conexión · reintentando…"
+
+msgid "The link no longer works (HTTP 404): it may have expired or work only once. Get a new one from the site"
+msgstr "El enlace ya no funciona (HTTP 404): puede que haya caducado o solo sirviera una vez. Saca uno nuevo en la web"
+
+msgid "The site refused the download (HTTP 403): it may need you signed in or a browser check. Download it from the browser"
+msgstr "El sitio rechazó la descarga (HTTP 403): puede pedir iniciar sesión o una comprobación del navegador. Descárgalo desde el navegador"
+
+msgid "The site is limiting downloads (HTTP 429): try again in a while"
+msgstr "El sitio está limitando las descargas (HTTP 429): prueba de nuevo en un rato"
+
+msgid "Waiting for {}"
+msgstr "Esperando a {}"
+
+msgid "Joining video and audio…"
+msgstr "Uniendo vídeo y audio…"
+
+msgid "Converting audio…"
+msgstr "Convirtiendo el audio…"
+
+msgid "Downloading"
+msgstr "Descargando"
+
+msgid "Getting the link…"
+msgstr "Obteniendo el enlace…"
+
+msgid "Paused"
+msgstr "Pausada"
+
+msgctxt "one download"
+msgid "Failed"
+msgstr "Error"
+
+msgid "files"
+msgstr "archivos"
+
+msgid "Sharing"
+msgstr "Compartiendo"
+
+msgid "Extracting…"
+msgstr "Extrayendo…"
+
+msgid "Extracted"
+msgstr "Extraído"
+
+msgid "Couldn't extract: it has a password"
+msgstr "No se pudo extraer: tiene contraseña"
+
+msgid "Couldn't extract: a part is missing or damaged"
+msgstr "No se pudo extraer: falta una parte o está dañada"
+
+msgid "Couldn't extract: not enough space"
+msgstr "No se pudo extraer: no hay espacio"
+
+msgid "Couldn't extract: not an archive"
+msgstr "No se pudo extraer: no es un comprimido"
+
+msgid "Couldn't extract: 7-Zip not found"
+msgstr "No se pudo extraer: falta 7-Zip"
+
+msgid "Couldn't extract"
+msgstr "No se pudo extraer"
+
+msgctxt "one download"
+msgid "Completed"
+msgstr "Completada"
+
+msgid "PEAK"
+msgstr "PICO"
+
+msgid "AVG"
+msgstr "MEDIA"
+
+msgid "DOWNLOADED IN"
+msgstr "DESCARGADO EN"
+
+msgid "WHEN IT STOPPED"
+msgstr "AL DETENERSE"
+
+msgid "The download failed."
+msgstr "La descarga falló."
+
+msgid "PAUSED"
+msgstr "EN PAUSA"
+
+msgid "WAITING IN QUEUE"
+msgstr "ESPERANDO EN COLA"
+
+msgid "Size unknown"
+msgstr "Tamaño desconocido"
+
+msgid "up to"
+msgstr "hasta"
+
+msgid "connected"
+msgstr "conectados"
+
+msgid "seeds"
+msgstr "semillas"
+
+msgid "downloads"
+msgstr "descargas"
+
+msgid "free"
+msgstr "libres"
+
+msgid "in Ferry"
+msgstr "en Ferry"
+
+msgid "ITEM"
+msgstr "ELEMENTO"
+
+msgid "ITEMS"
+msgstr "ELEMENTOS"
+
+msgctxt "one download"
+msgid "ACTIVE"
+msgstr "ACTIVA"
+
+msgctxt "one download"
+msgid "DONE"
+msgstr "COMPLETA"
+
+msgctxt "one download"
+msgid "active"
+msgstr "activa"
+
+msgid "active"
+msgstr "activas"
+
+msgid "Paused by the schedule"
+msgstr "En pausa por el horario"
+
+msgid "  ·  then sleep"
+msgstr "  ·  luego suspender"
+
+msgid "  ·  then shut down"
+msgstr "  ·  luego apagar"
+
+msgid "Remove download"
+msgstr "Quitar descarga"
+
+msgid "Remove downloads"
+msgstr "Quitar descargas"
+
+msgid "Remove the selected download from the list?"
+msgstr "¿Quitar la descarga seleccionada de la lista?"
+
+msgid "Also delete the file from disk (can't be undone)"
+msgstr "Borrar también el archivo del disco (no se puede deshacer)"
+
+msgid "Also delete the files from disk (can't be undone)"
+msgstr "Borrar también los archivos del disco (no se puede deshacer)"
+
+msgid "Remove and delete files"
+msgstr "Quitar y borrar archivos"
+
+msgid "Click to see what's new and update."
+msgstr "Haz clic para ver lo nuevo y actualizar."
+
+msgid "is available"
+msgstr "está disponible"
+
+msgid "Up to date"
+msgstr "Al día"
+
+msgid "Could not check"
+msgstr "No se pudo comprobar"
+
+msgid "Updating to"
+msgstr "Actualizando a"
+
+msgid "Updated to"
+msgstr "Actualizado a"
+
+msgid "Could not update"
+msgstr "No se pudo actualizar"
+
+msgid "just now"
+msgstr "ahora mismo"
+
+msgid "min ago"
+msgstr "min"
+
+msgid "last seen"
+msgstr "visto"
+
+msgid "Install it below. If it is already installed, it shows up here when the browser starts."
+msgstr "Instálala abajo. Si ya la tienes, aparece aquí cuando se abre el navegador."
+
+msgid "Show Ferry"
+msgstr "Mostrar Ferry"
+
+msgid "Pause all"
+msgstr "Pausar todo"
+
+msgid "Resume all"
+msgstr "Reanudar todo"
+
+msgid "Custom…"
+msgstr "Personalizado…"
+
+msgid "When downloads finish"
+msgstr "Al terminar las descargas"
+
+msgid "Download failed"
+msgstr "Error en la descarga"
+
+msgid "Not installed · about {} MB to download"
+msgstr "No instalado · unos {} MB de descarga"
+
+msgid "Installed"
+msgstr "Instalado"
+
+msgid "No video found on this page."
+msgstr "No se encontró ningún vídeo en esta página."
+
+msgid "Best"
+msgstr "La mejor"
+
+msgid "videos"
+msgstr "vídeos"
+
+msgid "Best quality"
+msgstr "La mejor calidad"
+
+msgid " · subtitles"
+msgstr " · subtítulos"
+
+msgid "Ask every time"
+msgstr "Preguntar cada vez"
+
+msgid "yours"
+msgstr "el tuyo"
+
+msgid "link…"
+msgstr "enlace…"
+
+msgid "queued"
+msgstr "en cola"
+
+msgid "paused"
+msgstr "en pausa"
+
+msgid "failed"
+msgstr "error"
+
+msgid "aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2."
+msgstr "No se encontró aria2. Pon aria2c.exe junto a Ferry o define FERRY_ARIA2."
+
+msgid "Downloading yt-dlp…"
+msgstr "Descargando yt-dlp…"
+
+msgid "Downloading ffmpeg…"
+msgstr "Descargando ffmpeg…"
+
+msgid "Couldn't install"
+msgstr "No se pudo instalar"
+
+msgid "Couldn't remove it"
+msgstr "No se pudo quitar"
+
+msgid "You have the latest version"
+msgstr "Tienes la última versión"
+
+msgid "Lists of links"
+msgstr "Listas de enlaces"
+
+msgid "All files"
+msgstr "Todos los archivos"
+
+msgid "There are no links in that file"
+msgstr "En ese archivo no hay enlaces"
+
+msgid "1 link added"
+msgstr "1 enlace añadido"
+
+msgid "{} links added"
+msgstr "{} enlaces añadidos"
+
+msgid "{} connections"
+msgstr "{} conexiones"
+
+msgid "{} · {} of {} files"
+msgstr "{} · {} de {} archivos"
+
+msgid "{} has it ready"
+msgstr "{} lo tiene listo"
+
+msgid "This video is private."
+msgstr "Este vídeo es privado."
+
+msgid "This video is age-restricted: send it from the extension while signed in."
+msgstr "Este vídeo tiene restricción de edad: envíalo desde la extensión con la sesión iniciada."
+
+msgid "This video is not available in your country."
+msgstr "Este vídeo no está disponible en tu país."
+
+msgid "The site wants you signed in to prove you're not a bot: send it from the extension while signed in."
+msgstr "El sitio pide iniciar sesión para comprobar que no eres un bot: envíalo desde la extensión con la sesión iniciada."
+
+msgid "This video is for channel members only."
+msgstr "Este vídeo es solo para miembros del canal."
+
+msgid "This video needs you signed in: send it from the extension while signed in."
+msgstr "Este vídeo pide iniciar sesión: envíalo desde la extensión con la sesión iniciada."
+
+msgid "This video is unavailable."
+msgstr "Este vídeo no está disponible."
+
+msgid "No video found at this link."
+msgstr "No se encontró ningún vídeo en este enlace."
+
+msgid "That quality isn't available for this video."
+msgstr "Esa calidad no está disponible para este vídeo."
+
+msgid "The site refused the download (HTTP 403). Updating the video add-on may help."
+msgstr "El sitio rechazó la descarga (HTTP 403). Actualizar el complemento de vídeo puede ayudar."
+
+msgid "The download failed (network or site problem)."
+msgstr "La descarga falló (problema de red o del sitio)."
+
+msgctxt "several"
+msgid "active"
+msgstr "activas"
+
+msgctxt "several"
+msgid "paused"
+msgstr "pausadas"
+
+msgctxt "several"
+msgid "queued"
+msgstr "en cola"
+
+msgctxt "several"
+msgid "done"
+msgstr "completas"
+
+msgctxt "several"
+msgid "failed"
+msgstr "con error"
+
+msgid "aria2 closed as it started ({})"
+msgstr "aria2 se cerró al iniciar ({})"
+
+msgid "aria2 didn't answer in time"
+msgstr "aria2 no respondió a tiempo"

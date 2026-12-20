@@ -1,0 +1,1421 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Ferry\n"
+"Language: \n"
+"X-Language-Name: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "  ·  then shut down"
+msgstr ""
+
+msgid "  ·  then sleep"
+msgstr ""
+
+msgid " · subtitles"
+msgstr ""
+
+msgid "1 link added"
+msgstr ""
+
+msgid "1 more download waiting after this one"
+msgstr ""
+
+msgid "A file with this name exists"
+msgstr ""
+
+msgid "A password to try on archives"
+msgstr ""
+
+msgid "ACTIVE"
+msgstr ""
+
+msgid "ADDED"
+msgstr ""
+
+msgid "API key"
+msgstr ""
+
+msgid "AVG"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Add download"
+msgstr ""
+
+msgid "Add paused"
+msgstr ""
+
+msgid "Add torrent"
+msgstr ""
+
+msgid "Added"
+msgstr ""
+
+msgid "Address"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "All downloads"
+msgstr ""
+
+msgid "All downloads finished."
+msgstr ""
+
+msgid "All files"
+msgstr ""
+
+msgid "Already downloaded"
+msgstr ""
+
+msgid "Already in your list"
+msgstr ""
+
+msgid "Also delete the extracted folder ({})"
+msgstr ""
+
+msgid "Also delete the file from disk (can't be undone)"
+msgstr ""
+
+msgid "Also delete the files from disk (can't be undone)"
+msgstr ""
+
+msgid "Also delete the {} extracted folders"
+msgstr ""
+
+msgid "Also try it on other archives (Settings → Downloads)"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Archive"
+msgstr ""
+
+msgid "Archive password"
+msgstr ""
+
+msgid "Archives"
+msgstr ""
+
+msgid "Ask"
+msgstr ""
+
+msgid "Ask every time"
+msgstr ""
+
+msgid "Ask the server"
+msgstr ""
+
+msgid "Asking the server…"
+msgstr ""
+
+msgid "Asking yt-dlp what's on this page…"
+msgstr ""
+
+msgid "Audio"
+msgstr ""
+
+msgid "Audio only"
+msgstr ""
+
+msgid "Automatic retries"
+msgstr ""
+
+msgid "Back to top"
+msgstr ""
+
+msgid "Best"
+msgstr ""
+
+msgid "Best quality"
+msgstr ""
+
+msgid "Browser"
+msgstr ""
+
+msgid "Browse…"
+msgstr ""
+
+msgid "CATEGORIES"
+msgstr ""
+
+msgid "Calculating {}… {}%"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Category folders"
+msgstr ""
+
+msgid "Change"
+msgstr ""
+
+msgid "Check checksum"
+msgstr ""
+
+msgid "Check checksum…"
+msgstr ""
+
+msgid "Check for new versions automatically"
+msgstr ""
+
+msgid "Check now"
+msgstr ""
+
+msgid "Checking…"
+msgstr ""
+
+msgid "Checksum"
+msgstr ""
+
+msgid "Choose files"
+msgstr ""
+
+msgid "Choose files…"
+msgstr ""
+
+msgid "Clear completed"
+msgstr ""
+
+msgid "Click to see what's new and update."
+msgstr ""
+
+msgid "Click “Load Temporary Add-on…”."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Close Ferry?"
+msgstr ""
+
+msgid "Close button (X)"
+msgstr ""
+
+msgid "Collapse all"
+msgstr ""
+
+msgid "Complete"
+msgstr ""
+
+msgid "Connection details"
+msgstr ""
+
+msgid "Connection details…"
+msgstr ""
+
+msgid "Connection failed · trying again…"
+msgstr ""
+
+msgid "Connections"
+msgstr ""
+
+msgid "Connections per download"
+msgstr ""
+
+msgid "Connections per file"
+msgstr ""
+
+msgid "Continue"
+msgstr ""
+
+msgid "Converting audio…"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Copy link"
+msgstr ""
+
+msgid "Could not check"
+msgstr ""
+
+msgid "Could not update"
+msgstr ""
+
+msgid "Couldn't extract"
+msgstr ""
+
+msgid "Couldn't extract: 7-Zip not found"
+msgstr ""
+
+msgid "Couldn't extract: a part is missing or damaged"
+msgstr ""
+
+msgid "Couldn't extract: it has a password"
+msgstr ""
+
+msgid "Couldn't extract: not an archive"
+msgstr ""
+
+msgid "Couldn't extract: not enough space"
+msgstr ""
+
+msgid "Couldn't install"
+msgstr ""
+
+msgid "Couldn't remove it"
+msgstr ""
+
+msgid "Custom…"
+msgstr ""
+
+msgid "DISK"
+msgstr ""
+
+msgid "DONE"
+msgstr ""
+
+msgid "DOWNLOADED IN"
+msgstr ""
+
+msgid "Debrid services can limit how many connections you use. Ferry also follows the limits a service gives with each link (Real-Debrid per file, AllDebrid per hoster)."
+msgstr ""
+
+msgid "Delete file…"
+msgstr ""
+
+msgid "Developer mode"
+msgstr ""
+
+msgid "Disk image"
+msgstr ""
+
+msgid "Disk images"
+msgstr ""
+
+msgid "Do nothing"
+msgstr ""
+
+msgid "Do the same for all of them"
+msgstr ""
+
+msgid "Document"
+msgstr ""
+
+msgid "Documents"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Download"
+msgstr ""
+
+msgid "Download again with a new name"
+msgstr ""
+
+msgid "Download all"
+msgstr ""
+
+msgid "Download all here"
+msgstr ""
+
+msgid "Download as a file instead"
+msgstr ""
+
+msgid "Download audio"
+msgstr ""
+
+msgid "Download complete"
+msgstr ""
+
+msgid "Download failed"
+msgstr ""
+
+msgid "Download folder"
+msgstr ""
+
+msgid "Download like this from now on, without asking"
+msgstr ""
+
+msgid "Download playlist"
+msgstr ""
+
+msgid "Download video"
+msgstr ""
+
+msgid "Downloading"
+msgstr ""
+
+msgid "Downloading ffmpeg…"
+msgstr ""
+
+msgid "Downloading yt-dlp…"
+msgstr ""
+
+msgid "Downloading…"
+msgstr ""
+
+msgid "Downloads"
+msgstr ""
+
+msgid "Downloads at once"
+msgstr ""
+
+msgid "Downloads at the same time"
+msgstr ""
+
+msgid "Downloads from these sites"
+msgstr ""
+
+msgid "Downloads it again over the old one"
+msgstr ""
+
+msgid "Downloads you start in the browser go to Ferry, with the site's cookies. Pick your browser:"
+msgstr ""
+
+msgid "Drag it to a folder or another program"
+msgstr ""
+
+msgid "Drag this file onto a browser window, then click “Add”:"
+msgstr ""
+
+msgid "Drag this folder onto the extensions page and let go:"
+msgstr ""
+
+msgid "Drop here"
+msgstr ""
+
+msgid "Expand all"
+msgstr ""
+
+msgid "Extension connected"
+msgstr ""
+
+msgid "Extension not detected yet"
+msgstr ""
+
+msgid "Extensions"
+msgstr ""
+
+msgid "Extract"
+msgstr ""
+
+msgid "Extract when every part is downloaded"
+msgstr ""
+
+msgid "Extract with password…"
+msgstr ""
+
+msgid "Extracted"
+msgstr ""
+
+msgid "Extracting…"
+msgstr ""
+
+msgid "FAILED"
+msgstr ""
+
+msgid "Failed"
+msgstr ""
+
+msgid "Failed · open the page"
+msgstr ""
+
+msgid "Fast"
+msgstr ""
+
+msgid "Fast: every archive at once, with all the processor and memory 7-Zip wants (over a gigabyte for big 7z archives)."
+msgstr ""
+
+msgid "Ferry extension"
+msgstr ""
+
+msgid "Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid"
+msgstr ""
+
+msgid "Ferry {} is available"
+msgstr ""
+
+msgid "File"
+msgstr ""
+
+msgid "File name"
+msgstr ""
+
+msgid "File name:"
+msgstr ""
+
+msgid "Files smaller than"
+msgstr ""
+
+msgid "Find peers without trackers (DHT)"
+msgstr ""
+
+msgid "Finished"
+msgstr ""
+
+msgid "Firefox opened its debugging page. Click “Load Temporary Add-on…”."
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "Format"
+msgstr ""
+
+msgid "Fri"
+msgstr ""
+
+msgid "From the browser, a small window asks Video or Audio. With a preset for it, it only asks where to save; with “Ask every time”, it also shows the qualities. Links pasted in Ferry show the full dialog."
+msgstr ""
+
+msgid "General"
+msgstr ""
+
+msgid "Get"
+msgstr ""
+
+msgid "Get Ferry from Firefox Add-ons, Mozilla's store, and click “Add to Firefox”. The browser keeps it installed and up to date."
+msgstr ""
+
+msgid "Get it on Firefox Add-ons"
+msgstr ""
+
+msgid "Get key"
+msgstr ""
+
+msgid "Get peers from other peers (PEX)"
+msgstr ""
+
+msgid "Getting the extension signed by Mozilla…"
+msgstr ""
+
+msgid "Getting the file list…"
+msgstr ""
+
+msgid "Getting the link…"
+msgstr ""
+
+msgid "Going to sleep in {} s"
+msgstr ""
+
+msgid "High"
+msgstr ""
+
+msgid "Hoster links you paste or send with the right-click menu download through your premium account: the first service that supports the host, then the next one if it fails. Downloads caught from the browser go direct. Keys are stored encrypted on this PC."
+msgstr ""
+
+msgid "ITEM"
+msgstr ""
+
+msgid "ITEMS"
+msgstr ""
+
+msgid "Image"
+msgstr ""
+
+msgid "Images"
+msgstr ""
+
+msgid "Import list…"
+msgstr ""
+
+msgid "In the tray, Ferry keeps downloading and the browser extension can still send it links."
+msgstr ""
+
+msgid "In the window that opens, paste this path in “File name” (it's copied, Ctrl+V) and press Enter:"
+msgstr ""
+
+msgid "In the window that opens, paste this path in “File name” and press Enter:"
+msgstr ""
+
+msgid "Install"
+msgstr ""
+
+msgid "Install it below. If it is already installed, it shows up here when the browser starts."
+msgstr ""
+
+msgid "Install it from a file instead"
+msgstr ""
+
+msgid "Install now"
+msgstr ""
+
+msgid "Installed"
+msgstr ""
+
+msgid "Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
+msgstr ""
+
+msgid "Interrupted"
+msgstr ""
+
+msgid "Into a folder named after the archive, with the 7-Zip that comes with Ferry. ZIP, RAR, 7z and TAR, also in parts. Also from a download's menu: Extract."
+msgstr ""
+
+msgid "It can take a while if the torrent has few sources. You can download everything now or add it paused."
+msgstr ""
+
+msgid "It downloads yt-dlp (nightly builds, the ones its authors recommend) and ffmpeg from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 115 MB to download and 210 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to."
+msgstr ""
+
+msgid "It stays installed, also after closing the browser. When a Ferry update brings a new extension, add it again from here."
+msgstr ""
+
+msgid "It stays loaded until the browser closes; after that, load it again the same way."
+msgstr ""
+
+msgid "Joining video and audio…"
+msgstr ""
+
+msgid "Keep both"
+msgstr ""
+
+msgid "Keep in the tray"
+msgstr ""
+
+msgid "Keep sharing when a torrent finishes"
+msgstr ""
+
+msgid "Keeps both files (name.1.ext)"
+msgstr ""
+
+msgid "LEAVE TO THE BROWSER"
+msgstr ""
+
+msgid "LEFT"
+msgstr ""
+
+msgid "LINKS OR MAGNETS — ONE PER LINE"
+msgstr ""
+
+msgid "Language"
+msgstr ""
+
+msgid "Later"
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
+msgid "Light: one archive at a time, with little memory and low priority, so the PC stays usable."
+msgstr ""
+
+msgid "Limit"
+msgstr ""
+
+msgid "Link"
+msgstr ""
+
+msgid "Link password"
+msgstr ""
+
+msgid "Link password…"
+msgstr ""
+
+msgid "Lists of links"
+msgstr ""
+
+msgid "Load Temporary Add-on…"
+msgstr ""
+
+msgid "Load it temporarily instead"
+msgstr ""
+
+msgid "Load unpacked"
+msgstr ""
+
+msgid "Loading…"
+msgstr ""
+
+msgid "Looking at the page…"
+msgstr ""
+
+msgid "Looking for a video…"
+msgstr ""
+
+msgid "Low"
+msgstr ""
+
+msgid "Mon"
+msgstr ""
+
+msgid "More below"
+msgstr ""
+
+msgid "NAME"
+msgstr ""
+
+msgid "Name (the video's title if empty)"
+msgstr ""
+
+msgid "Never use for"
+msgstr ""
+
+msgid "New download"
+msgstr ""
+
+msgid "No downloads here"
+msgstr ""
+
+msgid "No limit"
+msgstr ""
+
+msgid "No video found at this link."
+msgstr ""
+
+msgid "No video found on this page."
+msgstr ""
+
+msgid "No video here"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "Normal"
+msgstr ""
+
+msgid "Not installed · about {} MB to download"
+msgstr ""
+
+msgid "Not known until it starts"
+msgstr ""
+
+msgid "Not listed?"
+msgstr ""
+
+msgid "Not set up"
+msgstr ""
+
+msgid "Nothing matches your search"
+msgstr ""
+
+msgid "Notifications"
+msgstr ""
+
+msgid "OVERVIEW"
+msgstr ""
+
+msgid "Only download between"
+msgstr ""
+
+msgid "Only encrypted connections (fewer peers)"
+msgstr ""
+
+msgid "Only once: it goes back to “Do nothing” afterwards. Also in the tray menu."
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "Open .torrent…"
+msgstr ""
+
+msgid "Open Ferry in the tray when you sign in"
+msgstr ""
+
+msgid "Open folder"
+msgstr ""
+
+msgid "Opened in the browser"
+msgstr ""
+
+msgid "Or click “Load unpacked” and pick this folder (paste its path in the folder box):"
+msgstr ""
+
+msgid "Other"
+msgstr ""
+
+msgid "Other Chromium"
+msgstr ""
+
+msgid "Other Firefox-based"
+msgstr ""
+
+msgid "Outside those hours Ferry pauses what is downloading and picks it up again when the time comes."
+msgstr ""
+
+msgid "PAUSED"
+msgstr ""
+
+msgid "PEAK"
+msgstr ""
+
+msgid "Password"
+msgstr ""
+
+msgid "Passwords"
+msgstr ""
+
+msgid "Paste a link"
+msgstr ""
+
+msgid "Paste a link and press Enter"
+msgstr ""
+
+msgid "Paste a link in the bar above, or press Ctrl+V anywhere."
+msgstr ""
+
+msgid "Paste the SHA-256, SHA-1 or MD5 from the website to compare"
+msgstr ""
+
+msgid "Paste this page in the browser's address bar (it's copied, Ctrl+V) and press Enter."
+msgstr ""
+
+msgid "Pause"
+msgstr ""
+
+msgid "Pause all"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "Paused by the schedule"
+msgstr ""
+
+msgid "Paused until {}"
+msgstr ""
+
+msgid "Paused until {} {}"
+msgstr ""
+
+msgid "Peers"
+msgstr ""
+
+msgid "Pieces"
+msgstr ""
+
+msgid "Play a sound when a download starts, finishes or fails"
+msgstr ""
+
+msgid "Preset"
+msgstr ""
+
+msgid "Priority"
+msgstr ""
+
+msgid "Program"
+msgstr ""
+
+msgid "Programs"
+msgstr ""
+
+msgid "Proxy"
+msgstr ""
+
+msgid "QUEUED"
+msgstr ""
+
+msgid "Quality"
+msgstr ""
+
+msgid "Queued"
+msgstr ""
+
+msgid "Quit"
+msgstr ""
+
+msgid "Quit Ferry"
+msgstr ""
+
+msgid "RECENT"
+msgstr ""
+
+msgid "RECENT FOLDERS"
+msgstr ""
+
+msgid "Ratio: how much you upload compared to the torrent's size (1 = as much as you downloaded). A finished torrent shows as done while it shares. Changes apply on OK; downloads carry on."
+msgstr ""
+
+msgid "Remember my choice (change it in Settings)"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Remove and delete files"
+msgstr ""
+
+msgid "Remove download"
+msgstr ""
+
+msgid "Remove downloads"
+msgstr ""
+
+msgid "Remove from list"
+msgstr ""
+
+msgid "Remove the selected download from the list?"
+msgstr ""
+
+msgid "Remove the {} selected downloads from the list?"
+msgstr ""
+
+msgid "Replace"
+msgstr ""
+
+msgid "Replace the existing file"
+msgstr ""
+
+msgid "Resume"
+msgstr ""
+
+msgid "Resume all"
+msgstr ""
+
+msgid "Retry"
+msgstr ""
+
+msgid "SPEED"
+msgstr ""
+
+msgid "STATUS"
+msgstr ""
+
+msgid "Sat"
+msgstr ""
+
+msgid "Save each category in its own subfolder"
+msgstr ""
+
+msgid "Save in the Music folder"
+msgstr ""
+
+msgid "Save in the Video folder"
+msgstr ""
+
+msgid "Save in the category folder"
+msgstr ""
+
+msgid "Save to"
+msgstr ""
+
+msgid "Saved passwords ({})"
+msgstr ""
+
+msgid "Schedule"
+msgstr ""
+
+msgid "Search"
+msgstr ""
+
+msgid "Server"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Sharing"
+msgstr ""
+
+msgid "Show"
+msgstr ""
+
+msgid "Show Ferry"
+msgstr ""
+
+msgid "Show in folder"
+msgstr ""
+
+msgid "Show the existing download"
+msgstr ""
+
+msgid "Shows the dialog: quality, format, subtitles and, for playlists, which videos"
+msgstr ""
+
+msgid "Shut down"
+msgstr ""
+
+msgid "Shut down now"
+msgstr ""
+
+msgid "Shutting down in {} s"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Size unknown"
+msgstr ""
+
+msgid "Skip"
+msgstr ""
+
+msgid "Sleep"
+msgstr ""
+
+msgid "Sleep now"
+msgstr ""
+
+msgid "Sounds"
+msgstr ""
+
+msgid "Source"
+msgstr ""
+
+msgid "Speed limit"
+msgstr ""
+
+msgid "Speed limit…"
+msgstr ""
+
+msgid "Start with Windows"
+msgstr ""
+
+msgid "Subtitles"
+msgstr ""
+
+msgid "Sun"
+msgstr ""
+
+msgid "System"
+msgstr ""
+
+msgid "TASK DETAILS"
+msgstr ""
+
+msgid "Tell me when a download finishes or fails"
+msgstr ""
+
+msgid "That file is too big to be a list of links"
+msgstr ""
+
+msgid "That password didn't work. Try another one."
+msgstr ""
+
+msgid "That quality isn't available for this video."
+msgstr ""
+
+msgid "The browser downloads these itself, as if Ferry weren't there."
+msgstr ""
+
+msgid "The browser opened and asks to add Ferry: click “Add”. If it didn't, drag this file onto a browser window:"
+msgstr ""
+
+msgid "The checksum doesn't match: the file is different or damaged"
+msgstr ""
+
+msgid "The download failed (network or site problem)."
+msgstr ""
+
+msgid "The download failed."
+msgstr ""
+
+msgid "The file list isn't known yet. Try again once the download has started."
+msgstr ""
+
+msgid "The link has a password: right click → Link password…"
+msgstr ""
+
+msgid "The link no longer works (HTTP 404): it may have expired or work only once. Get a new one from the site"
+msgstr ""
+
+msgid "The peers show up here while it downloads."
+msgstr ""
+
+msgid "The server didn't answer:"
+msgstr ""
+
+msgid "The site is limiting downloads (HTTP 429): try again in a while"
+msgstr ""
+
+msgid "The site refused the download (HTTP 403). Updating the video add-on may help."
+msgstr ""
+
+msgid "The site refused the download (HTTP 403): it may need you signed in or a browser check. Download it from the browser"
+msgstr ""
+
+msgid "The site wants you signed in to prove you're not a bot: send it from the extension while signed in."
+msgstr ""
+
+msgid "The update failed. Get it from the release page."
+msgstr ""
+
+msgid "Theme"
+msgstr ""
+
+msgid "Then delete the archive files, if every file checks out"
+msgstr ""
+
+msgid "There are no links in that file"
+msgstr ""
+
+msgid "They don't match: the file is different or damaged."
+msgstr ""
+
+msgid "This video is age-restricted: send it from the extension while signed in."
+msgstr ""
+
+msgid "This video is for channel members only."
+msgstr ""
+
+msgid "This video is not available in your country."
+msgstr ""
+
+msgid "This video is private."
+msgstr ""
+
+msgid "This video is unavailable."
+msgstr ""
+
+msgid "This video needs you signed in: send it from the extension while signed in."
+msgstr ""
+
+msgid "Thu"
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Torrents"
+msgstr ""
+
+msgid "Torrents and magnets too (cached ones download from the service, the rest peer to peer)"
+msgstr ""
+
+msgid "Total size"
+msgstr ""
+
+msgid "Tue"
+msgstr ""
+
+msgid "Turn on “Developer mode”. It's a switch on the extensions page, usually at the top right (in some browsers, at the bottom left)."
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Unknown size"
+msgstr ""
+
+msgid "Up to date"
+msgstr ""
+
+msgid "Update"
+msgstr ""
+
+msgid "Update available"
+msgstr ""
+
+msgid "Updated to"
+msgstr ""
+
+msgid "Updates"
+msgstr ""
+
+msgid "Updating to"
+msgstr ""
+
+msgid "Uploaded"
+msgstr ""
+
+msgid "Use Windows' proxy (none set right now)"
+msgstr ""
+
+msgid "Use Windows' proxy ({})"
+msgstr ""
+
+msgid "VIDEOS"
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Video from websites"
+msgstr ""
+
+msgid "WAITING IN QUEUE"
+msgstr ""
+
+msgid "WHEN IT STOPPED"
+msgstr ""
+
+msgid "WHEN YOU DOWNLOAD A VIDEO"
+msgstr ""
+
+msgid "WHEN YOU DOWNLOAD ONLY THE AUDIO"
+msgstr ""
+
+msgid "Waiting for {}"
+msgstr ""
+
+msgid "Waiting to extract"
+msgstr ""
+
+msgid "Wed"
+msgstr ""
+
+msgid "What's new"
+msgstr ""
+
+msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your Windows user."
+msgstr ""
+
+msgid "When downloads finish"
+msgstr ""
+
+msgid "When everything finishes"
+msgstr ""
+
+msgid "Which files do you want?"
+msgstr ""
+
+msgid "Whoever shared this link protected it with a password."
+msgstr ""
+
+msgid "With the add-on installed, links to video pages (pasted in New download or sent from the browser extension) ask which quality to get: video or audio only, MP4 or MKV, subtitles, and for playlists which videos. Downloads show in the list like any other: pause, resume, speed limit."
+msgstr ""
+
+msgid "Wrong link password: right click → Link password…"
+msgstr ""
+
+msgid "You have the latest version"
+msgstr ""
+
+msgid "You have {}"
+msgstr ""
+
+msgid "active"
+msgstr ""
+
+msgid "and"
+msgstr ""
+
+msgid "aria2 closed as it started ({})"
+msgstr ""
+
+msgid "aria2 didn't answer in time"
+msgstr ""
+
+msgid "aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2."
+msgstr ""
+
+msgid "automatic"
+msgstr ""
+
+msgid "connected"
+msgstr ""
+
+msgid "download engine"
+msgstr ""
+
+msgid "downloads"
+msgstr ""
+
+msgid "failed"
+msgstr ""
+
+msgid "files"
+msgstr ""
+
+msgid "free"
+msgstr ""
+
+msgid "free account"
+msgstr ""
+
+msgid "hosts, e.g. bzzhr.to, gofile.io"
+msgstr ""
+
+msgid "hosts, e.g. drive.google.com, dropbox.com"
+msgstr ""
+
+msgid "hours (0 = no limit)"
+msgstr ""
+
+msgid "http://host:port or socks5://host:port — empty for none"
+msgstr ""
+
+msgid "in Ferry"
+msgstr ""
+
+msgid "is available"
+msgstr ""
+
+msgid "just now"
+msgstr ""
+
+msgid "last seen"
+msgstr ""
+
+msgid "link…"
+msgstr ""
+
+msgid "min ago"
+msgstr ""
+
+msgid "no files"
+msgstr ""
+
+msgid "no service"
+msgstr ""
+
+msgid "not cached"
+msgstr ""
+
+msgid "not set up"
+msgstr ""
+
+msgid "of"
+msgstr ""
+
+msgid "optional: SHA-256, SHA-1 or MD5 — checked when it finishes"
+msgstr ""
+
+msgid "or for"
+msgstr ""
+
+msgid "packed in one archive"
+msgstr ""
+
+msgid "paused"
+msgstr ""
+
+msgid "per service; the rest wait their turn"
+msgstr ""
+
+msgid "queued"
+msgstr ""
+
+msgid "seeds"
+msgstr ""
+
+msgid "the API key was refused"
+msgstr ""
+
+msgid "the file host isn't answering the service right now; try again later"
+msgstr ""
+
+msgid "the file no longer exists"
+msgstr ""
+
+msgid "the folder is empty or no longer exists"
+msgstr ""
+
+msgid "the service has too many downloads of yours at once; try again when some end"
+msgstr ""
+
+msgid "too many requests, try again in a minute"
+msgstr ""
+
+msgid "until"
+msgstr ""
+
+msgid "until ratio"
+msgstr ""
+
+msgid "up to"
+msgstr ""
+
+msgid "videos"
+msgstr ""
+
+msgid "when the connection fails"
+msgstr ""
+
+msgid "yours"
+msgstr ""
+
+msgid "{} SELECTED"
+msgstr ""
+
+msgid "{} complete, {} failed"
+msgstr ""
+
+msgid "{} connections"
+msgstr ""
+
+msgid "{} downloads"
+msgstr ""
+
+msgid "{} downloads complete"
+msgstr ""
+
+msgid "{} downloads failed"
+msgstr ""
+
+msgid "{} has it ready"
+msgstr ""
+
+msgid "{} is down at {} right now. Try again later."
+msgstr ""
+
+msgid "{} links added"
+msgstr ""
+
+msgid "{} links are already in your list or in the download folder, starting with “{}”."
+msgstr ""
+
+msgid "{} more downloads waiting after this one"
+msgstr ""
+
+msgid "{} of {} · {} each"
+msgstr ""
+
+msgid "{} selected"
+msgstr ""
+
+msgid "{} · {} of {} files"
+msgstr ""
+
+msgid "“Ask the server” shows its headers: the type of file, when it was made, whether it can be resumed… It's one more request with this link."
+msgstr ""
+
+msgid "“{}” is already in your list or in the download folder. What do you want to do?"
+msgstr ""
+
+msgid "✓ They match: the file is intact."
+msgstr ""
+
+msgctxt "one download"
+msgid "ACTIVE"
+msgstr ""
+
+msgctxt "one download"
+msgid "Completed"
+msgstr ""
+
+msgctxt "one download"
+msgid "DONE"
+msgstr ""
+
+msgctxt "one download"
+msgid "Failed"
+msgstr ""
+
+msgctxt "one download"
+msgid "active"
+msgstr ""
+
+msgctxt "several"
+msgid "active"
+msgstr ""
+
+msgctxt "several"
+msgid "done"
+msgstr ""
+
+msgctxt "several"
+msgid "failed"
+msgstr ""
+
+msgctxt "several"
+msgid "paused"
+msgstr ""
+
+msgctxt "several"
+msgid "queued"
+msgstr ""
+
+msgctxt "theme"
+msgid "Dark"
+msgstr ""
+
+msgctxt "theme"
+msgid "Light"
+msgstr ""
