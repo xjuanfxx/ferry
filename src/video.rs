@@ -38,6 +38,10 @@ fn quiet(bin: &Path) -> Command {
 }
 
 pub fn tools_dir() -> PathBuf {
+    // A test copy keeps its own add-on, away from the installed one's.
+    if let Some(d) = std::env::var_os("FERRY_TOOLS").filter(|d| !d.is_empty()) {
+        return PathBuf::from(d);
+    }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join(crate::APP).join("tools")
 }
@@ -71,18 +75,31 @@ fn old_build() -> bool {
 /// Deletes the yt-dlp folders and files no longer in use (one still
 /// running stays until next time).
 fn clean_old_ytdlp() {
-    let dir = tools_dir();
-    let cur = ytdlp().and_then(|p| p.parent().map(Path::to_path_buf));
-    if let Ok(rd) = std::fs::read_dir(&dir) {
+    // With FERRY_YTDLP the one in use isn't the add-on's: nothing here is
+    // known to be old.
+    if std::env::var_os("FERRY_YTDLP").is_some() {
+        return;
+    }
+    if let Some(cur) = ytdlp().and_then(|p| p.parent().map(Path::to_path_buf)) {
+        clean_old(&tools_dir(), &cur);
+    }
+}
+
+/// Deletes the yt-dlp builds in `dir` other than the one in `cur`. Nothing
+/// when `cur` isn't one of them.
+fn clean_old(dir: &Path, cur: &Path) {
+    if cur != dir && cur.parent() != Some(dir) {
+        return;
+    }
+    if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
             let path = e.path();
-            if name.starts_with("yt-dlp-") && path.is_dir() && Some(&path) != cur.as_ref() {
+            if e.file_name().to_string_lossy().starts_with("yt-dlp-") && path.is_dir() && path != cur {
                 let _ = std::fs::remove_dir_all(&path);
             }
         }
     }
-    if cur.as_deref() != Some(dir.as_path()) {
+    if cur != dir {
         for f in ["yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new"] {
             let _ = std::fs::remove_file(dir.join(f));
         }
@@ -1151,6 +1168,21 @@ pub fn handle(hist: &mut History, cmd: crate::aria2::Cmd) -> Option<crate::aria2
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleaning_keeps_the_one_in_use() {
+        let dir = std::env::temp_dir().join(format!("ferry-clean-{}", std::process::id()));
+        let (old, cur) = (dir.join("yt-dlp-1"), dir.join("yt-dlp-2"));
+        for d in [&old, &cur, &dir.join("ffmpeg")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        // A yt-dlp from somewhere else says nothing about these.
+        clean_old(&dir, Path::new(r"C:\Windows\System32"));
+        assert!(old.is_dir() && cur.is_dir());
+        clean_old(&dir, &cur);
+        assert!(!old.exists() && cur.is_dir() && dir.join("ffmpeg").is_dir());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn candidates() {
