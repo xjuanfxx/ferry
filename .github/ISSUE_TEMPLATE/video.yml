@@ -1,0 +1,52 @@
+name: A video or audio doesn't download
+description: Problems with the video add-on, or a site that fails
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "English or Spanish, as you prefer. Sites change often and yt-dlp updates itself to follow them: if it worked before, try again in a day. Videos with DRM (Netflix, Disney+, Spotify…) can't be downloaded."
+  - type: input
+    id: link
+    attributes:
+      label: Link to the page
+      description: A public one that fails. If it's private, write only the site.
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: What fails
+      multiple: true
+      options:
+        - Installing the add-on
+        - Ferry doesn't find the video
+        - The quality I want isn't there
+        - The download stops or fails
+        - The file has no sound, or won't play
+        - Subtitles
+        - A playlist
+        - The button over the video
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: What Ferry says, and what you chose
+      description: The text in red under the download or a screenshot, with the quality and format.
+    validations:
+      required: true
+  - type: dropdown
+    id: account
+    attributes:
+      label: Do you need to be signed in to see it?
+      options: ["No", "Yes"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Ferry's is in Settings → Updates, yt-dlp's in Settings → Video.
+      placeholder: Ferry 0.6.1, yt-dlp 2026.12.18
+    validations:
+      required: true

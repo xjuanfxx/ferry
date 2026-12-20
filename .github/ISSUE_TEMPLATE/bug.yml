@@ -1,0 +1,66 @@
+name: Something doesn't work
+description: A download fails, Ferry closes, something looks wrong, the browser extension…
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "English or Spanish, as you prefer. Para vídeos y debrid hay formularios propios / videos and debrid have their own forms. **Hide private links, passwords and API keys**, in screenshots too."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Downloads (links)
+        - Torrents and magnets
+        - Extracting archives
+        - Browser extension
+        - Queue, schedule or speed limits
+        - The window (texts, colours, sizes)
+        - Installing or updating
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what you expected
+      description: If Ferry shows a message, copy it. Screenshots can be dropped here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: |
+        1. I paste a link…
+        2. I press…
+        3. It says…
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often
+      options: [Every time, Sometimes, It happened once]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ferry version
+      description: Settings → Updates. If it isn't the latest, try that one first.
+      placeholder: 0.6.1
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options: [Windows 11, Windows 10]
+    validations:
+      required: true
+  - type: input
+    id: extra
+    attributes:
+      label: Browser, or screen size
+      description: Only if it's about the extension (browser and extension version) or the window (screen scale in Windows, such as 150%).

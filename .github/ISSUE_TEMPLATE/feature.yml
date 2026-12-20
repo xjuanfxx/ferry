@@ -1,0 +1,34 @@
+name: An idea or improvement
+description: Something new, or something that could work better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "English or Spanish, as you prefer. One idea per form, please."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: What you're trying to do and what gets in the way today.
+      placeholder: When I download… I have to…
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How would it work?
+      description: However you picture it. Drawings and screenshots of other programs help.
+  - type: dropdown
+    id: area
+    attributes:
+      label: What it's about
+      options: [Downloads and queue, Torrents, Video and audio, Debrid services, Browser extension, The window, Something else]
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before sending
+      options:
+        - label: I looked in the [issues](https://github.com/xjuanfxx/ferry/issues?q=is%3Aissue) and the [roadmap](https://github.com/xjuanfxx/ferry/blob/main/ROADMAP.md), and it isn't there.
+          required: true
