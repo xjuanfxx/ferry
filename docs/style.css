@@ -111,7 +111,7 @@ p { margin: 0; }
 .pill:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .pill-tag { font: 600 0.74rem var(--mono); color: var(--accent-ink); background: var(--accent); border-radius: 999px; padding: 2px 9px; }
 .title {
-  font: 800 clamp(2.4rem, 1.1rem + 5.4vw, 5.2rem)/1.03 var(--display); letter-spacing: -0.035em;
+  font: 800 min(clamp(2.4rem, 1.1rem + 5.4vw, 5.2rem), (100vw - 40px) / 10.2)/1.03 var(--display); letter-spacing: -0.035em;
   max-width: 15ch; margin-top: 26px; text-wrap: balance;
 }
 .title .w { display: inline-block; }

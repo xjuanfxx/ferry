@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/og-card.png" width="860" alt="Ferry: Downloads that carry their weight. A screenshot of the app next to the title."></p>
+<p align="center"><img src="docs/og-card.png" width="860" alt="Ferry: Carries everything. Weighs nothing. A screenshot of the app next to the title."></p>
 
 <p align="center">
   <a href="https://github.com/xjuanfxx/ferry/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/xjuanfxx/ferry?color=e8b26a&label=release&style=flat-square"></a>
