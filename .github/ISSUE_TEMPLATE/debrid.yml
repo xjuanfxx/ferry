@@ -1,0 +1,41 @@
+name: A debrid service, folder or link password doesn't work
+description: Something fails with Real-Debrid, AllDebrid, Premiumize, TorBox or Debrid-Link
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste your API key**, or a link you don't want to be public."
+  - type: dropdown
+    id: service
+    attributes:
+      label: Service
+      multiple: true
+      options: [Real-Debrid, AllDebrid, Premiumize, TorBox, Debrid-Link]
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What fails
+      options: [A file link, A folder link, A link with a password, A magnet or .torrent, The account check in Settings]
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: File host
+      placeholder: mega.nz, 1fichier.com…
+  - type: textarea
+    id: error
+    attributes:
+      label: What Ferry says, and what you expected
+      description: The text in red under the download, or a screenshot.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ferry version
+      description: Settings → Updates
+    validations:
+      required: true

@@ -131,6 +131,11 @@ Add your API keys in *Settings → Debrid*. They're stored encrypted on your PC 
 | A download the extension **catches from the browser** | Downloads **directly**: the browser could already fetch it |
 | A host listed under **Never use for** (e.g. `bzzhr.to, gofile.io`) | Always downloads directly |
 | A **magnet or `.torrent`** | Cached ones come straight from the service; the rest go peer to peer. Can be switched off |
+| A **folder** (MEGA, 1fichier, MediaFire, Rapidgator, Turbobit) | Read through Real-Debrid or AllDebrid; you pick which files to download |
+| A link with a **password** | Ferry asks for it and tries again |
+
+> [!NOTE]
+> Debrid-Link, folder links and link passwords are new and were tested against simulated services, not real accounts. If one fails for you, [open an issue](https://github.com/xjuanfxx/ferry/issues/new?template=debrid.yml) (never paste your API key).
 
 ## 📈 Performance
 
