@@ -412,7 +412,7 @@ fn peak_avg(h: Option<&VecDeque<u64>>) -> String {
     let peak = h.iter().copied().max().unwrap_or(0);
     let nz: Vec<u64> = h.iter().copied().filter(|x| *x > 0).collect();
     let avg = if nz.is_empty() { 0 } else { nz.iter().sum::<u64>() / nz.len() as u64 };
-    format!("{} {}/s  ·  {} {}/s", tr("PEAK"), human(peak), tr("AVG"), human(avg))
+    format!("{} {}/s · {} {}/s", tr("PEAK"), human(peak), tr("AVG"), human(avg))
 }
 
 fn details_of(s: &UiState) -> (Details, Option<String>) {
