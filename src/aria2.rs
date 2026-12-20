@@ -58,6 +58,8 @@ pub struct Item {
     pub seeds: u32,
     pub trackers: u32,
     pub seeder: bool,
+    /// Its queue: 1 high, 0 normal, -1 low.
+    pub prio: i8,
 }
 
 #[derive(Default)]
@@ -92,6 +94,8 @@ pub enum Cmd {
     SetLimit(u64),
     /// Speed limit for these downloads, in bytes per second (0 = none).
     LimitItems(Vec<String>, u64),
+    /// The queue for these downloads: 1 high, 0 normal, -1 low.
+    SetPrio(Vec<String>, i8),
     Pause(Vec<String>),
     Resume(Vec<String>),
     /// Remove from the list; with `true` also delete the files for good.
@@ -104,6 +108,8 @@ pub enum Cmd {
     SetProxy(String),
     /// The files inside a torrent, answered on the channel.
     Files(String, Sender<Vec<TFile>>),
+    /// What a download is doing right now, for "Connection details".
+    Inspect(String, Sender<Inspect>),
     /// Download only these files of a torrent (1-based indexes, as aria2 counts).
     SelectFiles(String, Vec<usize>),
     /// A magnet paused after its metadata: download these files (all if
@@ -121,6 +127,24 @@ pub enum Cmd {
     /// nothing is downloading. Downloads resume from the saved session.
     RestartEngine,
     Quit,
+}
+
+#[derive(Default, Debug)]
+pub struct Inspect {
+    pub active: bool,
+    pub done: bool,
+    /// aria2's bitfield (hex), how many pieces and their size.
+    pub bits: String,
+    pub pieces: usize,
+    pub piece: u64,
+    pub connections: u32,
+    pub max: u32,
+    /// The link it was added with, or the one the debrid service gave.
+    pub url: String,
+    /// Where it comes from now, after redirects (address, speed).
+    pub servers: Vec<(String, u64)>,
+    /// A torrent's peers, the fastest first (address, speed).
+    pub peers: Vec<(String, u64)>,
 }
 
 /// One file inside a torrent.
@@ -410,6 +434,7 @@ fn parse_item(v: &Value) -> Item {
             .map(|l| l.iter().filter_map(|t| t.as_array()).map(|t| t.len() as u32).sum())
             .unwrap_or(0),
         seeder: s("seeder") == "true",
+        prio: 0,
     }
 }
 
@@ -607,7 +632,7 @@ impl Aria2 {
         let keys = json!(KEYS);
         let r = self.multicall(vec![
             ("aria2.tellActive", vec![keys.clone()]),
-            ("aria2.tellWaiting", vec![json!(0), json!(1000), keys.clone()]),
+            ("aria2.tellWaiting", vec![json!(0), json!(20000), keys.clone()]),
             ("aria2.tellStopped", vec![json!(0), json!(1000), keys]),
             ("aria2.getGlobalStat", vec![]),
         ])?;
@@ -1063,6 +1088,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         Cmd::Retry(g) => Cmd::Retry(expand(hist, g)),
         Cmd::Cancel(g) => Cmd::Cancel(expand(hist, g)),
         Cmd::LimitItems(g, l) => Cmd::LimitItems(expand(hist, g), l),
+        Cmd::SetPrio(g, p) => Cmd::SetPrio(expand(hist, g), p),
         c => c,
     };
     // Video downloads are yt-dlp's, not aria2's.
@@ -1369,6 +1395,18 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
             hist.touch();
         }
+        Cmd::SetPrio(gids, p) => {
+            let p = p.clamp(-1, 1);
+            if let Ok(mut map) = PRIO.lock() {
+                for g in &gids {
+                    if let Some(r) = hist.get_mut(g) {
+                        r.prio = p;
+                        map.insert(r.source().to_string(), p);
+                    }
+                }
+            }
+            hist.touch();
+        }
         Cmd::SetProxy(p) => {
             PROXY_SET.store(!p.is_empty(), std::sync::atomic::Ordering::Relaxed);
             let _ = a.call("aria2.changeGlobalOption", vec![json!({"all-proxy": p})]);
@@ -1393,6 +1431,38 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 .filter(|f| f.index > 0 && !f.path.starts_with("[METADATA]"))
                 .collect();
             let _ = reply.send(files);
+        }
+        Cmd::Inspect(gid, reply) => {
+            let mut i = Inspect::default();
+            if let Some(r) = hist.get(&gid) {
+                i.url = r.url.clone();
+                i.max = r.conns;
+                i.done = r.status == "complete";
+            }
+            if let Ok(v) = a.call("aria2.tellStatus", vec![json!(gid), json!(["status", "bitfield", "numPieces", "pieceLength", "connections"])]).and_then(|v| if v.is_object() { Ok(v) } else { Err(String::new()) }) {
+                let st = v.get("status").and_then(Value::as_str).unwrap_or("");
+                i.active = st == "active";
+                i.done = i.done || st == "complete";
+                i.bits = v.get("bitfield").and_then(Value::as_str).unwrap_or("").to_string();
+                i.pieces = num(&v["numPieces"]) as usize;
+                i.piece = num(&v["pieceLength"]);
+                i.connections = num(&v["connections"]) as u32;
+                let list = |m: &str| a.call(m, vec![json!(gid)]).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+                let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                if i.active {
+                    for f in list("aria2.getServers") {
+                        for s in f.get("servers").and_then(Value::as_array).into_iter().flatten() {
+                            let u = text(s, "currentUri");
+                            if !u.is_empty() && !i.servers.iter().any(|x| x.0 == u) {
+                                i.servers.push((u, num(&s["downloadSpeed"])));
+                            }
+                        }
+                    }
+                    i.peers = list("aria2.getPeers").iter().map(|p| (format!("{}:{}", text(p, "ip"), text(p, "port")), num(&p["downloadSpeed"]))).collect();
+                    i.peers.sort_by_key(|p| std::cmp::Reverse(p.1));
+                }
+            }
+            let _ = reply.send(i);
         }
         Cmd::SelectFiles(gid, idx) => {
             if idx.is_empty() || start_offered(a, hist, me, &gid, &idx) {
@@ -1472,6 +1542,62 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
     }
 }
 
+/// The queue picked for each link. A download changes id when it's tried
+/// again, resolved by a debrid service or handed over by its magnet; its
+/// link doesn't.
+static PRIO: std::sync::Mutex<std::collections::BTreeMap<String, i8>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// What to move so the waiting downloads go high, normal, low, each queue in
+/// the order it had: (gid, its new position), to apply one after another.
+fn moves(now: &[(String, i8)]) -> Vec<(String, usize)> {
+    let mut want: Vec<&(String, i8)> = now.iter().collect();
+    want.sort_by_key(|x| -x.1);
+    let mut cur: Vec<&str> = now.iter().map(|x| x.0.as_str()).collect();
+    let mut out = vec![];
+    for (i, w) in want.iter().enumerate() {
+        if cur[i] != w.0 {
+            let from = i + cur[i..].iter().position(|g| *g == w.0).unwrap_or(0);
+            let g = cur.remove(from);
+            cur.insert(i, g);
+            out.push((w.0.clone(), i));
+        }
+    }
+    out
+}
+
+/// High, normal and low: keeps aria2's waiting list in that order, so the
+/// next one to start is always from the highest queue with something in it.
+/// Nothing already running is stopped.
+fn queues(a: &Aria2, hist: &mut History, items: &[Item]) {
+    let Ok(mut map) = PRIO.lock() else { return };
+    if map.is_empty() {
+        return;
+    }
+    let mut live = HashSet::new();
+    let mut changed = false;
+    for r in hist.recs.iter_mut().filter(|r| r.status != "complete") {
+        if let Some(p) = map.get(r.source()) {
+            live.insert(r.source().to_string());
+            changed |= r.prio != *p;
+            r.prio = *p;
+        }
+    }
+    if changed {
+        hist.touch();
+    }
+    // Finished or removed: the same link added again starts as normal.
+    map.retain(|k, _| live.contains(k));
+    let now: Vec<(String, i8)> = items
+        .iter()
+        .filter(|i| matches!(i.status.as_str(), "waiting" | "paused"))
+        .map(|i| (i.gid.clone(), hist.get(&i.gid).map_or(0, |r| r.prio)))
+        .collect();
+    let calls: Vec<_> = moves(&now).into_iter().map(|(g, i)| ("aria2.changePosition", vec![json!(g), json!(i), json!("POS_SET")])).collect();
+    if !calls.is_empty() {
+        let _ = a.multicall(calls);
+    }
+}
+
 /// Downloads of this limit (see debrid::slot) running or about to.
 fn busy(hist: &History, key: &str) -> usize {
     hist.recs
@@ -1481,7 +1607,7 @@ fn busy(hist: &History, key: &str) -> usize {
         .count()
 }
 
-/// Debrid downloads waiting for a slot: start them, oldest first, as the
+/// Debrid downloads waiting for a slot: start them, high priority and then oldest first, as the
 /// service's downloads at once allow.
 fn slots(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
     if crate::schedule::closed_now() || !hist.recs.iter().any(|r| r.slot) {
@@ -1489,7 +1615,9 @@ fn slots(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
     }
     let mut free: HashMap<String, usize> = HashMap::new();
     let mut start = vec![];
-    for i in 0..hist.recs.len() {
+    let mut order: Vec<usize> = (0..hist.recs.len()).collect();
+    order.sort_by_key(|i| -hist.recs[*i].prio);
+    for i in order {
         let r = &hist.recs[i];
         if !r.slot {
             continue;
@@ -1887,6 +2015,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             it.added = rec.added;
             it.conns = rec.conns;
             it.limit = rec.limit;
+            it.prio = rec.prio;
             it.via = via_of(rec);
             it.group = rec.group.clone();
             if rec.slot && it.status == "paused" {
@@ -1940,6 +2069,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         error: "resolving".into(),
         url: r.origin.clone(),
         via: r.via.clone(),
+        prio: r.prio,
         group: r.group.clone(),
         added: r.added,
         conns: r.conns,
@@ -1957,6 +2087,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         conns: r.conns,
         torrent: true,
         via: r.via.clone(),
+        prio: r.prio,
         ..Default::default()
     }));
     items.extend(done.into_iter().map(|r| Item {
@@ -1979,6 +2110,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         torrent: crate::torrent::is_file(&r.url) || r.url.starts_with("magnet:") || r.origin.starts_with("magnet:"),
         info_hash: String::new(),
         via: via_of(r),
+        prio: r.prio,
         group: r.group.clone(),
         files: (0, 0),
         archive: r.status == "complete" && crate::extract::is_archive(&r.name),
@@ -2054,6 +2186,7 @@ fn group_row(key: &str, m: &[Item], hist: &History) -> Item {
         finished: if status == "complete" { m.iter().map(|i| i.finished).max().unwrap_or(0) } else { 0 },
         conns: m.iter().map(|i| i.conns).max().unwrap_or(0),
         limit: m[0].limit,
+        prio: m.iter().map(|i| i.prio).max().unwrap_or(0),
         connections: m.iter().map(|i| i.connections).sum(),
         via: m.iter().map(|i| i.via.clone()).find(|v| !v.is_empty()).unwrap_or_default(),
         group: id.to_string(),
@@ -2161,6 +2294,9 @@ pub fn run_worker(
     };
     let mut hist = History::load(data_dir.join("history.json"));
     crate::video::restore(&mut hist);
+    if let Ok(mut m) = PRIO.lock() {
+        m.extend(hist.recs.iter().filter(|r| r.prio != 0 && r.status != "complete").map(|r| (r.source().to_string(), r.prio)));
+    }
     // Magnets still waiting for their files from the last run: ask again.
     if let Ok(mut m) = META.lock() {
         m.extend(hist.recs.iter().filter(|r| r.ask && !r.is_final() && r.status != "choosing").map(|r| r.gid.clone()));
@@ -2213,6 +2349,7 @@ pub fn run_worker(
         match a.poll() {
             Ok(snap) => {
                 status = snap.items.iter().map(|i| (i.gid.clone(), i.status.clone())).collect();
+                queues(&a, &mut hist, &snap.items);
                 let snap = merge(&a, &mut hist, snap);
                 hist.save();
                 push(snap);
@@ -2283,6 +2420,26 @@ mod tests {
         std::fs::write(d.join("noext"), b"x").unwrap();
         assert_eq!(free_name(&dir, "noext").as_deref(), Some("noext.1"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn queue_order() {
+        let q = |s: &str| -> Vec<(String, i8)> { s.split(' ').map(|x| (x.to_string(), match x.as_bytes()[0] { b'h' => 1, b'l' => -1, _ => 0 })).collect() };
+        // Applying the moves one by one, as aria2 does.
+        let after = |s: &str| {
+            let mut v: Vec<String> = q(s).into_iter().map(|x| x.0).collect();
+            for (g, i) in moves(&q(s)) {
+                let from = v.iter().position(|x| *x == g).unwrap();
+                let x = v.remove(from);
+                v.insert(i, x);
+            }
+            v.join(" ")
+        };
+        assert_eq!(after("l1 n1 h1 n2 l2 h2"), "h1 h2 n1 n2 l1 l2");
+        assert_eq!(after("n1 l1 n2"), "n1 n2 l1");
+        assert_eq!(moves(&q("n1 n2 n3 h1")).len(), 1);
+        assert!(moves(&q("h1 h2 n1 l1")).is_empty());
+        assert!(moves(&[]).is_empty());
     }
 
     #[test]

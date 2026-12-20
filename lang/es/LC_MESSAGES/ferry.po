@@ -466,8 +466,8 @@ msgstr "Salir de Ferry"
 msgid "Checking…"
 msgstr "Comprobando…"
 
-msgid "LINKS, MAGNETS OR .TORRENT FILES — ONE PER LINE"
-msgstr "ENLACES, MAGNETS O ARCHIVOS .TORRENT — UNO POR LÍNEA"
+msgid "LINKS OR MAGNETS — ONE PER LINE"
+msgstr "ENLACES O MAGNETS — UNO POR LÍNEA"
 
 msgid "Open .torrent…"
 msgstr "Abrir .torrent…"
@@ -990,3 +990,45 @@ msgstr "Descargar todas aquí"
 
 msgid "Drag it to a folder or another program"
 msgstr "Arrástralo a una carpeta u otro programa"
+
+msgid "Import list…"
+msgstr "Importar lista…"
+
+msgid "Connection details"
+msgstr "Detalles de la conexión"
+
+msgid "Connection details…"
+msgstr "Detalles de la conexión…"
+
+msgid "Pieces"
+msgstr "Trozos"
+
+msgid "Server"
+msgstr "Servidor"
+
+msgid "Address"
+msgstr "Dirección"
+
+msgid "Asking the server…"
+msgstr "Preguntando al servidor…"
+
+msgid "Ask the server"
+msgstr "Preguntar al servidor"
+
+msgid "“Ask the server” shows its headers: the type of file, when it was made, whether it can be resumed… It's one more request with this link."
+msgstr "«Preguntar al servidor» muestra sus cabeceras: el tipo de archivo, de cuándo es, si se puede reanudar… Es una petición más con este enlace."
+
+msgid "The peers show up here while it downloads."
+msgstr "Los pares aparecen aquí mientras se descarga."
+
+msgid "Priority"
+msgstr "Prioridad"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Low"
+msgstr "Baja"

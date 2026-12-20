@@ -2,6 +2,8 @@
 
 mod aria2;
 mod history;
+mod inspect;
+mod links;
 mod browser;
 mod debrid;
 mod drag;
@@ -336,6 +338,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
     };
     TaskData {
         drag: drag::allowed(i),
+        prio: if state_of(i) <= 3 { i.prio as i32 } else { 0 },
         gid: i.gid.clone().into(),
         name: i.name.clone().into(),
         url: url.into(),
@@ -807,6 +810,10 @@ fn push_speed(ui: &AppWindow, down: u64, up: u64) {
 
 fn selected_gids() -> Vec<String> {
     ST.with(|s| s.borrow().as_ref().map(|s| s.selected.iter().cloned().collect()).unwrap_or_default())
+}
+
+fn item_name(gid: &str) -> String {
+    ST.with(|s| s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.gid == gid).map(|i| i.name.clone())).unwrap_or_default())
 }
 
 fn item_path(gid: &str) -> Option<(String, String)> {
@@ -3895,6 +3902,9 @@ fn main() {
                 "pause" => {
                     let _ = tx.send(Cmd::Pause(sel));
                 }
+                "prio1" | "prio0" | "prio-1" => {
+                    let _ = tx.send(Cmd::SetPrio(sel, action["prio".len()..].parse().unwrap_or(0)));
+                }
                 "retry" => {
                     let _ = tx.send(Cmd::Retry(sel));
                 }
@@ -3905,7 +3915,23 @@ fn main() {
                 "limit" => open_limit(&w.unwrap(), Some(sel)),
                 "files" => open_files(&w.unwrap(), gid, (*tx).clone()),
                 "hash" => open_hash(&w.unwrap(), &gid),
+                "inspect" => inspect::open(&w.unwrap(), &gid, &item_name(&gid), &tx),
                 _ => {}
+            }
+        });
+    }
+    ui.on_ins_close(inspect::close);
+    {
+        let w = ui.as_weak();
+        ui.on_ins_ask(move || inspect::headers(&w.unwrap()));
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_ins_copy(move || {
+            let ui = w.unwrap();
+            let all = [ui.get_ins_url(), ui.get_ins_headers()].iter().filter(|t| !t.is_empty()).map(|t| t.replace('\n', "\r\n")).collect::<Vec<_>>().join("\r\n\r\n");
+            if let Ok(mut c) = arboard::Clipboard::new() {
+                let _ = c.set_text(all);
             }
         });
     }
@@ -4154,6 +4180,38 @@ fn main() {
         let files = rfd::FileDialog::new().set_title("Ferry").add_filter("Torrent", &["torrent"]).pick_files().unwrap_or_default();
         files.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n").into()
     });
+
+    // New download → Import list…: the links of a text file join the box,
+    // and download as a queue (as many at once as Settings says).
+    {
+        let w = ui.as_weak();
+        ui.on_import_list(move |now| {
+            let ui = w.unwrap();
+            let Some(f) = rfd::FileDialog::new()
+                .set_title("Ferry")
+                .add_filter(tr("Lists of links", "Listas de enlaces"), &["txt", "csv", "json", "list", "lst", "md", "urls"])
+                .add_filter(tr("All files", "Todos los archivos"), &["*"])
+                .pick_file()
+            else {
+                return now;
+            };
+            let have: HashSet<&str> = now.lines().map(str::trim).collect();
+            let (text, note) = match links::from_file(&f) {
+                Err(e) => (String::new(), e),
+                Ok(l) if l.is_empty() => (String::new(), tr("There are no links in that file", "En ese archivo no hay enlaces")),
+                Ok(l) => {
+                    let new: Vec<String> = l.into_iter().filter(|u| !have.contains(u.as_str())).collect();
+                    let note = match new.len() {
+                        1 => tr("1 link added", "1 enlace añadido"),
+                        n => tr("{} links added", "{} enlaces añadidos").replace("{}", &n.to_string()),
+                    };
+                    (new.join("\n"), note)
+                }
+            };
+            ui.set_import_note(note.into());
+            [now.trim_end(), &text].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n").into()
+        });
+    }
 
     // ----- settings -----
     // Debrid accounts being edited in Settings (saved when Settings closes).

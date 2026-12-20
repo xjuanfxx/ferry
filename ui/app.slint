@@ -64,6 +64,8 @@ export struct TaskData {
     locked: bool,
     // Finished and not extracted: its file can be dragged out of Ferry.
     drag: bool,
+    // Its queue while unfinished: 1 high, 0 normal, -1 low.
+    prio: int,
 }
 
 // One row of a torrent's file list (Choose files): a file, or a folder
@@ -775,7 +777,12 @@ component TaskRow inherits Rectangle {
             alignment: center;
             spacing: 3px;
             horizontal-stretch: 1;
-            Text { text: task.name; font-size: 15px; color: Theme.text; overflow: elide; }
+            HorizontalLayout {
+                spacing: 6px;
+                // High or low priority.
+                if task.prio != 0 : Glyph { width: 11px; text: task.prio > 0 ? "\u{E74A}" : "\u{E74B}"; font-size: 11px; color: task.prio > 0 ? Theme.accent : Theme.faint; }
+                Text { text: task.name; font-size: 15px; color: Theme.text; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            }
             if !root.stacked : HorizontalLayout {
                 spacing: 7px;
                 if task.via != "" : SourceTag { text: task.via; y: (parent.height - self.height) / 2; }
@@ -1056,6 +1063,7 @@ component RowMenu inherits Rectangle {
     in property <bool> group;
     in property <bool> archive;
     in property <bool> locked;
+    in property <int> prio;
     in property <length> px;
     in property <length> py;
     callback pick(string);
@@ -1089,9 +1097,29 @@ component RowMenu inherits Rectangle {
             MenuRow { icon: "\u{E768}"; text: @tr("Resume"); keys: "Space"; enabled: root.state == 2; clicked => { root.pick("resume"); } }
             MenuRow { icon: "\u{E769}"; text: @tr("Pause"); keys: "Space"; enabled: root.state == 0 || root.state == 1; clicked => { root.pick("pause"); } }
             MenuRow { icon: "\u{E72C}"; text: @tr("Retry"); enabled: root.state == 3; clicked => { root.pick("retry"); } }
+            if root.state <= 3 : Rectangle {
+                height: 32px;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 6px;
+                    spacing: 11px;
+                    Glyph { width: 14px; text: "\u{E8CB}"; font-size: 13px; color: Theme.dim; }
+                    Text { text: @tr("Priority"); font-size: 14px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    for p in [{ v: 1, t: @tr("High") }, { v: 0, t: @tr("Normal") }, { v: -1, t: @tr("Low") }] : Rectangle {
+                        y: 4px;
+                        height: 24px;
+                        width: pl.preferred-width + 12px;
+                        border-radius: 5px;
+                        background: root.prio == p.v ? Theme.checked-bg : pt.has-hover ? Theme.hover : transparent;
+                        pt := TouchArea { mouse-cursor: pointer; clicked => { root.pick("prio" + p.v); } }
+                        pl := Text { text: p.t; font-size: 12.5px; color: root.prio == p.v ? Theme.accent : Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
             MenuRow { icon: "\u{EC4A}"; text: @tr("Speed limit…"); enabled: root.state <= 2; clicked => { root.pick("limit"); } }
             if root.torrent : MenuRow { icon: "\u{E8FD}"; text: @tr("Choose files…"); enabled: root.state <= 2; clicked => { root.pick("files"); } }
             if !root.group : MenuRow { icon: "\u{E73E}"; text: @tr("Check checksum…"); enabled: root.state == 4; clicked => { root.pick("hash"); } }
+            if !root.group : MenuRow { icon: "\u{E9D9}"; text: @tr("Connection details…"); clicked => { root.pick("inspect"); } }
             if root.archive : MenuRow {
                 icon: root.locked ? "\u{E72E}" : "\u{E7B8}";
                 text: root.locked ? @tr("Extract with password…") : @tr("Extract");
@@ -1327,6 +1355,9 @@ component NewDialog inherits Modal {
     callback browse(string) -> string;
     callback pick-torrents() -> string;
     property <string> pick-torrents-last;
+    // Adds the links of a text file to these ones.
+    callback import-list(string) -> string;
+    in property <string> import-note;
     card-width: 640px;
     card-height: 486px;
     dismiss => { root.cancel(); }
@@ -1339,7 +1370,12 @@ component NewDialog inherits Modal {
             spacing: 7px;
             vertical-stretch: 1;
             HorizontalLayout {
-                Cap { text: @tr("LINKS, MAGNETS OR .TORRENT FILES — ONE PER LINE"); horizontal-stretch: 1; }
+                Cap { text: @tr("LINKS OR MAGNETS — ONE PER LINE"); horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+                TextBtn {
+                    icon: "\u{E8B5}";
+                    text: @tr("Import list…");
+                    clicked => { urls.text = root.import-list(urls.text); }
+                }
                 TextBtn {
                     icon: "\u{E8E5}";
                     text: @tr("Open .torrent…");
@@ -1352,6 +1388,7 @@ component NewDialog inherits Modal {
                 }
             }
             urls := Area { vertical-stretch: 1; min-height: 90px; placeholder: "https://…"; text: root.initial-urls; }
+            if root.import-note != "" : Text { text: root.import-note; font-size: 12px; color: Theme.dim; overflow: elide; }
         }
         GridLayout {
             spacing-horizontal: 10px;
@@ -3164,6 +3201,96 @@ component InfoRow inherits HorizontalLayout {
     }
 }
 
+// One download from the inside: its pieces, servers and what they answer.
+component InspectDialog inherits Modal {
+    grab-focus: true;
+    in property <string> name;
+    in property <string> have;
+    in property <string> part;
+    in property <string> none;
+    // Rows of squares in the map.
+    in property <int> rows: 1;
+    in property <string> pieces;
+    in property <string> server;
+    in property <string> conns;
+    in property <string> url;
+    in property <string> list;
+    in property <string> headers;
+    in property <bool> can-ask;
+    in property <bool> asking;
+    callback ask();
+    callback copy();
+    callback cancel();
+    card-width: 560px;
+    card-height: min(self.height - 32px, 470px);
+    dismiss => { root.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        DialogTitle { icon: "\u{E9D9}"; text: @tr("Connection details"); }
+        Text { text: root.name; font-size: 13.5px; color: Theme.dim; overflow: elide; }
+        Rectangle {
+            height: root.rows * 13px;
+            for m in [{ path: root.none, tint: Theme.el2 }, { path: root.part, tint: Theme.accent.transparentize(55%) }, { path: root.have, tint: Theme.accent }] : Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 40;
+                viewbox-height: root.rows;
+                commands: m.path;
+                fill: m.tint;
+                stroke-width: 0px;
+            }
+        }
+        VerticalLayout {
+            spacing: 0px;
+            InfoRow { label: @tr("Pieces"); value: root.pieces; }
+            if root.server != "" : InfoRow { label: @tr("Server"); value: root.server; mono: true; }
+            if root.conns != "" : InfoRow { label: @tr("Connections"); value: root.conns; }
+            if root.url != "" : InfoRow { label: @tr("Address"); value: root.url; mono: true; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            clip: true;
+            if txt.text == "" : Text {
+                width: parent.width - 40px;
+                text: root.asking ? @tr("Asking the server…") : root.can-ask ? @tr("“Ask the server” shows its headers: the type of file, when it was made, whether it can be resumed… It's one more request with this link.") : @tr("The peers show up here while it downloads.");
+                wrap: word-wrap;
+                font-size: 12.5px;
+                color: Theme.faint;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Flickable {
+                x: 12px;
+                y: 8px;
+                width: parent.width - 24px;
+                height: parent.height - 16px;
+                content-height: max(self.height, txt.preferred-height);
+                txt := Text {
+                    width: parent.width;
+                    text: root.headers != "" ? root.headers : root.list;
+                    font-family: Theme.mono;
+                    font-size: 11.5px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    vertical-alignment: top;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if root.can-ask : Btn { icon: "\u{E774}"; text: @tr("Ask the server"); enabled: !root.asking; clicked => { root.ask(); } }
+            if root.url != "" : TextBtn { icon: "\u{E8C8}"; text: @tr("Copy"); y: (parent.height - self.height) / 2; clicked => { root.copy(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: @tr("Close"); primary: true; clicked => { root.cancel(); } }
+        }
+    }
+}
+
 component Divider inherits Rectangle {
     height: 1px;
     background: Theme.line;
@@ -3501,6 +3628,7 @@ export component AppWindow inherits Window {
     property <bool> menu-group;
     property <bool> menu-archive;
     property <bool> menu-locked;
+    property <int> menu-prio;
     property <length> menu-x;
     property <length> menu-y;
 
@@ -3673,6 +3801,23 @@ export component AppWindow inherits Window {
     callback files-apply();
     callback files-cancel();
     // SHA-256 check.
+    in-out property <bool> show-inspect;
+    in property <string> ins-name;
+    in property <string> ins-have;
+    in property <string> ins-part;
+    in property <string> ins-none;
+    in property <int> ins-rows: 1;
+    in property <string> ins-pieces;
+    in property <string> ins-server;
+    in property <string> ins-conns;
+    in property <string> ins-url;
+    in property <string> ins-list;
+    in property <string> ins-headers;
+    in property <bool> ins-can-ask;
+    in-out property <bool> ins-asking;
+    callback ins-ask();
+    callback ins-copy();
+    callback ins-close();
     in-out property <bool> show-hash;
     in property <string> hash-name;
     in property <string> hash-value;
@@ -3710,6 +3855,8 @@ export component AppWindow inherits Window {
     callback dup-cancel();
     callback browse-folder(string) -> string;
     callback pick-torrents() -> string;
+    callback import-list(string) -> string;
+    in-out property <string> import-note;
     callback paste-links() -> string;
     callback open-settings();
     callback save-settings();
@@ -3729,12 +3876,13 @@ export component AppWindow inherits Window {
         root.filter = f;
         root.set-filter(f);
     }
-    function open-menu(gid: string, state: int, torrent: bool, group: bool, archive: bool, locked: bool, x: length, y: length) {
+    function open-menu(gid: string, state: int, torrent: bool, group: bool, archive: bool, locked: bool, prio: int, x: length, y: length) {
         root.row-context(gid);
         root.menu-gid = gid;
         root.menu-group = group;
         root.menu-archive = archive;
         root.menu-locked = locked;
+        root.menu-prio = prio;
         root.menu-state = state;
         root.menu-torrent = torrent;
         root.menu-x = x;
@@ -3764,7 +3912,7 @@ export component AppWindow inherits Window {
     // Where the window can be dragged (asked by Windows on every mouse move,
     // see chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
     public pure function drag-zone(x: length, y: length) -> int {
-        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash || root.show-pw) { return 0; }
+        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash || root.show-pw || root.show-inspect) { return 0; }
         if (x < 224px) {
             // With an update, the brand row is a button (opens the update).
             if (y < 60px) { return root.update-version != "" ? 0 : 2; }
@@ -4065,9 +4213,9 @@ export component AppWindow inherits Window {
                                 released => { root.row-released(r.gid); }
                                 drag => { root.row-drag(r.gid); }
                                 activated => { root.row-activated(r.gid); }
-                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, x, y); }
+                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, r.prio, x, y); }
                                 quick(a) => { root.row-quick(r.gid, a); }
-                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, x, y); }
+                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, r.prio, x, y); }
                                 expand => { root.row-expand(r.gid); }
                                 fold(i) => { root.row-fold(r.gid, i); }
                                 file-quick(g, a) => { root.row-quick(g, a); }
@@ -4230,6 +4378,26 @@ export component AppWindow inherits Window {
         browse(d) => { return root.browse-folder(d); }
     }
 
+    if root.show-inspect : InspectDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        name: root.ins-name;
+        have: root.ins-have;
+        part: root.ins-part;
+        none: root.ins-none;
+        rows: root.ins-rows;
+        pieces: root.ins-pieces;
+        server: root.ins-server;
+        conns: root.ins-conns;
+        url: root.ins-url;
+        list: root.ins-list;
+        headers: root.ins-headers;
+        can-ask: root.ins-can-ask;
+        asking: root.ins-asking;
+        ask => { root.ins-ask(); }
+        copy => { root.ins-copy(); }
+        cancel => { root.show-inspect = false; root.ins-close(); keys.focus(); }
+    }
+
     if root.show-hash : HashDialog {
         x: 0; y: 0; width: root.width; height: root.height;
         alg: root.hash-alg;
@@ -4275,6 +4443,7 @@ export component AppWindow inherits Window {
         group: root.menu-group;
         archive: root.menu-archive;
         locked: root.menu-locked;
+        prio: root.menu-prio;
         px: root.menu-x;
         py: root.menu-y;
         close => { root.show-menu = false; }
@@ -4288,10 +4457,12 @@ export component AppWindow inherits Window {
         initial-urls: root.new-urls;
         recent-dirs: root.recent-dirs;
         checksum-for(u, c) => { root.checksum-for(u, c); }
-        cancel => { root.show-new = false; keys.focus(); }
-        submit(u, n, c, d) => { root.show-new = false; root.add-download(u, n, c, d); keys.focus(); }
+        cancel => { root.show-new = false; root.import-note = ""; keys.focus(); }
+        submit(u, n, c, d) => { root.show-new = false; root.import-note = ""; root.add-download(u, n, c, d); keys.focus(); }
         browse(cur) => { return root.browse-folder(cur); }
         pick-torrents => { return root.pick-torrents(); }
+        import-list(t) => { return root.import-list(t); }
+        import-note: root.import-note;
     }
 
     if root.show-dup : DupDialog {

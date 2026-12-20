@@ -924,8 +924,9 @@ pub fn tick(hist: &mut History) -> Vec<crate::notify::Notice> {
         return notices;
     }
     let mut active = hist.recs.iter().filter(|r| is_video(&r.gid) && r.status == "active").count();
-    let waiting: Vec<String> = hist.recs.iter().filter(|r| is_video(&r.gid) && r.status == "waiting").map(|r| r.gid.clone()).collect();
-    for g in waiting {
+    let mut waiting: Vec<(i8, String)> = hist.recs.iter().filter(|r| is_video(&r.gid) && r.status == "waiting").map(|r| (r.prio, r.gid.clone())).collect();
+    waiting.sort_by_key(|x| -x.0);
+    for (_, g) in waiting {
         if active >= PARALLEL {
             break;
         }
@@ -980,6 +981,7 @@ pub fn items(hist: &History) -> Vec<crate::aria2::Item> {
                 added: r.added,
                 conns: 1,
                 limit: r.limit,
+                prio: r.prio,
                 via: "video".into(),
                 error: match (l.merging, o.audio) {
                     (false, _) => String::new(),

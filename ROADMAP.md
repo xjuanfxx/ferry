@@ -251,13 +251,13 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] Horario por días de la semana (Lun–Dom). Si la ventana cruza la medianoche, la madrugada cuenta como parte del día en que empezó. La tarjeta dice «En pausa hasta el lun 01:00» si no abre hoy.
 - [x] Categorías automáticas por extensión, con una carpeta por categoría.
 - [x] Varias descargas seguidas del navegador (p. ej. las partes de un archivo grande de Google Drive) ya no abren una ventana cada una: van en cola en la misma ventana «Añadir descarga», que dice cuántas esperan («2 descargas más en espera después de esta») y ofrece «Descargar todas aquí» con la misma carpeta. La X cierra la ventana y descarta las que esperan.
-- [ ] Colas múltiples con prioridad.
+- [x] Colas con prioridad: Alta, Normal y Baja (menú de clic derecho). La siguiente en empezar es siempre de la cola más alta que tenga algo; no se para nada de lo que ya está bajando. Se conserva en los reintentos y al reiniciar.
 - [x] Proxy HTTP para las descargas (Ajustes → Descargas, `all-proxy` de aria2).
 - [x] Proxy SOCKS5 (`socks5://host:puerto`) y «Usar el proxy de Windows»: lee el proxy manual de Windows (Configuración → Red → Proxy). Los scripts automáticos (PAC) no se pueden usar con aria2.
 - [x] Reintentos automáticos: aria2 reintenta cada conexión (`--max-tries=5 --retry-wait=3`) y, si la descarga falla por la red, Ferry la vuelve a lanzar sola hasta N veces (3 por defecto, configurable) tras 5, 10, 20 s… sin avisar del error hasta el último intento. Los reintentos (y «Reintentar») conservan las cookies que mandó el navegador, solo en memoria. Un 4xx (403, 404…) no se reintenta, salvo 408 y 429, y el error se explica en palabras.
 - [x] «Comprobar checksum…» en el menú de una descarga completada: calcula el hash (por partes, sin cargar el archivo en memoria) y lo compara con el que pegues. SHA-256, SHA-1 o MD5 según la longitud de lo que pegues.
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
-- [ ] Panel de detalles por descarga: conexiones, segmentos, servidor, cabeceras.
+- [x] Detalles de la conexión (menú de clic derecho): mapa de los trozos, conexiones, servidor y dirección reales tras las redirecciones, los pares de un torrent y, al pulsar «Preguntar al servidor», sus cabeceras (sin las cookies).
 - [ ] Más servicios debrid: Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
 - [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
 
@@ -268,7 +268,7 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] La X pregunta la primera vez si dejar Ferry en la bandeja o salir (se cambia en Ajustes). Lista de categorías plegable (plegada por defecto).
 - [x] Idiomas: inglés y español (`lang/es/LC_MESSAGES/ferry.po`).
 - [ ] Más idiomas: los traduce la comunidad. Antes hay que poder hacerlo entero desde un archivo `.po`: los textos que están en el código de Rust (`tr("inglés", "español")`) todavía solo admiten esos dos idiomas.
-- [ ] Exportar e importar la lista de descargas.
+- [x] Importar una lista de enlaces (Nueva descarga → «Importar lista…»): saca los enlaces de un .txt, .csv, .json… y entran como cola de descarga. Exportar se descartó.
 
 ## Presupuesto de rendimiento (no negociable)
 

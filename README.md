@@ -162,9 +162,9 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 - [x] Speed limits, a schedule by hours and weekdays, sleep or shut down when done
 - [x] Automatic retries, HTTP and SOCKS5 proxies, checksum checks
 - [x] Categories with their own folders, auto-extraction (ZIP, RAR, 7z, TAR) with saved passwords
-- [ ] Several queues with priorities
-- [ ] More detail per download: connections, segments, server, headers
-- [ ] Export and import the download list
+- [x] High, normal and low priority queues
+- [x] Connection details per download: pieces, connections, server, headers
+- [x] Import a list of links from a text file
 
 **Browser**
 - [x] Extension for Chrome, Edge, Brave, Vivaldi, Opera and Firefox: catches downloads with the site's cookies

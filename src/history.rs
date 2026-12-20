@@ -51,9 +51,16 @@ pub struct Rec {
     pub extract: String,
     /// A video download (see video.rs): what to get, "a=0;h=1080;c=mp4;s=0".
     pub video: String,
+    /// Its queue: 1 high, 0 normal, -1 low (see aria2::queues).
+    pub prio: i8,
 }
 
 impl Rec {
+    /// The link the user gave: the same for every try and for what a debrid
+    /// service turned it into.
+    pub fn source(&self) -> &str {
+        if self.origin.is_empty() { &self.url } else { &self.origin }
+    }
     pub fn is_final(&self) -> bool {
         self.status == "complete" || self.status == "error"
     }
@@ -106,6 +113,7 @@ fn rec_from(v: &Value) -> Option<Rec> {
         base: s("base"),
         extract: s("extract"),
         video: s("video"),
+        prio: v.get("prio").and_then(|x| x.as_i64()).unwrap_or(0).clamp(-1, 1) as i8,
     })
 }
 
@@ -114,7 +122,7 @@ fn rec_to(r: &Rec) -> Value {
         "gid": r.gid, "url": r.url, "dir": r.dir, "out": r.out, "conns": r.conns,
         "added": r.added, "finished": r.finished, "name": r.name, "path": r.path,
         "total": r.total, "status": r.status, "error": r.error, "origin": r.origin,
-        "limit": r.limit, "held": r.held, "slot": r.slot, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask, "via": r.via, "group": r.group, "group_name": r.group_name, "base": r.base, "extract": r.extract, "video": r.video,
+        "limit": r.limit, "held": r.held, "slot": r.slot, "tries": r.tries, "retry_at": r.retry_at, "select": r.select, "ask": r.ask, "via": r.via, "group": r.group, "group_name": r.group_name, "base": r.base, "extract": r.extract, "video": r.video, "prio": r.prio,
     })
 }
 
