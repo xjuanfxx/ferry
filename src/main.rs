@@ -3548,7 +3548,11 @@ fn main() {
                     last = pct;
                     let _ = wp.upgrade_in_event_loop(move |ui| {
                         ui.set_vid_progress(p);
-                        let what = if step == 0 { tr("Downloading yt-dlp…") } else { tr("Downloading ffmpeg…") };
+                        let what = match step {
+                            0 => tr("Downloading yt-dlp…"),
+                            1 => tr("Downloading ffmpeg…"),
+                            _ => tr("Downloading Deno…"),
+                        };
                         ui.set_vid_text(format!("{what} {pct} %").into());
                     });
                 });
@@ -3582,6 +3586,9 @@ fn main() {
             if video::installed() {
                 if let Err(e) = video::update() {
                     eprintln!("Ferry: yt-dlp update: {e}");
+                }
+                if let Err(e) = video::update_deno() {
+                    eprintln!("Ferry: Deno update: {e}");
                 }
             }
             std::thread::sleep(std::time::Duration::from_secs(12 * 3600));

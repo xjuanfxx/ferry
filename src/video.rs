@@ -22,8 +22,10 @@ const YTDLP_REPO: &str = "yt-dlp/yt-dlp-nightly-builds";
 const FFMPEG_ZIP: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip";
 const FFMPEG_SUMS: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/checksums.sha256";
 const FFMPEG_ASSET: &str = "ffmpeg-master-latest-win64-gpl-shared.zip";
-/// Roughly what the add-on downloads (yt-dlp + ffmpeg), for Settings.
-pub const DOWNLOAD_MB: u32 = 115;
+const DENO_REPO: &str = "denoland/deno";
+const DENO_ZIP: &str = "deno-x86_64-pc-windows-msvc.zip";
+/// Roughly what the add-on downloads (yt-dlp + ffmpeg + Deno), for Settings.
+pub const DOWNLOAD_MB: u32 = 160;
 /// Video downloads running at the same time (the others wait).
 const PARALLEL: usize = 2;
 
@@ -108,6 +110,21 @@ fn clean_old(dir: &Path, cur: &Path) {
 
 fn ffmpeg_dir() -> Option<PathBuf> {
     Some(tools_dir().join("ffmpeg")).filter(|d| d.join("ffmpeg.exe").is_file())
+}
+
+/// Deno, which runs the JavaScript YouTube asks yt-dlp to solve. Without it
+/// yt-dlp still works, with fewer formats and only for now.
+fn deno() -> Option<PathBuf> {
+    Some(tools_dir().join("deno").join("deno.exe")).filter(|p| p.is_file())
+}
+
+/// Tells yt-dlp to use the add-on's Deno. If it isn't there yt-dlp looks
+/// for one installed on the PC by itself.
+fn js_args() -> Vec<std::ffi::OsString> {
+    let Some(d) = deno() else { return vec![] };
+    let mut v = std::ffi::OsString::from("deno:");
+    v.push(d);
+    vec!["--js-runtimes".into(), v]
 }
 
 pub fn installed() -> bool {
@@ -200,18 +217,83 @@ fn put_ytdlp(tag: &str, zip_url: &str, sums_url: &str, progress: &mut dyn FnMut(
     Ok(())
 }
 
+/// The hash in Deno's checksum file: PowerShell's "Hash : 1234…", or the
+/// usual "1234…  name".
+fn deno_hash(text: &str) -> Option<String> {
+    text.split(|c: char| !c.is_ascii_alphanumeric()).find(|w| w.len() == 64 && w.chars().all(|c| c.is_ascii_hexdigit())).map(str::to_lowercase)
+}
+
+/// Is it time to look for a newer Deno? Monthly: each one is 40 MB, and
+/// yt-dlp works with old ones.
+fn deno_due() -> bool {
+    if deno().is_none() {
+        return true;
+    }
+    let age = std::fs::metadata(tools_dir().join("deno.txt")).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    age.is_none_or(|a| a.as_secs() > 30 * 24 * 3600)
+}
+
+/// Puts in the latest Deno, if it isn't there yet.
+fn put_deno(progress: impl FnMut(f32)) -> Result<(), String> {
+    let r = crate::net::request("GET", &format!("https://api.github.com/repos/{DENO_REPO}/releases/latest"), None, None)?;
+    if r.status != 200 {
+        return Err(format!("HTTP {}", r.status));
+    }
+    let v = r.json().ok_or("bad answer")?;
+    let tag = v.get("tag_name").and_then(|t| t.as_str()).unwrap_or("").to_string();
+    if !tag.starts_with('v') || !tag[1..].chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return Err("no stable version".into());
+    }
+    let dir = tools_dir();
+    let note = dir.join("deno.txt");
+    if deno().is_some() && std::fs::read_to_string(&note).is_ok_and(|t| t.trim() == tag) {
+        // Already the latest: look again in a month.
+        return std::fs::write(&note, &tag).map_err(|e| e.to_string());
+    }
+    let url = format!("https://github.com/{DENO_REPO}/releases/download/{tag}/{DENO_ZIP}");
+    let (zip, part, out) = (dir.join("deno.zip"), dir.join("deno.part"), dir.join("deno"));
+    let r = (|| {
+        fetch_to(&url, &zip, progress)?;
+        let sums = crate::net::fetch(&format!("{url}.sha256sum"), 64 << 10)?;
+        let want = deno_hash(&String::from_utf8_lossy(&sums)).ok_or("no checksum")?;
+        let data = std::fs::read(&zip).map_err(|e| e.to_string())?;
+        if crate::update::sha256_hex(&data).as_deref() != Some(want.as_str()) {
+            return Err("the download is damaged (checksum mismatch)".to_string());
+        }
+        drop(data);
+        let _ = std::fs::remove_dir_all(&part);
+        std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+        let ok = quiet(&tar_exe()).arg("-xf").arg(&zip).arg("-C").arg(&part).arg("deno.exe").status().map_err(|e| e.to_string())?.success();
+        if !ok || !part.join("deno.exe").is_file() {
+            return Err("could not unpack Deno".into());
+        }
+        // The add-on was removed meanwhile.
+        if ytdlp().is_none() {
+            return Ok(());
+        }
+        // One running can't be replaced: the old one stays until next time.
+        std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        std::fs::rename(part.join("deno.exe"), out.join("deno.exe")).map_err(|e| e.to_string())?;
+        std::fs::write(&note, &tag).map_err(|e| e.to_string())
+    })();
+    let _ = std::fs::remove_file(&zip);
+    let _ = std::fs::remove_dir_all(&part);
+    r
+}
+
 /// Windows' own tar (it reads zip files).
 fn tar_exe() -> PathBuf {
     std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32").join("tar.exe")
 }
 
-/// Installs the add-on. `progress(fraction, step)`; step 0 = yt-dlp, 1 = ffmpeg.
+/// Installs the add-on. `progress(fraction, step)`; step 0 = yt-dlp,
+/// 1 = ffmpeg, 2 = Deno.
 pub fn install(mut progress: impl FnMut(f32, u8)) -> Result<(), String> {
     let (tag, zip, sums) = latest_ytdlp()?;
-    put_ytdlp(&tag, &zip, &sums, &mut |p| progress(p * 0.2, 0))?;
+    put_ytdlp(&tag, &zip, &sums, &mut |p| progress(p * 0.13, 0))?;
     let dir = tools_dir();
     let zip = dir.join("ffmpeg.zip");
-    fetch_to(FFMPEG_ZIP, &zip, |p| progress(0.2 + p * 0.75, 1))?;
+    fetch_to(FFMPEG_ZIP, &zip, |p| progress(0.13 + p * 0.6, 1))?;
     let unpack = || -> Result<(), String> {
         check_sum(&zip, FFMPEG_SUMS, FFMPEG_ASSET)?;
         let out = dir.join("ffmpeg");
@@ -236,7 +318,11 @@ pub fn install(mut progress: impl FnMut(f32, u8)) -> Result<(), String> {
     let r = unpack();
     let _ = std::fs::remove_file(&zip);
     r?;
-    progress(1.0, 1);
+    // Not fatal: the rest works without it, and `update` tries again.
+    if let Err(e) = put_deno(|p| progress(0.73 + p * 0.26, 2)) {
+        eprintln!("Ferry: Deno: {e}");
+    }
+    progress(1.0, 2);
     Ok(())
 }
 
@@ -244,7 +330,8 @@ pub fn install(mut progress: impl FnMut(f32, u8)) -> Result<(), String> {
 pub fn remove() -> Result<(), String> {
     let dir = tools_dir();
     let _ = std::fs::remove_dir_all(dir.join("ffmpeg"));
-    for f in ["yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new", "ffmpeg.zip", "yt-dlp.txt", YTDLP_ZIP] {
+    let _ = std::fs::remove_dir_all(dir.join("deno"));
+    for f in ["deno.txt", "deno.zip", "yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new", "ffmpeg.zip", "yt-dlp.txt", YTDLP_ZIP] {
         let _ = std::fs::remove_file(dir.join(f));
     }
     if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -259,6 +346,15 @@ pub fn remove() -> Result<(), String> {
         return Err("yt-dlp is in use".into());
     }
     Ok(())
+}
+
+/// Gets Deno for an add-on installed before it came with it, and a newer one
+/// now and then.
+pub fn update_deno() -> Result<(), String> {
+    if ytdlp().is_none() || std::env::var_os("FERRY_YTDLP").is_some() || !deno_due() {
+        return Ok(());
+    }
+    put_deno(|_| {})
 }
 
 /// Puts in a newer nightly yt-dlp if there is one: Some(new version).
@@ -452,7 +548,7 @@ pub fn probe(url: &str) -> Result<Probe, String> {
     let bin = ytdlp().ok_or("no yt-dlp")?;
     let mut cmd = quiet(&bin);
     let sess = session(url);
-    cmd.args(["--ignore-config", "--encoding", "utf-8", "-J", "--flat-playlist", "--no-warnings", "--no-colors"]).args(&sess.args).arg("--").arg(url);
+    cmd.args(["--ignore-config", "--encoding", "utf-8", "-J", "--flat-playlist", "--no-warnings", "--no-colors"]).args(js_args()).args(&sess.args).arg("--").arg(url);
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     drop(sess);
     // When it fails, yt-dlp prints "null": its error is the answer.
@@ -714,6 +810,7 @@ fn start(r: &Rec) {
         .args(["-o", &if opts.name.is_empty() { "%(title).150B [%(id)s].%(ext)s".to_string() } else { format!("{}.%(ext)s", opts.name.replace('%', "%%")) }])
         .args(opts.args())
         .args(&sess.args);
+    cmd.args(js_args());
     if let Some(ff) = ffmpeg_dir() {
         cmd.arg("--ffmpeg-location").arg(ff);
     }
@@ -1168,6 +1265,43 @@ pub fn handle(hist: &mut History, cmd: crate::aria2::Cmd) -> Option<crate::aria2
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deno_checksums() {
+        let h = "EFDEB5D780FABA02B4AF2DDDAAAE6B360C188F97F0E43774DF56E0240B7AEADE";
+        assert_eq!(deno_hash(&format!("\r\nAlgorithm : SHA256\r\nHash      : {h}\r\nPath      : C:\\a\\deno.zip\r\n")), Some(h.to_lowercase()));
+        assert_eq!(deno_hash(&format!("{}  deno.zip\n", h.to_lowercase())), Some(h.to_lowercase()));
+        assert_eq!(deno_hash("Hash : 1234"), None);
+    }
+
+    /// The real add-on, from the internet, in a folder of its own:
+    /// FERRY_TOOLS=folder cargo test real_addon -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_addon() {
+        let dir = PathBuf::from(std::env::var_os("FERRY_TOOLS").expect("set FERRY_TOOLS"));
+        assert!(!dir.exists(), "FERRY_TOOLS must be a new folder");
+        let mut steps = vec![];
+        install(|_, s| if steps.last() != Some(&s) { steps.push(s) }).unwrap();
+        assert_eq!(steps, [0, 1, 2]);
+        assert!(installed() && deno().is_some() && !deno_due());
+        println!("deno {:?}, {} MB", std::fs::read_to_string(dir.join("deno.txt")), std::fs::metadata(deno().unwrap()).unwrap().len() >> 20);
+        // yt-dlp takes this one, not another on the PC.
+        let out = quiet(&ytdlp().unwrap()).args(["--ignore-config", "-v"]).args(js_args()).output().unwrap();
+        let log = String::from_utf8_lossy(&out.stderr).to_string();
+        println!("{}", log.lines().find(|l| l.contains("JS runtimes")).unwrap_or("?"));
+        // Installed before Deno came with it.
+        std::fs::remove_dir_all(dir.join("deno")).unwrap();
+        assert!(installed() && deno_due() && js_args().is_empty());
+        update_deno().unwrap();
+        assert!(deno().is_some());
+        let p = probe("https://www.youtube.com/watch?v=aqz-KE-bpKQ").unwrap();
+        println!("{}: {:?}", p.title, p.heights);
+        remove().unwrap();
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        println!("left: {left:?}");
+        assert!(!installed() && deno().is_none());
+    }
 
     #[test]
     fn cleaning_keeps_the_one_in_use() {

@@ -76,7 +76,7 @@ A 60-second speed graph, free disk space, recent downloads and every detail of t
 <td valign="top">
 
 ### 🎬 Video and audio from websites
-An optional add-on (yt-dlp and ffmpeg, installed from *Settings → Video*) saves a page's video as MP4 or MKV, or just the audio as MP3, M4A or Opus, streaming video (HLS/DASH) included. Pick the quality each time or save a preset; whole playlists too. A small button over videos sends them from the browser.
+An optional add-on (yt-dlp, ffmpeg and Deno, installed from *Settings → Video*) saves a page's video as MP4 or MKV, or just the audio as MP3, M4A or Opus, streaming video (HLS/DASH) included. Pick the quality each time or save a preset; whole playlists too. A small button over videos sends them from the browser.
 
 </td>
 <td valign="top">
@@ -113,7 +113,7 @@ Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished 
 2. **Add the browser extension from Ferry:** *Settings → Browser*, then pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page:
    - **Chrome / Edge / Brave / Vivaldi:** turn on *Developer mode*, click *Load unpacked* and paste the folder.
    - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): get it from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/ferry/) and click *Add to Firefox*. It stays installed and updates itself. Or drag [`ferry-extension-firefox.xpi`](https://github.com/xjuanfxx/ferry/releases/latest/download/ferry-extension-firefox.xpi), signed by Mozilla, onto a Firefox window.
-3. **Want video?** *Settings → Video → Install* adds yt-dlp and ffmpeg (about 115 MB, optional).
+3. **Want video?** *Settings → Video → Install* adds yt-dlp, ffmpeg and Deno (about 160 MB, optional).
 
 > [!TIP]
 > Prefer no installer? [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) runs from any folder. Keep `ferry.exe`, `aria2-next.exe` and 7-Zip's `7z.exe` and `7z.dll` together. It gets a notice when there's a new version instead of updating itself.
@@ -184,7 +184,7 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 - [x] Folder links (MEGA, 1fichier…) through Real-Debrid or AllDebrid, and password-protected links
 
 **Video**
-- [x] Video and audio from websites as an optional add-on (yt-dlp + ffmpeg), streaming video (HLS/DASH) included
+- [x] Video and audio from websites as an optional add-on (yt-dlp + ffmpeg + Deno), streaming video (HLS/DASH) included
 - [x] Quality presets, playlists, a download button over videos
 
 **Polish**

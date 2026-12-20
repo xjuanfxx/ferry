@@ -2584,7 +2584,7 @@ component SettingsDialog inherits Modal {
                                     alignment: center;
                                     spacing: 3px;
                                     horizontal-stretch: 1;
-                                    Text { text: @tr("Video from websites") + "  ·  yt-dlp + ffmpeg"; font-size: 14px; font-weight: 600; color: Theme.bright; overflow: elide; }
+                                    Text { text: @tr("Video from websites") + "  ·  yt-dlp + ffmpeg + Deno"; font-size: 14px; font-weight: 600; color: Theme.bright; overflow: elide; }
                                     Text {
                                         text: root.vid-text;
                                         font-size: 12px;
@@ -2630,7 +2630,7 @@ component SettingsDialog inherits Modal {
                             color: Theme.dim;
                         }
                         Text {
-                            text: @tr("It downloads yt-dlp (nightly builds, the ones its authors recommend) and ffmpeg from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 115 MB to download and 210 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to.");
+                            text: @tr("It downloads yt-dlp (nightly builds, the ones its authors recommend), ffmpeg and Deno (YouTube needs it) from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 160 MB to download and 310 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to.");
                             wrap: word-wrap;
                             font-size: 12px;
                             color: Theme.faint;
