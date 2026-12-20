@@ -258,8 +258,9 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] «Comprobar checksum…» en el menú de una descarga completada: calcula el hash (por partes, sin cargar el archivo en memoria) y lo compara con el que pegues. SHA-256, SHA-1 o MD5 según la longitud de lo que pegues.
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [x] Detalles de la conexión (menú de clic derecho): mapa de los trozos, conexiones, servidor y dirección reales tras las redirecciones, los pares de un torrent y, al pulsar «Preguntar al servidor», sus cabeceras (sin las cookies).
-- [ ] Más servicios debrid: Debrid-Link (no se pudo verificar su API), Offcloud, LinkSnappy.
-- [ ] Carpetas de servidores (mega/1fichier) y contraseñas de enlaces.
+- [x] Debrid-Link: enlaces, torrents en caché y estado de la cuenta, como los demás. De los torrents de la cuenta solo se quita el que añadió Ferry.
+- [ ] (En pausa) Offcloud y LinkSnappy. Offcloud no documenta cómo saber qué servidores admite ni cómo comprobar la cuenta; LinkSnappy pide usuario y contraseña en la dirección en vez de una clave.
+- [x] Carpetas de servidores (mega, 1fichier, mediafire, rapidgator, turbobit) con Real-Debrid o AllDebrid: Ferry pregunta qué archivos bajar y cada uno va por su enlace, en una sola fila. Si la carpeta no se puede leer, lo dice y no baja nada. Contraseñas de enlaces: si hace falta, Ferry la pide y lo vuelve a intentar (también en «Contraseña del enlace…», clic derecho). Probado con un servicio simulado; falta probarlo con cuentas reales.
 
 ### Fase 6 — Pulido y distribución
 - [x] Instalador propio (`crates/setup`, Slint, sin Inno ni NSIS): instala para el usuario en `%LOCALAPPDATA%\Programs\Ferry` sin admin, con acceso en Inicio, entrada en Configuración → Aplicaciones y desinstalador; opciones de escritorio, iniciar con Windows y torrents. Diseño tipo tarjeta. La versión portable (zip) sigue disponible.

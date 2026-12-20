@@ -17,9 +17,10 @@ pub enum Svc {
     AllDebrid,
     Premiumize,
     TorBox,
+    DebridLink,
 }
 
-pub const ALL: [Svc; 4] = [Svc::RealDebrid, Svc::AllDebrid, Svc::Premiumize, Svc::TorBox];
+pub const ALL: [Svc; 5] = [Svc::RealDebrid, Svc::AllDebrid, Svc::Premiumize, Svc::TorBox, Svc::DebridLink];
 
 impl Svc {
     pub fn id(self) -> &'static str {
@@ -28,6 +29,7 @@ impl Svc {
             Svc::AllDebrid => "alldebrid",
             Svc::Premiumize => "premiumize",
             Svc::TorBox => "torbox",
+            Svc::DebridLink => "debridlink",
         }
     }
     pub fn from_id(s: &str) -> Option<Svc> {
@@ -39,6 +41,7 @@ impl Svc {
             Svc::AllDebrid => "AllDebrid",
             Svc::Premiumize => "Premiumize",
             Svc::TorBox => "TorBox",
+            Svc::DebridLink => "Debrid-Link",
         }
     }
     /// Where the user finds their API key.
@@ -48,6 +51,7 @@ impl Svc {
             Svc::AllDebrid => "https://alldebrid.com/apikeys/",
             Svc::Premiumize => "https://www.premiumize.me/account",
             Svc::TorBox => "https://torbox.app/settings",
+            Svc::DebridLink => "https://debrid-link.com/webapp/apikey",
         }
     }
     fn base(self) -> String {
@@ -60,6 +64,7 @@ impl Svc {
             Svc::AllDebrid => "https://api.alldebrid.com/v4",
             Svc::Premiumize => "https://www.premiumize.me/api",
             Svc::TorBox => "https://api.torbox.app/v1/api",
+            Svc::DebridLink => "https://debrid-link.com/api/v2",
         }
         .to_string()
     }
@@ -146,9 +151,10 @@ pub fn slot(via: &str, origin: &str) -> Option<(String, u32)> {
     Some((svc.id().to_string(), n))
 }
 
-/// Real-Debrid's `chunks` (the most connections it allows for that link).
+/// The most connections the service allows for that link: Real-Debrid's
+/// `chunks`, Debrid-Link's `chunk`.
 fn chunks_of(v: &Value) -> u32 {
-    v.get("chunks").and_then(Value::as_i64).filter(|c| *c > 0).map(|c| c.min(16) as u32).unwrap_or(0)
+    v.get("chunks").or_else(|| v.get("chunk")).and_then(Value::as_i64).filter(|c| *c > 0).map(|c| c.min(16) as u32).unwrap_or(0)
 }
 static HOSTS: Mutex<Option<HashMap<Svc, (Vec<String>, Instant)>>> = Mutex::new(None);
 
@@ -290,7 +296,7 @@ fn fetch_down(a: &Account) -> Vec<(String, String)> {
                 }
             }
         }
-        Svc::Premiumize | Svc::TorBox => {}
+        Svc::Premiumize | Svc::TorBox | Svc::DebridLink => {}
     }
     out
 }
@@ -337,6 +343,12 @@ pub fn resolve_with(url: &str, last: Option<Svc>) -> Outcome {
     if let Some(l) = last {
         accts.sort_by_key(|a| a.svc == l);
     }
+    if is_folder(url) {
+        return resolve_folder(url, &accts);
+    }
+    if let Some(svc) = only_at(url) {
+        accts.retain(|a| a.svc == svc);
+    }
     // Hosters down at the services that support them: (hoster, services).
     let mut down: Option<(String, Vec<Svc>)> = None;
     let magnet = url.to_ascii_lowercase().starts_with("magnet:");
@@ -346,7 +358,7 @@ pub fn resolve_with(url: &str, last: Option<Svc>) -> Outcome {
     // service has its files one by one (those can be picked).
     let mut packed: Option<(Vec<Link>, Svc)> = None;
     for a in &accts {
-        if !magnet && !matches(&host, &hosts(a)) {
+        if !magnet && only_at(url).is_none() && !matches(&host, &hosts(a)) {
             continue;
         }
         if !magnet {
@@ -359,12 +371,12 @@ pub fn resolve_with(url: &str, last: Option<Svc>) -> Outcome {
         let r = if magnet { magnet_links(a, url) } else { unrestrict(a, url).map(|v| (v, false)) };
         match r {
             Ok((v, true)) if !v.is_empty() => {
-                errors.push(format!("{}: {}", a.svc.name(), crate::tr("packed in one archive", "empaquetado en un solo archivo")));
+                errors.push((a.svc, crate::tr("packed in one archive", "empaquetado en un solo archivo")));
                 packed.get_or_insert((v, a.svc));
             }
             Ok((v, _)) if !v.is_empty() => return Outcome::Links(v, a.svc, packed),
-            Ok(_) => errors.push(format!("{}: no files", a.svc.name())),
-            Err(e) => errors.push(format!("{}: {e}", a.svc.name())),
+            Ok(_) => errors.push((a.svc, "no files".into())),
+            Err(e) => errors.push((a.svc, e)),
         }
     }
     if let Some((v, svc)) = packed {
@@ -375,15 +387,16 @@ pub fn resolve_with(url: &str, last: Option<Svc>) -> Outcome {
         if errors.is_empty() {
             return Outcome::Failed(down_message(&name, &svcs));
         }
-        errors.push(down_message(&name, &svcs));
+        let e = join_errors(url, &errors);
+        return Outcome::Failed(if e.starts_with("link:") { e } else { format!("{e} · {}", down_message(&name, &svcs)) });
     }
     if errors.is_empty() || magnet {
         if magnet && !errors.is_empty() {
-            eprintln!("Ferry: not cached, going peer to peer: {}", errors.join(" · "));
+            eprintln!("Ferry: not cached, going peer to peer: {}", join_errors(url, &errors));
         }
         Outcome::NotHandled
     } else {
-        Outcome::Failed(errors.join(" · "))
+        Outcome::Failed(join_errors(url, &errors))
     }
 }
 
@@ -456,6 +469,14 @@ pub fn check(svc: Svc, key: &str) -> Result<String, String> {
             let plan = d.get("plan").and_then(Value::as_i64).unwrap_or(0);
             Ok(line(s(&d, "email"), plan != 0, s(&d, "premium_expires_at").chars().take(10).collect()))
         }
+        Svc::DebridLink => {
+            let v = call(&a, "GET", "/account/infos", None)?;
+            let d = v.get("value").cloned().unwrap_or(Value::Null);
+            // Seconds of premium left.
+            let left = d.get("premiumLeft").and_then(Value::as_i64).unwrap_or(0);
+            let until = if left > 0 { date(chrono::Local::now().timestamp() + left) } else { String::new() };
+            Ok(line(s(&d, "username"), left > 0, until))
+        }
     }
 }
 
@@ -499,21 +520,41 @@ fn fetch_hosts(a: &Account) -> Result<Vec<String>, String> {
                 })
                 .unwrap_or_default()
         }
+        Svc::DebridLink => strings(call(a, "GET", "/downloader/domains", None)?.get("value")),
     })
+}
+
+/// The form for a link, with its password if the user gave one.
+fn link_form(field: &str, url: &str) -> String {
+    match link_password(url) {
+        Some(p) => form(&[(field, url), ("password", &p)]),
+        None => form(&[(field, url)]),
+    }
 }
 
 fn unrestrict(a: &Account, url: &str) -> Result<Vec<Link>, String> {
     match a.svc {
         Svc::RealDebrid => {
-            let v = call(a, "POST", "/unrestrict/link", Some(&form(&[("link", url)])))?;
+            let v = call(a, "POST", "/unrestrict/link", Some(&link_form("link", url)))?;
             Ok(vec![Link { url: s(&v, "download"), name: s(&v, "filename"), size: n(&v, "filesize"), svc: None, path: String::new(), chunks: chunks_of(&v) }])
         }
         Svc::AllDebrid => alldebrid_unlock(a, url),
         Svc::Premiumize => premiumize_directdl(a, url),
         Svc::TorBox => {
-            let v = call(a, "POST", "/webdl/createwebdownload", Some(&form(&[("link", url)])))?;
+            let v = call(a, "POST", "/webdl/createwebdownload", Some(&link_form("link", url)))?;
             let id = v.pointer("/data/webdownload_id").and_then(Value::as_i64).ok_or("no download id")?;
             torbox_files(a, "webdl", "web_id", id)
+        }
+        Svc::DebridLink => {
+            let v = call(a, "POST", "/downloader/add", Some(&link_form("url", url)))?;
+            let v = v.get("value").cloned().unwrap_or(Value::Null);
+            let one = |x: &Value| Link { url: s(x, "downloadUrl"), name: s(x, "name"), size: n(x, "size"), svc: None, path: String::new(), chunks: chunks_of(x) };
+            let mut out: Vec<Link> = match &v {
+                Value::Array(l) => l.iter().map(one).collect(),
+                x => vec![one(x)],
+            };
+            out.retain(|l| !l.url.is_empty());
+            Ok(out)
         }
     }
 }
@@ -630,7 +671,198 @@ fn magnet_links(a: &Account, magnet: &str) -> Result<(Vec<Link>, bool), String> 
             let id = v.pointer("/data/torrent_id").and_then(Value::as_i64).ok_or("no torrent id")?;
             torbox_files(a, "torrents", "torrent_id", id).map(|v| (v, false))
         }
+        Svc::DebridLink => debridlink_magnet(a, magnet),
     }
+}
+
+/// Debrid-Link: a torrent it already has is at 100 % as soon as it's added.
+fn debridlink_magnet(a: &Account, magnet: &str) -> Result<(Vec<Link>, bool), String> {
+    let list = |path: &str| -> Result<Vec<Value>, String> { Ok(call(a, "GET", path, None)?.get("value").and_then(Value::as_array).cloned().unwrap_or_default()) };
+    // The user's own torrents there, so none of them is ever taken off: only
+    // one added here. If they don't all fit in the list, nothing is.
+    let mine: Option<Vec<String>> = list("/seedbox/list?perPage=100").ok().filter(|l| l.len() < 100).map(|l| l.iter().map(|t| s(t, "id")).collect());
+    let v = call(a, "POST", "/seedbox/add", Some(&form(&[("url", magnet), ("async", "true")])))?;
+    let id = v.pointer("/value/id").and_then(Value::as_str).filter(|i| !i.is_empty()).ok_or("torrent not added")?.to_string();
+    let start = Instant::now();
+    loop {
+        let t = list(&format!("/seedbox/list?ids={}", net::enc(&id)))?.into_iter().find(|t| s(t, "id") == id).unwrap_or(Value::Null);
+        if n(&t, "downloadPercent") >= 100 {
+            let files = t.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+            let root = s(&t, "name");
+            let many = files.len() > 1 && !root.is_empty();
+            let out: Vec<Link> = files
+                .iter()
+                .map(|f| {
+                    let name = s(f, "name");
+                    let path = if many { format!("{root}/{name}") } else { String::new() };
+                    Link { url: s(f, "downloadUrl"), name: name.rsplit('/').next().unwrap_or(&name).to_string(), size: n(f, "size"), svc: None, path, chunks: 0 }
+                })
+                .filter(|l| !l.url.is_empty())
+                .collect();
+            return Ok((out, t.get("isZip").and_then(Value::as_bool).unwrap_or(false)));
+        }
+        if start.elapsed() > Duration::from_secs(8) {
+            if mine.is_some_and(|m| !m.contains(&id)) {
+                let _ = call(a, "DELETE", &format!("/seedbox/{}/remove", net::enc(&id)), None);
+            }
+            return Err(not_cached());
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+}
+
+// ---------- folders and passwords ----------
+
+/// The error of a link that needs its password, and of one whose password
+/// was wrong: the window asks for it.
+pub const NEEDS_PASSWORD: &str = "link:password";
+pub const BAD_PASSWORD: &str = "link:badpassword";
+
+/// Passwords given for links, while Ferry is open.
+static PASSWORDS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+pub fn set_link_password(url: &str, password: &str) {
+    if let Ok(mut p) = PASSWORDS.lock() {
+        p.retain(|x| x.0 != url);
+        if !password.is_empty() {
+            p.push((url.to_string(), password.to_string()));
+        }
+    }
+}
+
+fn link_password(url: &str) -> Option<String> {
+    PASSWORDS.lock().ok()?.iter().find(|x| x.0 == url).map(|x| x.1.clone())
+}
+
+/// A folder's password is tried on its files too.
+pub fn share_password(folder: &str, file: &str) {
+    if let Some(p) = link_password(folder) {
+        set_link_password(file, &p);
+    }
+}
+
+/// Hosters with folder links Ferry knows: without a service that reads them,
+/// the link would only download a web page.
+const FOLDER_HOSTS: [&str; 7] = ["mega.nz", "mega.co.nz", "1fichier.com", "mediafire.com", "rapidgator.net", "rg.to", "turbobit.net"];
+
+/// A folder link of a hoster known to have them.
+pub fn is_folder(url: &str) -> bool {
+    let Some((_, path)) = url.split("://").nth(1).and_then(|r| r.split_once('/')) else { return false };
+    let path = path.to_ascii_lowercase();
+    // mega.nz/folder/ID#KEY/file/ID is one file of a folder.
+    let shape = path.starts_with("#f!")
+        || ["folder/", "folders/", "dir/", "download/folder/"].iter().any(|p| path.starts_with(p) && path.len() > p.len()) && !path.contains("/file/");
+    let host = host_of(url);
+    shape && FOLDER_HOSTS.iter().any(|h| matches(&host, &[h.to_string()]))
+}
+
+/// A folder's name in the list: the services give none.
+pub fn folder_name(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or("");
+    let path = rest.split_once('/').map_or("", |x| x.1).trim_start_matches("#F!");
+    let id = path.split(['?', '#', '!']).next().unwrap_or("").trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    let host = host_of(url);
+    // "mega · ID": without the ".nz", which would look like a file type.
+    format!("{} · {id}", host.split('.').next().unwrap_or(&host)).trim_end_matches([' ', '·']).to_string()
+}
+
+pub fn no_folder_service() -> String {
+    crate::tr(
+        "Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid",
+        "Ferry lee las carpetas con Real-Debrid o AllDebrid: añade uno en Ajustes → Debrid",
+    )
+}
+
+/// The files of a folder: links of the hoster, each made direct on its own
+/// once picked.
+fn folder_links(a: &Account, url: &str) -> Result<Vec<Link>, String> {
+    let strings = |v: Option<&Value>| -> Vec<String> { v.and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default() };
+    let mut links = match a.svc {
+        Svc::RealDebrid => strings(Some(&call(a, "POST", "/unrestrict/folder", Some(&link_form("link", url)))?)),
+        Svc::AllDebrid => strings(call(a, "POST", "/link/redirector", Some(&link_form("link", url)))?.pointer("/data/links")),
+        _ => return Err(no_folder_service()),
+    };
+    let mut seen = std::collections::HashSet::new();
+    links.retain(|l| seen.insert(l.clone()));
+    if links.is_empty() {
+        return Err(crate::tr("the folder is empty or no longer exists", "la carpeta está vacía o ya no existe"));
+    }
+    let info = folder_info(a, &links);
+    Ok(links
+        .into_iter()
+        .map(|l| {
+            let (name, size) = info.get(&l).cloned().unwrap_or_default();
+            Link { url: l, name, size, svc: None, path: String::new(), chunks: 0 }
+        })
+        .collect())
+}
+
+/// Names and sizes for the list of a folder's files. What can't be told is
+/// left out: those files download the same.
+fn folder_info(a: &Account, links: &[String]) -> HashMap<String, (String, u64)> {
+    let mut out = HashMap::new();
+    match a.svc {
+        Svc::AllDebrid => {
+            for part in links.chunks(50) {
+                let body = part.iter().map(|l| form(&[("link[]", l)])).collect::<Vec<_>>().join("&");
+                let Ok(v) = call(a, "POST", "/link/infos", Some(&body)) else { break };
+                let infos = v.pointer("/data/infos").and_then(Value::as_array).cloned().unwrap_or_default();
+                for (i, x) in infos.iter().enumerate() {
+                    // The link it repeats; else, answered in the order asked.
+                    let Some(l) = part.iter().find(|l| **l == s(x, "link")).or_else(|| (infos.len() == part.len()).then(|| &part[i])) else { continue };
+                    out.insert(l.clone(), (s(x, "filename"), n(x, "size")));
+                }
+            }
+        }
+        Svc::RealDebrid => {
+            // One call per link, four at a time, and no more than 120: it
+            // allows 250 calls a minute.
+            let found = Mutex::new(&mut out);
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            std::thread::scope(|t| {
+                for _ in 0..4 {
+                    t.spawn(|| loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(l) = links.get(i).filter(|_| i < 120) else { break };
+                        if let Ok(v) = call(a, "POST", "/unrestrict/check", Some(&form(&[("link", l)]))) {
+                            if let Ok(mut f) = found.lock() {
+                                f.insert(l.clone(), (s(&v, "filename"), n(&v, "filesize")));
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        _ => {}
+    }
+    out.retain(|_, v| !v.0.is_empty());
+    out
+}
+
+/// Turns a folder link into its files, or says why it can't.
+fn resolve_folder(url: &str, accts: &[Account]) -> Outcome {
+    let mut errors = vec![];
+    for a in accts.iter().filter(|a| matches!(a.svc, Svc::RealDebrid | Svc::AllDebrid)) {
+        match folder_links(a, url) {
+            Ok(v) => return Outcome::Links(v, a.svc, None),
+            Err(e) => errors.push((a.svc, e)),
+        }
+    }
+    Outcome::Failed(if errors.is_empty() { no_folder_service() } else { join_errors(url, &errors) })
+}
+
+/// What went wrong at each service; only that it needs a password, if one
+/// said so.
+fn join_errors(url: &str, errors: &[(Svc, String)]) -> String {
+    if errors.iter().any(|e| e.1 == NEEDS_PASSWORD) {
+        return if link_password(url).is_some() { BAD_PASSWORD } else { NEEDS_PASSWORD }.to_string();
+    }
+    errors.iter().map(|(s, e)| format!("{}: {e}", s.name())).collect::<Vec<_>>().join(" · ")
+}
+
+/// AllDebrid's links to a folder's files work only at AllDebrid.
+fn only_at(url: &str) -> Option<Svc> {
+    matches(&host_of(url), &["redirect.alldebrid.com".to_string()]).then_some(Svc::AllDebrid)
 }
 
 /// AllDebrid's limits of downloads at once per hoster, where it has one.
@@ -658,7 +890,7 @@ fn not_cached() -> String {
 }
 
 fn alldebrid_unlock(a: &Account, url: &str) -> Result<Vec<Link>, String> {
-    let v = call(a, "POST", "/link/unlock", Some(&form(&[("link", url)])))?;
+    let v = call(a, "POST", "/link/unlock", Some(&link_form("link", url)))?;
     let d = v.get("data").cloned().unwrap_or(Value::Null);
     let (name, size) = (s(&d, "filename"), n(&d, "filesize"));
     let mut link = s(&d, "link");
@@ -799,6 +1031,16 @@ fn call(a: &Account, method: &str, path: &str, body: Option<&str>) -> Result<Val
             let d = s(&v, "detail");
             if d.is_empty() { s(&v, "error") } else { d }
         }),
+        Svc::DebridLink => (v.get("success").and_then(Value::as_bool) == Some(false)).then(|| {
+            let (code, text) = (s(&v, "error"), s(&v, "error_description"));
+            match code.as_str() {
+                "badToken" | "expired_token" => "bad_token".into(),
+                "fileNotFound" => crate::tr("the file no longer exists", "el archivo ya no existe"),
+                _ if code.to_ascii_lowercase().contains("password") => code,
+                _ if text.is_empty() => code,
+                _ => text,
+            }
+        }),
     };
     if let Some(m) = msg {
         return Err(friendly(&m));
@@ -813,7 +1055,9 @@ fn call(a: &Account, method: &str, path: &str, body: Option<&str>) -> Result<Val
 
 fn friendly(m: &str) -> String {
     let l = m.to_ascii_lowercase();
-    if l.contains("bad_token") || l.contains("bad token") || l.contains("apikey") && l.contains("invalid") || l.contains("auth") && l.contains("fail") {
+    if l.contains("password") || l.contains("pass_protected") {
+        NEEDS_PASSWORD.to_string()
+    } else if l.contains("bad_token") || l.contains("bad token") || l.contains("apikey") && l.contains("invalid") || l.contains("auth") && l.contains("fail") {
         crate::tr("the API key was refused", "la clave de API fue rechazada")
     } else if l.contains("too_many") || l.contains("too many") {
         // Real-Debrid's error 21, AllDebrid's LINK_TOO_MANY_DOWNLOADS.
@@ -847,6 +1091,33 @@ mod tests {
         assert_eq!(slot("alldebrid", "https://rapidgator.net/file/x"), Some(("alldebrid".into(), 4)));
         assert_eq!(slot("realdebrid", "https://1fichier.com/?abc"), Some(("realdebrid".into(), 4)));
         assert_eq!(slot("", "https://x"), None);
+    }
+
+    #[test]
+    fn folders() {
+        for u in ["https://mega.nz/folder/AbC123#k3y", "https://mega.nz/#F!AbC123!k3y", "https://1fichier.com/dir/XyZ", "https://www.mediafire.com/folder/abc/Pack", "https://turbobit.net/download/folder/123"] {
+            assert!(is_folder(u), "{u}");
+        }
+        for u in ["https://mega.nz/file/AbC123#k3y", "https://mega.nz/folder/AbC123#k3y/file/Zz", "https://1fichier.com/?abc", "https://1fichier.com/dir/", "https://example.com/folder/a.zip", "magnet:?xt=urn:btih:abc"] {
+            assert!(!is_folder(u), "{u}");
+        }
+        assert_eq!(folder_name("https://mega.nz/folder/AbC123#k3y"), "mega · AbC123");
+        assert_eq!(folder_name("https://mega.nz/#F!AbC123!k3y"), "mega · AbC123");
+        assert_eq!(folder_name("https://1fichier.com/dir/XyZ/"), "1fichier · XyZ");
+    }
+
+    #[test]
+    fn passwords() {
+        assert_eq!(friendly("Link is password protected"), NEEDS_PASSWORD);
+        let u = "https://1fichier.com/?pw";
+        let e = [(Svc::RealDebrid, "x".to_string()), (Svc::AllDebrid, NEEDS_PASSWORD.to_string())];
+        assert_eq!(join_errors(u, &e), NEEDS_PASSWORD);
+        set_link_password(u, "a b&c");
+        assert_eq!(join_errors(u, &e), BAD_PASSWORD);
+        assert!(link_form("link", u).contains("&password=a"));
+        set_link_password(u, "");
+        assert!(!link_form("link", u).contains("password"));
+        assert_eq!(join_errors(u, &e[..1]), "Real-Debrid: x");
     }
 
     #[test]

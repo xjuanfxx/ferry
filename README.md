@@ -54,7 +54,7 @@ Magnet links and `.torrent` files, peer to peer. Pick only the files you want; t
 <td valign="top">
 
 ### 💎 Debrid services
-**Real-Debrid, AllDebrid, Premiumize and TorBox**, like JDownloader's multihosters. Paste a hoster link and it downloads at full speed through your premium account ([how it decides](#-how-debrid-is-used)), within each service's connection limits.
+**Real-Debrid, AllDebrid, Premiumize, TorBox and Debrid-Link**, like JDownloader's multihosters. Paste a hoster link and it downloads at full speed through your premium account ([how it decides](#-how-debrid-is-used)), within each service's connection limits.
 
 </td>
 </tr>
@@ -175,8 +175,8 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 **Torrents and debrid**
 - [x] Magnets and `.torrent` files, picking files, seeding up to a ratio or time
 - [x] Real-Debrid, AllDebrid, Premiumize and TorBox, with fallback between them and their limits respected
-- [ ] More debrid services: Debrid-Link, Offcloud, LinkSnappy
-- [ ] Folder links (MEGA, 1fichier) and password-protected links
+- [x] Debrid-Link
+- [x] Folder links (MEGA, 1fichier…) through Real-Debrid or AllDebrid, and password-protected links
 
 **Video**
 - [x] Video and audio from websites as an optional add-on (yt-dlp + ffmpeg), streaming video (HLS/DASH) included

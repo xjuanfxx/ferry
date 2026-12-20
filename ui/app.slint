@@ -66,6 +66,8 @@ export struct TaskData {
     drag: bool,
     // Its queue while unfinished: 1 high, 0 normal, -1 low.
     prio: int,
+    // A failed hoster link, that a password might fix.
+    hoster: bool,
 }
 
 // One row of a torrent's file list (Choose files): a file, or a folder
@@ -1063,6 +1065,7 @@ component RowMenu inherits Rectangle {
     in property <bool> group;
     in property <bool> archive;
     in property <bool> locked;
+    in property <bool> hoster;
     in property <int> prio;
     in property <length> px;
     in property <length> py;
@@ -1120,6 +1123,7 @@ component RowMenu inherits Rectangle {
             if root.torrent : MenuRow { icon: "\u{E8FD}"; text: @tr("Choose files…"); enabled: root.state <= 2; clicked => { root.pick("files"); } }
             if !root.group : MenuRow { icon: "\u{E73E}"; text: @tr("Check checksum…"); enabled: root.state == 4; clicked => { root.pick("hash"); } }
             if !root.group : MenuRow { icon: "\u{E9D9}"; text: @tr("Connection details…"); clicked => { root.pick("inspect"); } }
+            if root.hoster : MenuRow { icon: "\u{E72E}"; text: @tr("Link password…"); clicked => { root.pick("link-pw"); } }
             if root.archive : MenuRow {
                 icon: root.locked ? "\u{E72E}" : "\u{E7B8}";
                 text: root.locked ? @tr("Extract with password…") : @tr("Extract");
@@ -1285,6 +1289,9 @@ component PasswordDialog inherits Modal {
     in property <string> target;
     in-out property <string> value;
     in-out property <bool> remember;
+    // For a hoster's link, not an archive; `wrong`: the last one didn't work.
+    in property <bool> link;
+    in property <bool> wrong;
     callback apply(string, bool);
     callback cancel();
     card-width: 440px;
@@ -1293,7 +1300,7 @@ component PasswordDialog inherits Modal {
     VerticalLayout {
         padding: 20px;
         spacing: 12px;
-        DialogTitle { icon: "\u{E72E}"; text: @tr("Archive password"); }
+        DialogTitle { icon: "\u{E72E}"; text: root.link ? @tr("Link password") : @tr("Archive password"); }
         Text { text: root.target; font-size: 13.5px; color: Theme.dim; overflow: elide; }
         Field {
             text <=> root.value;
@@ -1302,13 +1309,19 @@ component PasswordDialog inherits Modal {
             accepted => { if (root.value != "") { root.apply(root.value, root.remember); } }
             init => { self.focus(); }
         }
-        Check { text: @tr("Also try it on other archives (Settings → Downloads)"); checked <=> root.remember; }
+        if !root.link : Check { text: @tr("Also try it on other archives (Settings → Downloads)"); checked <=> root.remember; }
+        if root.link : Text {
+            text: root.wrong ? @tr("That password didn't work. Try another one.") : @tr("Whoever shared this link protected it with a password.");
+            font-size: 13px;
+            color: root.wrong ? Theme.bad : Theme.dim;
+            wrap: word-wrap;
+        }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 8px;
             Rectangle { horizontal-stretch: 1; }
             Btn { text: @tr("Cancel"); ghost: true; clicked => { root.cancel(); } }
-            Btn { text: @tr("Extract"); primary: true; icon: "\u{E7B8}"; clicked => { if (root.value != "") { root.apply(root.value, root.remember); } } }
+            Btn { text: root.link ? @tr("Download") : @tr("Extract"); primary: true; icon: root.link ? "\u{E896}" : "\u{E7B8}"; clicked => { if (root.value != "") { root.apply(root.value, root.remember); } } }
         }
     }
 }
@@ -3629,6 +3642,7 @@ export component AppWindow inherits Window {
     property <bool> menu-archive;
     property <bool> menu-locked;
     property <int> menu-prio;
+    property <bool> menu-hoster;
     property <length> menu-x;
     property <length> menu-y;
 
@@ -3832,7 +3846,12 @@ export component AppWindow inherits Window {
     in property <string> pw-target;
     in-out property <string> pw-value;
     in-out property <bool> pw-remember: true;
+    in-out property <bool> pw-link;
+    in-out property <bool> pw-wrong;
     callback pw-apply(string, bool);
+    public pure function dialog-open() -> bool {
+        return root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash || root.show-pw || root.show-inspect;
+    }
     in property <string> limit-target;
     in-out property <string> limit-value;
     callback open-global-limit();
@@ -3876,13 +3895,14 @@ export component AppWindow inherits Window {
         root.filter = f;
         root.set-filter(f);
     }
-    function open-menu(gid: string, state: int, torrent: bool, group: bool, archive: bool, locked: bool, prio: int, x: length, y: length) {
+    function open-menu(gid: string, state: int, torrent: bool, group: bool, archive: bool, locked: bool, hoster: bool, prio: int, x: length, y: length) {
         root.row-context(gid);
         root.menu-gid = gid;
         root.menu-group = group;
         root.menu-archive = archive;
         root.menu-locked = locked;
         root.menu-prio = prio;
+        root.menu-hoster = hoster;
         root.menu-state = state;
         root.menu-torrent = torrent;
         root.menu-x = x;
@@ -3912,7 +3932,7 @@ export component AppWindow inherits Window {
     // Where the window can be dragged (asked by Windows on every mouse move,
     // see chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
     public pure function drag-zone(x: length, y: length) -> int {
-        if (root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash || root.show-pw || root.show-inspect) { return 0; }
+        if (root.dialog-open()) { return 0; }
         if (x < 224px) {
             // With an update, the brand row is a button (opens the update).
             if (y < 60px) { return root.update-version != "" ? 0 : 2; }
@@ -4213,9 +4233,9 @@ export component AppWindow inherits Window {
                                 released => { root.row-released(r.gid); }
                                 drag => { root.row-drag(r.gid); }
                                 activated => { root.row-activated(r.gid); }
-                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, r.prio, x, y); }
+                                context(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, r.hoster, r.prio, x, y); }
                                 quick(a) => { root.row-quick(r.gid, a); }
-                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, r.prio, x, y); }
+                                more(x, y) => { root.open-menu(r.gid, r.state, r.torrent, r.kind == 8, r.archive, r.locked, r.hoster, r.prio, x, y); }
                                 expand => { root.row-expand(r.gid); }
                                 fold(i) => { root.row-fold(r.gid, i); }
                                 file-quick(g, a) => { root.row-quick(g, a); }
@@ -4416,6 +4436,8 @@ export component AppWindow inherits Window {
         target: root.pw-target;
         value <=> root.pw-value;
         remember <=> root.pw-remember;
+        link: root.pw-link;
+        wrong: root.pw-wrong;
         cancel => { root.show-pw = false; root.pw-value = ""; keys.focus(); }
         apply(v, r) => { root.show-pw = false; root.pw-apply(v, r); root.pw-value = ""; keys.focus(); }
     }
@@ -4444,6 +4466,7 @@ export component AppWindow inherits Window {
         archive: root.menu-archive;
         locked: root.menu-locked;
         prio: root.menu-prio;
+        hoster: root.menu-hoster;
         px: root.menu-x;
         py: root.menu-y;
         close => { root.show-menu = false; }

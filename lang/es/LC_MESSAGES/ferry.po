@@ -1032,3 +1032,15 @@ msgstr "Normal"
 
 msgid "Low"
 msgstr "Baja"
+
+msgid "Link password…"
+msgstr "Contraseña del enlace…"
+
+msgid "Link password"
+msgstr "Contraseña del enlace"
+
+msgid "That password didn't work. Try another one."
+msgstr "Esa contraseña no sirvió. Prueba otra."
+
+msgid "Whoever shared this link protected it with a password."
+msgstr "Quien compartió este enlace lo protegió con una contraseña."

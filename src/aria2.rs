@@ -60,6 +60,8 @@ pub struct Item {
     pub seeder: bool,
     /// Its queue: 1 high, 0 normal, -1 low.
     pub prio: i8,
+    /// A failed hoster link that a password might fix.
+    pub hoster: bool,
 }
 
 #[derive(Default)]
@@ -96,6 +98,8 @@ pub enum Cmd {
     LimitItems(Vec<String>, u64),
     /// The queue for these downloads: 1 high, 0 normal, -1 low.
     SetPrio(Vec<String>, i8),
+    /// The password of a failed hoster link: try it again with it.
+    LinkPassword(String, String),
     Pause(Vec<String>),
     Resume(Vec<String>),
     /// Remove from the list; with `true` also delete the files for good.
@@ -192,6 +196,13 @@ static OFFERS: std::sync::Mutex<Vec<(String, Job, Vec<crate::debrid::Link>)>> = 
 
 /// Offers to ask about with the next snapshot (gid, name).
 static ASK_NEXT: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Links that just failed because they need their password (gids).
+static ASK_PASSWORD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn password_asks() -> Vec<String> {
+    ASK_PASSWORD.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+}
 
 /// Magnets opened in an "Add torrent" window: their files are always asked
 /// (even just one), since the window also asks where to save them.
@@ -435,6 +446,7 @@ fn parse_item(v: &Value) -> Item {
             .unwrap_or(0),
         seeder: s("seeder") == "true",
         prio: 0,
+        hoster: false,
     }
 }
 
@@ -822,10 +834,21 @@ pub(crate) fn debrid_candidate(url: &str) -> bool {
     crate::debrid::active() && (l.starts_with("http://") || l.starts_with("https://") || l.starts_with("magnet:")) && crate::debrid::wants(url)
 }
 
+/// An id for a row aria2 doesn't know. With the time in it: one from before
+/// a restart may still be in the list, and the same id would replace it.
+fn own_id(prefix: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!("{prefix}{:08x}{:05x}", now() & 0xffff_ffff, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) & 0xfffff)
+}
+
+/// A name for a link until the service gives one.
+fn link_name(url: &str) -> String {
+    if crate::debrid::is_folder(url) { crate::debrid::folder_name(url) } else { name_from_url(url) }
+}
+
 /// Shows the link as "Getting link…" and asks the services in the background.
 fn start_resolve(hist: &mut History, me: &Sender<Cmd>, job: Job) {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let ph = format!("dbr{:013x}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let ph = own_id("dbr");
     note_held(&job.url, &ph);
     hist.insert(Rec {
         gid: ph.clone(),
@@ -835,7 +858,7 @@ fn start_resolve(hist: &mut History, me: &Sender<Cmd>, job: Job) {
         out: job.out.clone(),
         conns: job.conns,
         added: now(),
-        name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out.clone() },
+        name: if job.out.is_empty() { link_name(&job.url) } else { job.out.clone() },
         status: "resolving".into(),
         group: job.group.as_ref().map(|g| g.0.clone()).unwrap_or_default(),
         group_name: job.group.as_ref().map(|g| g.1.clone()).unwrap_or_default(),
@@ -853,10 +876,14 @@ fn debrid_tries(origin: &str) -> u32 {
     DEBRID_TRIES.lock().ok().and_then(|d| d.iter().find(|x| x.0 == origin).map(|x| x.1)).unwrap_or(0)
 }
 
+/// What the group of a hoster folder's files starts with. Each of them has a
+/// link of its own, unlike the files of a torrent.
+const FOLDER: &str = "folder-";
+
 /// Can this debrid download be tried again with a new link? A hoster's link,
 /// not one file of a torrent (that would bring the whole torrent back).
 fn debrid_retry_ok(r: &Rec) -> bool {
-    !r.origin.is_empty() && r.group.is_empty() && !r.origin.to_ascii_lowercase().starts_with("magnet:") && !crate::torrent::is_file(&r.origin)
+    !r.origin.is_empty() && (r.group.is_empty() || r.group.starts_with(FOLDER)) && !r.origin.to_ascii_lowercase().starts_with("magnet:") && !crate::torrent::is_file(&r.origin)
 }
 
 /// Asks the services in the background for the link behind `ph`.
@@ -864,6 +891,23 @@ fn resolve_again(me: &Sender<Cmd>, ph: String, job: Job) {
     let me = me.clone();
     let last = DEBRID_TRIES.lock().ok().and_then(|d| d.iter().find(|x| x.0 == job.url).map(|x| x.2.clone())).unwrap_or_default();
     std::thread::spawn(move || {
+        // A long list or a big folder: the services refuse too many calls
+        // at once, so the rest wait their turn.
+        static ASKING: (std::sync::Mutex<u32>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+        struct Turn;
+        impl Drop for Turn {
+            fn drop(&mut self) {
+                *ASKING.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+                ASKING.1.notify_one();
+            }
+        }
+        let mut n = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *n >= 6 {
+            n = ASKING.1.wait(n).unwrap_or_else(|e| e.into_inner());
+        }
+        *n += 1;
+        drop(n);
+        let _turn = Turn;
         let outcome = crate::debrid::resolve_with(&job.url, crate::debrid::Svc::from_id(&last));
         let _ = me.send(Cmd::Resolved { ph, job, outcome });
     });
@@ -884,7 +928,7 @@ fn job_of(r: &Rec) -> Job {
         want: vec![],
         via: String::new(),
         packed: None,
-        group: None,
+        group: r.group.starts_with(FOLDER).then(|| (r.group.clone(), r.group_name.clone())),
     }
 }
 
@@ -1029,6 +1073,24 @@ fn offer(hist: &mut History, ph: String, job: Job, links: Vec<crate::debrid::Lin
     }
 }
 
+/// Downloads these files of a hoster's folder, each by its own link, under
+/// one row in the list.
+fn start_folder(hist: &mut History, me: &Sender<Cmd>, gid: &str, job: &Job, links: Vec<crate::debrid::Link>, name: &str) {
+    let group = (links.len() > 1).then(|| (format!("{FOLDER}{gid}-{:x}", now()), name.to_string()));
+    for l in links {
+        crate::debrid::share_password(&job.url, &l.url);
+        let dir = match &job.sort_base {
+            Some(base) if !l.name.is_empty() => crate::target_dir(base, &l.name, true),
+            _ => job.dir.clone(),
+        };
+        let one = Job { url: l.url, dir, out: l.name, conns: job.conns, overwrite: job.overwrite, paused: job.paused, sort_base: job.sort_base.clone(), torrent: None, want: vec![], via: String::new(), packed: None, group: group.clone() };
+        start_resolve(hist, me, one);
+        if let Some(r) = hist.recs.last_mut() {
+            r.total = l.size;
+        }
+    }
+}
+
 fn take_offer(gid: &str) -> Option<(Job, Vec<crate::debrid::Link>)> {
     let mut o = OFFERS.lock().ok()?;
     let i = o.iter().position(|x| x.0 == gid)?;
@@ -1042,7 +1104,7 @@ fn offer_files(gid: &str) -> Vec<TFile> {
     o.unwrap_or_default()
         .into_iter()
         .enumerate()
-        .map(|(i, l)| TFile { index: i + 1, path: if l.path.is_empty() { l.name } else { l.path }, size: l.size, selected: true })
+        .map(|(i, l)| TFile { index: i + 1, path: if !l.path.is_empty() { l.path } else if !l.name.is_empty() { l.name } else { name_from_url(&l.url) }, size: l.size, selected: true })
         .collect()
 }
 
@@ -1058,6 +1120,13 @@ fn take_packed(job: &mut Job) -> Option<Vec<crate::debrid::Link>> {
 /// when `gid` isn't an offer.
 fn start_offered(a: &Aria2, hist: &mut History, me: &Sender<Cmd>, gid: &str, idx: &[usize]) -> bool {
     let Some((mut job, links)) = take_offer(gid) else { return false };
+    if crate::debrid::is_folder(&job.url) {
+        let name = hist.get(gid).map(|r| r.name.clone()).unwrap_or_default();
+        hist.remove(gid);
+        let links = links.into_iter().enumerate().filter(|(i, _)| idx.is_empty() || idx.contains(&(i + 1))).map(|(_, l)| l).collect();
+        start_folder(hist, me, gid, &job, links, &name);
+        return true;
+    }
     let all = idx.is_empty() || (1..=links.len()).all(|i| idx.contains(&i));
     let packed = if all && links.len() > 1 { take_packed(&mut job) } else { None };
     let links: Vec<_> = if let Some(p) = packed {
@@ -1116,12 +1185,15 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         }
                         _ => {
                             if let Err(e) = add_torrent(a, hist, &path, &dir, conns, paused) {
-                                static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-                                let gid = format!("bad{:013x}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                                let gid = own_id("bad");
                                 failed(hist, gid, &u, &dir, name_from_url(&u), conns, e);
                             }
                         }
                     }
+                } else if crate::debrid::is_folder(&u) && !crate::debrid::active() {
+                    // Without a service it would only download a web page.
+                    let gid = own_id("fol");
+                    failed(hist, gid, &u, &dir, link_name(&u), conns, crate::debrid::no_folder_service());
                 } else if debrid_candidate(&u) {
                     let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone(), torrent: None, want: vec![], via: String::new(), packed: None, group: None };
                     start_resolve(hist, me, job);
@@ -1169,7 +1241,15 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         }
                     }
                     let magnet = job.url.to_ascii_lowercase().starts_with("magnet:");
-                    if magnet && job.torrent.is_none() && want.is_empty() && (links.len() > 1 || held(&job.url)) {
+                    if crate::debrid::is_folder(&job.url) {
+                        // A hoster's folder: ask which of its files.
+                        if links.len() > 1 {
+                            let ask = old.status == "resolving" || old.ask;
+                            offer(hist, ph, job, links, &old, ask);
+                        } else {
+                            start_folder(hist, me, &ph, &job, links, &old.name);
+                        }
+                    } else if magnet && job.torrent.is_none() && want.is_empty() && (links.len() > 1 || held(&job.url)) {
                         // A magnet the service had ready, with several files:
                         // ask which ones first, as for one going peer to peer.
                         // A question dismissed before a restart stays dismissed.
@@ -1187,9 +1267,15 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     if let Ok(mut d) = DEBRID_TRIES.lock() {
                         d.retain(|x| x.0 != job.url);
                     }
+                    if e == crate::debrid::NEEDS_PASSWORD || e == crate::debrid::BAD_PASSWORD {
+                        if let Ok(mut q) = ASK_PASSWORD.lock() {
+                            q.push(ph.clone());
+                        }
+                    }
+                    let (group, group_name) = job.group.clone().unwrap_or_default();
                     crate::notify::finished(vec![crate::notify::Notice {
                         gid: ph.clone(),
-                        name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out.clone() },
+                        name: if job.out.is_empty() { link_name(&job.url) } else { job.out.clone() },
                         path: String::new(),
                         ok: false,
                         error: e.clone(),
@@ -1204,9 +1290,11 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         conns: job.conns,
                         added: t,
                         finished: t,
-                        name: if job.out.is_empty() { name_from_url(&job.url) } else { job.out },
+                        name: if job.out.is_empty() { link_name(&job.url) } else { job.out },
                         status: "error".into(),
                         error: e,
+                        group,
+                        group_name,
                         ..Default::default()
                     });
                 }
@@ -1356,6 +1444,11 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     handle(a, hist, status, me, Cmd::Add { urls: vec![r.url.clone()], name: None, conns: r.conns, dir: r.dir.clone(), overwrite: false, paused: false, sort_base: None });
                     continue;
                 }
+                // A folder that had no service to read it.
+                if r.origin.is_empty() && crate::debrid::is_folder(&r.url) {
+                    handle(a, hist, status, me, Cmd::Add { urls: vec![r.url.clone()], name: None, conns: r.conns, dir: r.dir.clone(), overwrite: false, paused: false, sort_base: None });
+                    continue;
+                }
                 // Debrid links expire: ask the service again for a fresh one
                 // (for one file of a magnet, only that file).
                 if !r.origin.is_empty() && debrid_candidate(&r.origin) {
@@ -1394,6 +1487,20 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 }
             }
             hist.touch();
+        }
+        Cmd::LinkPassword(gid, p) => {
+            // The files of one folder share it.
+            let group = hist.get(&gid).map(|r| r.group.clone()).filter(|g| !g.is_empty()).or_else(|| gid.strip_prefix("g:").map(str::to_string));
+            let again: Vec<String> = hist
+                .recs
+                .iter()
+                .filter(|r| r.status == "error" && (r.gid == gid || group.as_ref().is_some_and(|g| *g == r.group && r.error.starts_with("link:"))))
+                .map(|r| {
+                    crate::debrid::set_link_password(r.source(), &p);
+                    r.gid.clone()
+                })
+                .collect();
+            handle(a, hist, status, me, Cmd::Retry(again));
         }
         Cmd::SetPrio(gids, p) => {
             let p = p.clamp(-1, 1);
@@ -2111,6 +2218,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         info_hash: String::new(),
         via: via_of(r),
         prio: r.prio,
+        hoster: r.status == "error" && r.origin.starts_with("http"),
         group: r.group.clone(),
         files: (0, 0),
         archive: r.status == "complete" && crate::extract::is_archive(&r.name),
@@ -2187,6 +2295,7 @@ fn group_row(key: &str, m: &[Item], hist: &History) -> Item {
         conns: m.iter().map(|i| i.conns).max().unwrap_or(0),
         limit: m[0].limit,
         prio: m.iter().map(|i| i.prio).max().unwrap_or(0),
+        hoster: m.iter().any(|i| i.hoster),
         connections: m.iter().map(|i| i.connections).sum(),
         via: m.iter().map(|i| i.via.clone()).find(|v| !v.is_empty()).unwrap_or_default(),
         group: id.to_string(),
@@ -2420,6 +2529,15 @@ mod tests {
         std::fs::write(d.join("noext"), b"x").unwrap();
         assert_eq!(free_name(&dir, "noext").as_deref(), Some("noext.1"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn own_ids() {
+        let (a, b) = (own_id("dbr"), own_id("dbr"));
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 16);
+        // Not the plain counter, which starts again with each run.
+        assert!(!a.starts_with("dbr00000000"));
     }
 
     #[test]

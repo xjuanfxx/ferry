@@ -248,6 +248,10 @@ fn error_text(e: &str) -> String {
         tr("Interrupted", "Interrumpida")
     } else if e == "checksum" {
         tr("The checksum doesn't match: the file is different or damaged", "El checksum no coincide: el archivo es distinto o está dañado")
+    } else if e == debrid::NEEDS_PASSWORD {
+        tr("The link has a password: right click → Link password…", "El enlace tiene contraseña: clic derecho → Contraseña del enlace…")
+    } else if e == debrid::BAD_PASSWORD {
+        tr("Wrong link password: right click → Link password…", "Contraseña del enlace incorrecta: clic derecho → Contraseña del enlace…")
     } else if e == "retry" {
         tr("Connection failed · trying again…", "Falló la conexión · reintentando…")
     } else {
@@ -338,6 +342,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
     };
     TaskData {
         drag: drag::allowed(i),
+        hoster: i.hoster,
         prio: if state_of(i) <= 3 { i.prio as i32 } else { 0 },
         gid: i.gid.clone().into(),
         name: i.name.clone().into(),
@@ -949,6 +954,9 @@ fn guess_name(url: &str) -> String {
     if torrent::is_file(url) {
         return torrent::path_of(url).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     }
+    if debrid::is_folder(url) {
+        return debrid::folder_name(url);
+    }
     let last = url.split(['?', '#']).next().unwrap_or(url);
     let last = last.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     // Minimal percent-decoding for spaces and common characters.
@@ -1498,6 +1506,42 @@ thread_local! {
     static PW_LIST: Rc<VecModel<SharedString>> = Rc::new(VecModel::default());
     /// The download "Extract with password…" is for.
     static PW_GID: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Links waiting to be asked their password.
+    static PW_ASKS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Opens the password window for a link (or for an archive).
+fn ask_password(ui: &AppWindow, gid: &str, link: bool) {
+    let item = ST.with(|s| s.borrow().as_ref().and_then(|s| s.items.iter().chain(s.members.values().flatten()).find(|i| i.gid == gid).map(|i| (if link { short_url(&i.url) } else { i.name.clone() }, i.error.clone()))));
+    let (name, error) = item.unwrap_or_default();
+    PW_GID.with(|g| *g.borrow_mut() = gid.to_string());
+    ui.set_pw_target(name.into());
+    ui.set_pw_value("".into());
+    ui.set_pw_link(link);
+    ui.set_pw_wrong(link && error == debrid::BAD_PASSWORD);
+    ui.set_show_pw(true);
+}
+
+/// Asks the password of the next link that needs one, unless the window is
+/// showing something else.
+fn next_password(ui: &AppWindow) {
+    PW_ASKS.with(|q| q.borrow_mut().extend(aria2::password_asks()));
+    if PW_ASKS.with(|q| q.borrow().is_empty()) || ui.invoke_dialog_open() {
+        return;
+    }
+    // The list may still show one as "Getting the link…": it stays for the
+    // next time. One already answered or removed is left out.
+    let error = |gid: &str| ST.with(|s| s.borrow().as_ref().and_then(|s| s.items.iter().chain(s.members.values().flatten()).find(|i| i.gid == gid).map(|i| i.error.clone())));
+    let next = PW_ASKS.with(|q| {
+        let mut q = q.borrow_mut();
+        q.retain(|g| error(g).is_some_and(|e| e == "resolving" || e.starts_with("link:")));
+        let i = q.iter().position(|g| error(g).is_some_and(|e| e.starts_with("link:")))?;
+        Some(q.remove(i))
+    });
+    if let Some(gid) = next {
+        show_window(ui);
+        ask_password(ui, &gid, true);
+    }
 }
 
 /// The archive passwords saved in settings.json (DPAPI, like debrid keys).
@@ -2740,7 +2784,7 @@ fn app_tx() -> Option<Sender<Cmd>> {
 /// Shows the file list of the next magnet waiting for its files, unless
 /// another file list is open.
 fn next_magnet_pick(ui: &AppWindow) {
-    if ui.get_show_files() || PICKING.with(|p| p.borrow().is_some()) || PRE_PICK.with(|q| !q.borrow().is_empty()) {
+    if ui.invoke_dialog_open() || PICKING.with(|p| p.borrow().is_some()) || PRE_PICK.with(|q| !q.borrow().is_empty()) {
         return;
     }
     let Some((gid, name)) = MAGNET_PICK.with(|q| q.borrow().front().cloned()) else { return };
@@ -3131,6 +3175,9 @@ fn main() {
                         }
                         push_speed(&ui, snap.down, snap.up);
                         refresh(&ui);
+                        // Questions that waited for another window to close.
+                        next_magnet_pick(&ui);
+                        next_password(&ui);
                         check_done(&ui);
                         // Nobody is looking: poll less often.
                         aria2::SLOW.store(!ui.window().is_visible() && !popup::any_open(), Ordering::Relaxed);
@@ -3207,8 +3254,14 @@ fn main() {
         let tx = tx.clone();
         let settings = settings.clone();
         let cfg_dir = cfg_dir.clone();
+        let w = ui.as_weak();
         ui.on_pw_apply(move |p: SharedString, remember: bool| {
             let p = p.to_string();
+            if w.upgrade().is_some_and(|ui| ui.get_pw_link()) {
+                let gid = PW_GID.with(|g| g.borrow().clone());
+                let _ = tx.send(Cmd::LinkPassword(gid, p));
+                return;
+            }
             if remember {
                 let mut s = settings.borrow_mut();
                 let mut list = archive_passwords(&s);
@@ -3878,16 +3931,8 @@ fn main() {
                 "extract" => {
                     let _ = tx.send(Cmd::Extract(gid.clone(), None));
                 }
-                "extract-pw" => {
-                    let ui = w.unwrap();
-                    let name = ST.with(|s| {
-                        s.borrow().as_ref().and_then(|s| s.items.iter().find(|i| i.gid == gid).map(|i| i.name.clone())).unwrap_or_default()
-                    });
-                    PW_GID.with(|g| *g.borrow_mut() = gid.clone());
-                    ui.set_pw_target(name.into());
-                    ui.set_pw_value("".into());
-                    ui.set_show_pw(true);
-                }
+                "extract-pw" => ask_password(&w.unwrap(), &gid, false),
+                "link-pw" => ask_password(&w.unwrap(), &gid, true),
                 "copy" => {
                     let urls = selected_urls();
                     if !urls.is_empty() {
