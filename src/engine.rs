@@ -94,6 +94,7 @@ pub fn install(rel: &Release, bin: &Path) -> Result<(), String> {
     let new = dir.join(swap_name("new"));
     let old = dir.join(swap_name("old"));
     std::fs::write(&new, &data).map_err(|e| e.to_string())?;
+    crate::sys::allow_run(&new);
     if version_of(&new).as_deref() != Some(rel.version.as_str()) {
         let _ = std::fs::remove_file(&new);
         return Err("the new engine does not start".into());

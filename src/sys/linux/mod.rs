@@ -1,12 +1,19 @@
-//! Linux. Folders, opening things and the names of each program's build are
-//! real; what still does nothing says so, and Ferry works without it (see
+//! Linux. What still does nothing says so, and Ferry works without it (see
 //! ROADMAP.md).
 
+mod crypto;
+mod http;
+mod window;
+
+pub use crypto::{protect, secrets_locked, unprotect, Hasher};
+pub use http::send;
+pub use window::dress_window;
+
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-
-use crate::checksum::Alg;
-use crate::net::{Opts, Response};
 
 /// Ferry's folder name: another program called "ferry" exists on Linux.
 const FOLDER: &str = "io.github.xjuanfxx.Ferry";
@@ -105,21 +112,48 @@ pub fn start_hidden(exe: &Path, _marker: impl FnOnce() -> Option<PathBuf>) {
     let _ = cmd.arg("--background").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
-/// Not done yet: a second Ferry isn't noticed.
-pub fn claim_instance(_name: &str) -> bool {
-    true
+/// A socket name of this user's that lives only in memory: it goes away
+/// with the process that holds it, even if it crashes.
+fn hold(name: &str) -> std::io::Result<UnixListener> {
+    let user = std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
+    UnixListener::bind_addr(&SocketAddr::from_abstract_name(format!("{FOLDER}.{name}.{user}"))?)
 }
 
-/// Not done yet.
-pub fn instance_running(_name: &str) -> bool {
-    false
+/// Claims `name` for this process. False when another Ferry has it already.
+pub fn claim_instance(name: &str) -> bool {
+    match hold(name) {
+        Ok(l) => {
+            // Kept for the life of the process on purpose.
+            std::mem::forget(l);
+            true
+        }
+        Err(e) => e.kind() != std::io::ErrorKind::AddrInUse,
+    }
+}
+
+/// Has some Ferry claimed `name`? (Without keeping it.)
+pub fn instance_running(name: &str) -> bool {
+    hold(name).is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse)
 }
 
 // ---------- disk ----------
 
-/// Not done yet: free and total bytes on the drive that holds `dir`.
-pub fn disk_space(_dir: &str) -> Option<(u64, u64)> {
-    None
+/// Free and total bytes on the drive that holds `dir`.
+pub fn disk_space(dir: &str) -> Option<(u64, u64)> {
+    // The download folder may not exist yet: the closest one that does.
+    let path = Path::new(dir).ancestors().find(|p| p.exists())?;
+    let s = rustix::fs::statvfs(path).ok()?;
+    (s.f_blocks > 0).then_some((s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize))
+}
+
+/// Drives have no letter here.
+pub fn drive_name(_dir: &str) -> String {
+    String::new()
+}
+
+/// Lets a downloaded program run.
+pub fn allow_run(p: &Path) {
+    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755));
 }
 
 /// Files are hidden by their name here, not by a mark.
@@ -146,10 +180,6 @@ pub fn screen_scale() -> f32 {
 }
 
 pub fn taskbar_button(_: &slint::Window) {}
-
-pub fn dress_window(_: &slint::Window, _popup: bool) -> bool {
-    true
-}
 
 pub fn recolor() {}
 
@@ -194,40 +224,6 @@ pub fn browser_exe(_: &[&str]) -> Option<PathBuf> {
 
 /// Not done yet: telling the browsers where the extension's helper is.
 pub fn point_browsers(_name: &str, _manifest: &Path, _firefox: bool) {}
-
-// ---------- network and secrets ----------
-
-/// Not done yet: Ferry's own HTTPS requests (aria2 has its own).
-#[allow(clippy::type_complexity)]
-pub fn send(_: &str, _: &str, _: Option<&str>, _: Option<&str>, _: &Opts, _: Option<&mut dyn FnMut(&[u8], u64) -> Result<(), String>>) -> Result<Response, String> {
-    Err("not supported on this system yet".into())
-}
-
-/// Not done yet: keys can't be kept safely, so they aren't kept at all.
-pub fn protect(_: &[u8]) -> Option<Vec<u8>> {
-    None
-}
-
-pub fn unprotect(_: &[u8]) -> Option<Vec<u8>> {
-    None
-}
-
-/// Not done yet: checksums.
-pub struct Hasher;
-
-impl Hasher {
-    pub fn new(_: Alg) -> Option<Hasher> {
-        None
-    }
-
-    pub fn update(&mut self, _: &[u8]) -> bool {
-        false
-    }
-
-    pub fn finish(self) -> Option<Vec<u8>> {
-        None
-    }
-}
 
 // ---------- tray icon ----------
 

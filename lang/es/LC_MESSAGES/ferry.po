@@ -1528,3 +1528,9 @@ msgstr "aria2 no respondió a tiempo"
 
 msgid "Downloading Deno…"
 msgstr "Descargando Deno…"
+
+msgid "Your keys could not be saved"
+msgstr "No se pudieron guardar tus claves"
+
+msgid "Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
+msgstr "Ferry guarda las claves y contraseñas con el llavero del escritorio, y no está disponible. Funcionarán hasta que cierres Ferry. Para conservarlas, desbloquea el llavero o instala uno (GNOME Keyring o KWallet) y vuelve a escribirlas."

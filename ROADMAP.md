@@ -305,9 +305,9 @@ Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/rele
 - [ ] **Versiones para Linux y macOS.** Slint y aria2 son multiplataforma; hay que rehacer lo propio de Windows (instalador, bandeja, registro, actualizador, conexión con el navegador, arrastrar archivos, suspender / apagar).
   - **Lo siguiente: Linux**, por pasos:
     - [x] Separar en el código lo que es solo de Windows, sin cambiar nada allí (`src/sys`).
-    - [ ] Que Ferry abra y descargue en Linux (pruebas en WSL).
-    - [ ] Bandeja, avisos, abrir carpetas, suspender / apagar y conexión con el navegador.
-    - [ ] **AppImage** primero: un archivo, casi cualquier distro, sin instalar.
+    - [x] Que Ferry abra y descargue en Linux (probado en WSL con X11 y Wayland), con el mismo diseño: letras e iconos equivalentes a los de Windows incluidos, y claves guardadas en el llavero del escritorio.
+    - [ ] Bandeja, avisos, abrir carpetas, suspender / apagar y conexión con el navegador. También los textos de Ajustes que hablan de Windows y dónde aparecen las ventanas pequeñas.
+    - [ ] **AppImage** primero: un archivo, casi cualquier distro, sin instalar. Tiene que llevar `libxkbcommon-x11` (sin ella Ferry no abre en X11) y las licencias de las letras. Antes de publicarlo, probar el llavero en un escritorio Linux de verdad.
     - [ ] **Flatpak** después: aísla la aplicación, y eso complica el navegador y apagar el equipo.
     - [ ] `.deb`, `.rpm` y AUR: solo si se piden.
   - **El nombre sigue siendo Ferry.** Ya hay otro gestor llamado así en Linux (codesxlab/ferry, que planea Windows para 2027). AppImage y Flatpak no chocan con él (en Flatpak, el identificador sería `io.github.xjuanfxx.Ferry`); la carpeta de ajustes tiene que ser distinta de la suya. En `.deb`, `.rpm` y AUR el paquete `ferry` sí chocaría: se decide si llega el momento.

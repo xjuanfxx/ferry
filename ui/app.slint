@@ -174,8 +174,14 @@ export global Theme {
     out property <color> scrim: light ? #2a20154d : #000000b0;
     out property <color> checked-bg: light ? #f0e2cb : #1d1a14;
     out property <color> checked-border: light ? #d4b685 : #5a4526;
-    out property <string> icons: "Segoe Fluent Icons";
-    out property <string> mono: "Cascadia Mono";
+    // Windows' own fonts there; elsewhere their open twins, which Ferry
+    // carries (see fonts.slint).
+    property <bool> windows: Platform.os == OperatingSystemType.windows;
+    out property <string> icons: windows ? "Segoe Fluent Icons" : "Ferry Icons";
+    out property <string> mono: windows ? "Cascadia Mono" : "Ferry Mono";
+    out property <string> text-font: windows ? "Segoe UI Variable Text" : "Selawik";
+    // The small windows use the system's own font on Windows.
+    out property <string> popup-font: windows ? "" : "Selawik";
 
     public pure function state-color(s: int) -> color {
         if (s == 0) { return accent; }
@@ -1271,6 +1277,29 @@ component ConfirmDialog inherits Modal {
                 danger: true;
                 clicked => { root.yes(root.checked); }
             }
+        }
+    }
+}
+
+// Something the user should know; nothing to choose.
+component NoticeDialog inherits Modal {
+    in property <string> title;
+    in property <string> message;
+    callback done();
+    card-width: 500px;
+    card-height: 206px;
+    grab-focus: true;
+    enter-ok: true;
+    dismiss => { root.done(); }
+    confirm => { root.done(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        DialogTitle { icon: "\u{E7BA}"; tint: Theme.accent; text: root.title; }
+        Text { text: root.message; font-size: 14px; color: Theme.dim; wrap: word-wrap; vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            Btn { text: "OK"; primary: true; clicked => { root.done(); } }
         }
     }
 }
@@ -3615,7 +3644,7 @@ export component AppWindow inherits Window {
     min-width: 900px;
     min-height: 500px;
     background: Theme.bg;
-    default-font-family: "Segoe UI Variable Text";
+    default-font-family: Theme.text-font;
     default-font-size: 14px;
 
     in property <[TaskData]> rows;
@@ -3684,6 +3713,10 @@ export component AppWindow inherits Window {
     property <bool> menu-hoster;
     property <length> menu-x;
     property <length> menu-y;
+
+    in-out property <bool> show-notice: false;
+    in property <string> notice-title;
+    in property <string> notice-text;
 
     in-out property <bool> show-confirm: false;
     in property <string> confirm-title;
@@ -3890,7 +3923,7 @@ export component AppWindow inherits Window {
     in-out property <bool> pw-wrong;
     callback pw-apply(string, bool);
     public pure function dialog-open() -> bool {
-        return root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash || root.show-pw || root.show-inspect;
+        return root.show-new || root.show-settings || root.show-dup || root.show-confirm || root.show-menu || root.show-close || root.show-limit || root.show-update || root.show-power || root.show-files || root.show-hash || root.show-pw || root.show-inspect || root.show-notice;
     }
     in property <string> limit-target;
     in-out property <string> limit-value;
@@ -4537,6 +4570,13 @@ export component AppWindow inherits Window {
         resolve(c, a) => { root.show-dup = false; root.dup-resolve(c, a); keys.focus(); }
     }
 
+    if root.show-notice : NoticeDialog {
+        x: 0; y: 0; width: root.width; height: root.height;
+        title: root.notice-title;
+        message: root.notice-text;
+        done => { root.show-notice = false; keys.focus(); }
+    }
+
     if root.show-confirm : ConfirmDialog {
         x: 0; y: 0; width: root.width; height: root.height;
         title: root.confirm-title;
@@ -4649,6 +4689,7 @@ export component AppWindow inherits Window {
 // Small window for a download that came from the browser: progress, speed
 // and time left, with pause and cancel (open when done).
 export component DownloadPopup inherits Window {
+    default-font-family: Theme.popup-font;
     // The file's name, so each one can be told apart in the taskbar and Alt+Tab.
     title: root.task.name != "" ? root.task.name + " — Ferry" : "Ferry";
     icon: @image-url("../assets/logo-256.png");
@@ -4770,6 +4811,7 @@ export component DownloadPopup inherits Window {
 // Shown when the browser sends a download: check the folder and the name,
 // then Download (starts now, with the progress popup) or Add (paused).
 export component AddWindow inherits Window {
+    default-font-family: Theme.popup-font;
     title: root.filename != "" ? root.filename + " — Ferry" : "Ferry";
     icon: @image-url("../assets/logo-256.png");
     no-frame: true;
@@ -4962,6 +5004,7 @@ export component AddWindow inherits Window {
 // of its files to download. A magnet's file list comes once its metadata is
 // in (or from a debrid service that has it).
 export component TorrentAddWindow inherits Window {
+    default-font-family: Theme.popup-font;
     title: root.name != "" ? root.name + " — Ferry" : "Ferry";
     icon: @image-url("../assets/logo-256.png");
     no-frame: true;
@@ -5136,6 +5179,7 @@ export component TorrentAddWindow inherits Window {
 // download. Video or audio first; a preset for it goes straight to where
 // to save, else the qualities yt-dlp found (asked while the window shows).
 export component VideoAddWindow inherits Window {
+    default-font-family: Theme.popup-font;
     title: root.name != "" ? root.name + " — Ferry" : "Ferry";
     icon: @image-url("../assets/logo-256.png");
     no-frame: true;

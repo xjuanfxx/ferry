@@ -205,6 +205,11 @@ pub fn disk_space(dir: &str) -> Option<(u64, u64)> {
     if ok != 0 && total > 0 { Some((avail, total)) } else { None }
 }
 
+/// The drive's letter, to show before its size ("C: ").
+pub fn drive_name(dir: &str) -> String {
+    dir.chars().take(2).collect::<String>().to_uppercase() + " "
+}
+
 /// Hides a file in Explorer.
 pub fn hide_file(p: &Path) {
     use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN};
@@ -212,6 +217,15 @@ pub fn hide_file(p: &Path) {
     unsafe {
         SetFileAttributesW(w.as_ptr(), FILE_ATTRIBUTE_HIDDEN);
     }
+}
+
+/// Any file named .exe can run here.
+pub fn allow_run(_: &Path) {}
+
+/// Are the stored secrets out of reach for now? Never here: Windows always
+/// has the user's key.
+pub fn secrets_locked() -> bool {
+    false
 }
 
 // ---------- screen and windows ----------

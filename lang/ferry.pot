@@ -439,6 +439,9 @@ msgstr ""
 msgid "Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid"
 msgstr ""
 
+msgid "Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
+msgstr ""
+
 msgid "Ferry {} is available"
 msgstr ""
 
@@ -1181,6 +1184,9 @@ msgid "You have the latest version"
 msgstr ""
 
 msgid "You have {}"
+msgstr ""
+
+msgid "Your keys could not be saved"
 msgstr ""
 
 msgid "active"

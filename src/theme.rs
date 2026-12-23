@@ -34,6 +34,7 @@ pub fn is_light() -> bool {
 }
 
 /// The border colour Windows draws around the frameless windows (COLORREF).
+#[cfg(windows)]
 pub fn border() -> u32 {
     if is_light() { 0x00d9_d2d2 } else { 0x002b_2626 }
 }

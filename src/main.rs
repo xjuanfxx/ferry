@@ -563,9 +563,9 @@ fn update_disk(ui: &AppWindow, s: &mut UiState) {
     let in_list: u64 = s.items.iter().map(|i| i.total).sum();
     match &s.disk {
         Some((d, free, total, _)) => {
-            let drive: String = d.chars().take(2).collect::<String>().to_uppercase();
+            let drive = sys::drive_name(d);
             ui.set_disk_free(format!("{} {}", human(*free), tr("free")).into());
-            ui.set_disk_sub(format!("{drive} {}  ·  {} {}", human(*total), human(in_list), tr("in Ferry")).into());
+            ui.set_disk_sub(format!("{drive}{}  ·  {} {}", human(*total), human(in_list), tr("in Ferry")).into());
             ui.set_disk_used((1.0 - *free as f64 / *total as f64) as f32);
         }
         None => {
@@ -1243,7 +1243,6 @@ fn open_limit(ui: &AppWindow, gids: Option<Vec<String>>) {
 static GLOBAL_LIMIT: AtomicU64 = AtomicU64::new(0);
 
 /// 0 = a control (or a dialog is open), 1 = top bar, 2 = sidebar. Logical pixels.
-#[cfg(windows)]
 pub(crate) fn drag_zone(x: f32, y: f32) -> i32 {
     APP_CTX.with(|a| {
         let a = a.borrow();
@@ -1253,7 +1252,6 @@ pub(crate) fn drag_zone(x: f32, y: f32) -> i32 {
 }
 
 /// The window was maximized or restored by Windows (double-click, Aero Snap).
-#[cfg(windows)]
 pub(crate) fn set_max_flag(m: bool) {
     APP_CTX.with(|a| {
         if let Some(ui) = a.borrow().as_ref().and_then(|a| a.0.upgrade()) {
@@ -1426,12 +1424,31 @@ fn next_password(ui: &AppWindow) {
     }
 }
 
-/// The archive passwords saved in settings.json (DPAPI, like debrid keys).
+/// The archive passwords saved in settings.json (encrypted, like debrid keys).
 fn archive_passwords(s: &serde_json::Value) -> Vec<String> {
     s.get("zip_passwords")
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|p| p.as_str()).map(net::unprotect).filter(|p| !p.is_empty()).collect())
         .unwrap_or_default()
+}
+
+/// The same list for settings.json. While the keyring is out of reach the
+/// ones already there stay as they are.
+fn passwords_to_settings(list: &[String], old: &serde_json::Value) -> serde_json::Value {
+    let mut out: Vec<String> = list.iter().map(|p| net::protect(p)).filter(|p| !p.is_empty()).collect();
+    if sys::secrets_locked() {
+        out.extend(old["zip_passwords"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(str::to_string));
+    }
+    serde_json::json!(out)
+}
+
+/// Tells the user that what they just typed is only good until Ferry closes.
+fn warn_unsaved_secrets(ui: &AppWindow) {
+    ui.set_notice_title(tr("Your keys could not be saved").into());
+    ui.set_notice_text(
+        tr("Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again.").into(),
+    );
+    ui.set_show_notice(true);
 }
 
 pub(crate) fn recent_dirs_model() -> ModelRc<SharedString> {
@@ -2077,7 +2094,7 @@ fn native_setup<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool)
 // ---------- debrid ----------
 
 /// Accounts from settings.json, one per service in priority order. Keys are
-/// stored encrypted for this Windows user (DPAPI).
+/// stored encrypted for this user (see `net::protect`).
 fn debrid_from_settings(s: &serde_json::Value) -> Vec<debrid::Account> {
     debrid::ALL
         .iter()
@@ -2093,10 +2110,19 @@ fn debrid_from_settings(s: &serde_json::Value) -> Vec<debrid::Account> {
         .collect()
 }
 
-fn debrid_to_settings(v: &[debrid::Account]) -> serde_json::Value {
+/// The same for settings.json. While the keyring is out of reach a stored
+/// key stays as it is.
+fn debrid_to_settings(v: &[debrid::Account], old: &serde_json::Value) -> serde_json::Value {
+    let stored = |id: &str| old["debrid"].as_array()?.iter().find(|x| x["svc"] == id)?["key"].as_str().map(str::to_string);
     serde_json::json!(v
         .iter()
-        .map(|a| serde_json::json!({ "svc": a.svc.id(), "key": net::protect(a.key.trim()), "on": a.on }))
+        .map(|a| {
+            let mut key = net::protect(a.key.trim());
+            if key.is_empty() && sys::secrets_locked() {
+                key = stored(a.svc.id()).unwrap_or_default();
+            }
+            serde_json::json!({ "svc": a.svc.id(), "key": key, "on": a.on })
+        })
         .collect::<Vec<_>>())
 }
 
@@ -3103,8 +3129,13 @@ fn main() {
                 let mut list = archive_passwords(&s);
                 if !list.contains(&p) {
                     list.push(p.clone());
-                    s["zip_passwords"] = serde_json::json!(list.iter().map(|x| net::protect(x)).collect::<Vec<_>>());
+                    s["zip_passwords"] = passwords_to_settings(&list, &s);
                     save_settings(&cfg_dir, &s);
+                    if sys::secrets_locked() {
+                        if let Some(ui) = w.upgrade() {
+                            warn_unsaved_secrets(&ui);
+                        }
+                    }
                     extract::set_passwords(list);
                 }
             }
@@ -4328,7 +4359,8 @@ fn main() {
                 s["seed"] = serde_json::json!(bt.seed);
                 s["seed_ratio"] = serde_json::json!(bt.ratio);
                 s["seed_hours"] = serde_json::json!(bt.hours);
-                s["zip_passwords"] = serde_json::json!(passwords.iter().map(|p| net::protect(p)).collect::<Vec<_>>());
+                let mut secrets = passwords.clone();
+                s["zip_passwords"] = passwords_to_settings(&passwords, &s);
                 s["lang"] = serde_json::json!(lang);
                 s["theme"] = serde_json::json!(theme_mode);
                 s["conns"] = serde_json::json!(conns);
@@ -4351,13 +4383,17 @@ fn main() {
                 }
                 let accts = draft.borrow().clone();
                 if accts.len() == debrid::ALL.len() {
-                    s["debrid"] = debrid_to_settings(&accts);
+                    s["debrid"] = debrid_to_settings(&accts, &s);
+                    secrets.extend(accts.iter().map(|a| a.key.trim().to_string()));
                     debrid::set_accounts(accts);
                 }
                 if !folder.is_empty() {
                     s["last_dir"] = serde_json::json!(folder);
                 }
                 save_settings(&cfg_dir, &s);
+                if sys::secrets_locked() && secrets.iter().any(|x| !x.is_empty()) {
+                    warn_unsaved_secrets(&ui);
+                }
             }
             if !folder.is_empty() {
                 ui.set_default_dir(folder.into());

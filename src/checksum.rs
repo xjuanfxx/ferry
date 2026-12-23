@@ -40,6 +40,7 @@ impl Alg {
         }
     }
 
+    #[cfg(windows)]
     pub fn len(self) -> usize {
         match self {
             Alg::Md5 => 16,

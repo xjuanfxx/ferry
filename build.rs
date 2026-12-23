@@ -4,7 +4,10 @@ fn main() {
         // English source strings, Spanish in lang/es/LC_MESSAGES/ferry.po
         .with_bundled_translations("lang")
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
-    slint_build::compile_with_config("ui/app.slint", config).unwrap();
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
+    // Elsewhere the fonts Windows has are missing: Ferry carries its own.
+    let ui = if windows { "ui/app.slint" } else { "ui/fonts.slint" };
+    slint_build::compile_with_config(ui, config).unwrap();
 
     // The same files for the texts in the code (src/i18n.rs).
     println!("cargo:rerun-if-changed=lang");
