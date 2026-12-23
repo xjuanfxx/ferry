@@ -1,10 +1,10 @@
-//! Light or dark (Settings → General → Theme): follow Windows (the default),
+//! Light or dark (Settings → General → Theme): follow the system (the default),
 //! or always one of them. Every window gets it through Slint's `Theme`
 //! global, and the thin window border follows too (see sys/windows/chrome.rs).
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
-/// 0 = follow Windows, 1 = light, 2 = dark.
+/// 0 = follow the system, 1 = light, 2 = dark.
 static MODE: AtomicI32 = AtomicI32::new(0);
 /// What is shown now.
 static LIGHT: AtomicBool = AtomicBool::new(false);
@@ -18,7 +18,7 @@ pub fn mode() -> i32 {
     MODE.load(Ordering::Relaxed)
 }
 
-/// Works out light or dark again (Windows' setting may have changed).
+/// Works out light or dark again (the system's setting may have changed).
 /// True when it changed.
 pub fn refresh() -> bool {
     let light = match mode() {

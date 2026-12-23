@@ -34,7 +34,13 @@ ureq = { version = "2", default-features = false, features = ["tls", "native-cer
 ring = "0.17"
 md-5 = "0.11"
 secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
+# D-Bus: notifications, sleep, light or dark. Already there for the keyring.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The tray icon and its menu.
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+# To hand the tray its icon.
+png = "0.18"
 
 [build-dependencies]
 slint-build = "1"

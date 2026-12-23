@@ -12,7 +12,7 @@ pub use chrome::recolor;
 pub use crypto::{protect, unprotect, Hasher};
 pub use drag::drag_files;
 pub use http::send;
-pub use registry::{autostart, browser_exe, light_mode, point_browsers, proxy_setting, set_autostart};
+pub use registry::{autostart, browser_exe, light_mode, point_browsers, proxy_setting, refresh_autostart, set_autostart};
 
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
@@ -85,6 +85,8 @@ pub const ENGINE_BUILD: &str = "windows-arm64.exe";
 #[cfg(not(target_arch = "aarch64"))]
 pub const ENGINE_BUILD: &str = "windows-x86_64.exe";
 pub const YTDLP_BUILD: &str = "yt-dlp_win.zip";
+/// The program inside it.
+pub const YTDLP_EXE: &str = "yt-dlp.exe";
 pub const FFMPEG_BUILD: &str = "ffmpeg-master-latest-win64-gpl-shared.zip";
 /// What Ferry needs from that archive.
 pub const FFMPEG_FILES: &[&str] = &["*/bin/*.exe", "*/bin/*.dll"];
@@ -110,6 +112,26 @@ pub fn kill_tree(pid: u32) {
     let mut cmd = Command::new(system32("taskkill.exe"));
     hide_console(&mut cmd);
     let _ = cmd.args(["/T", "/F", "/PID", &pid.to_string()]).status();
+}
+
+/// Unpacks a .zip into a folder (Windows' tar reads them).
+pub fn unzip(zip: &Path, to: &Path) -> bool {
+    let mut cmd = Command::new(tar());
+    hide_console(&mut cmd);
+    cmd.arg("-xf").arg(zip).arg("-C").arg(to).status().is_ok_and(|s| s.success())
+}
+
+/// The program to start Ferry with.
+pub fn own_exe() -> std::io::Result<PathBuf> {
+    std::env::current_exe()
+}
+
+/// Files can be dragged out of Ferry.
+pub const DRAG_OUT: bool = true;
+
+/// From these two, the one that goes with this system.
+pub const fn pick<T: Copy>(windows: T, _linux: T) -> T {
+    windows
 }
 
 fn explorer(arg: String) {

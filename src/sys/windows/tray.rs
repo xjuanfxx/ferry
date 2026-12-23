@@ -43,6 +43,11 @@ static HANDLER: OnceLock<fn(TrayEvent)> = OnceLock::new();
 static LABELS: Mutex<[String; 11]> = Mutex::new([const { String::new() }; 11]);
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 
+/// Is there an icon to come back from? Always, once it's created.
+pub fn available() -> bool {
+    true
+}
+
 pub struct Tray {
     nid: NOTIFYICONDATAW,
     /// Ferry's icon at the large size, shown in notifications.

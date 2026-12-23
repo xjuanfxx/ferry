@@ -1,5 +1,5 @@
 //! Everything that depends on the operating system. The rest of Ferry calls
-//! `sys::…` and doesn't know which one it runs on: `windows/` and `linux.rs`
+//! `sys::…` and doesn't know which one it runs on: `windows/` and `linux/`
 //! have the same functions.
 
 #[cfg(windows)]
@@ -14,7 +14,6 @@ pub use linux::*;
 
 /// What the user chose in the tray icon's menu (or its notification).
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub enum TrayEvent {
     Show,
     PauseAll,

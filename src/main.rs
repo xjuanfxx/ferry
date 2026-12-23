@@ -315,7 +315,7 @@ fn to_row(i: &Item, selected: bool) -> TaskData {
         short_url(&i.url)
     };
     TaskData {
-        drag: drag::allowed(i),
+        drag: sys::DRAG_OUT && drag::allowed(i),
         hoster: i.hoster,
         prio: if state_of(i) <= 3 { i.prio as i32 } else { 0 },
         gid: i.gid.clone().into(),
@@ -960,7 +960,7 @@ fn save_settings(data_dir: &Path, v: &serde_json::Value) {
     let _ = std::fs::write(settings_path(data_dir), serde_json::to_vec_pretty(v).unwrap_or_default());
 }
 
-/// Opening size: 1060×660 at Windows' scale (like Rayburst), at most about two thirds of the screen.
+/// Opening size: 1060×660 at the system's scale (like Rayburst), at most about two thirds of the screen.
 fn initial_size(ui: &AppWindow, scale: f32) {
     let (sw, sh) = sys::screen_size();
     let w = (1060.0 * scale).min(sw * 0.66).max((900.0 * scale).min(sw * 0.92));
@@ -2884,6 +2884,7 @@ fn main() {
     // Windows' language (only Ferry's messages followed the setting).
     i18n::set(&lang);
     ui.global::<Theme>().set_light(theme::is_light());
+    ui.global::<Theme>().set_video_download(video::DOWNLOAD_MB as i32);
     {
         // Picked in Settings: shown at once (saved with the rest on OK).
         let w = ui.as_weak();
@@ -3052,7 +3053,7 @@ fn main() {
         }
         None => {
             ui.set_footer_text(
-                tr("aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2.")
+                trf("aria2 was not found. Put {} next to Ferry or set FERRY_ARIA2.", &[&sys::exe("aria2c")])
                 .into(),
             );
             None
@@ -3213,12 +3214,14 @@ fn main() {
         let w = ui.as_weak();
         let close_mode = close_mode.clone();
         ui.on_close_window(move || {
-            let tray_up = TRAY.with(|t| t.borrow().is_some());
+            let tray_up = TRAY.with(|t| t.borrow().is_some()) && tray::available();
             match close_mode.get() {
                 0 if tray_up => w.unwrap().set_show_close(true),
                 1 if tray_up => {
                     let _ = w.unwrap().hide();
                 }
+                // Asked to go on, but the desktop shows no tray icons.
+                1 => w.unwrap().window().set_minimized(true),
                 _ => {
                     let _ = slint::quit_event_loop();
                 }
@@ -4515,7 +4518,10 @@ fn main() {
     APP_CTX.with(|a| *a.borrow_mut() = Some((ui.as_weak(), tx.clone())));
     browser::serve(on_browser_add, on_browser_show);
     // Lets the extension start Ferry when it is closed.
-    std::thread::spawn(host::register);
+    std::thread::spawn(|| {
+        host::register();
+        sys::refresh_autostart();
+    });
     {
         tray_labels();
         let t = tray::Tray::new(on_tray, "Ferry");

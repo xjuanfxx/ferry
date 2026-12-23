@@ -5,6 +5,7 @@
 use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
 use slint::winit_030::winit::window::{CursorIcon, ResizeDirection, Window};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The edge under the mouse, wider at the corners. In logical pixels.
@@ -59,11 +60,35 @@ fn area(win: &Window, popup: bool, x: f32, y: f32) -> Area {
     }
 }
 
+/// The screen Ferry was last seen on, in pixels (left, top, width, height),
+/// and its scale. Not known until a window opens.
+static SCREEN: Mutex<Option<((f32, f32, f32, f32), f32)>> = Mutex::new(None);
+
+/// Where to put the next window. On Wayland the desktop decides anyway.
+pub fn work_area() -> Option<(f32, f32, f32, f32)> {
+    SCREEN.lock().ok()?.map(|s| s.0)
+}
+
+pub fn screen_scale() -> f32 {
+    SCREEN.lock().ok().and_then(|s| *s).map_or(1.0, |s| s.1)
+}
+
+fn note_screen(win: &Window) {
+    let Some(m) = win.current_monitor() else { return };
+    let (p, s) = (m.position(), m.size());
+    if s.width > 0 && s.height > 0 {
+        if let Ok(mut screen) = SCREEN.lock() {
+            *screen = Some(((p.x as f32, p.y as f32, s.width as f32, s.height as f32), win.scale_factor() as f32));
+        }
+    }
+}
+
 /// Watches the mouse of a window. False while the native one doesn't exist.
 pub fn dress_window(window: &slint::Window, popup: bool) -> bool {
     if !window.has_winit_window() {
         return false;
     }
+    window.with_winit_window(note_screen);
     let mut at = (0.0f32, 0.0f32);
     let mut on_edge = false;
     let mut last: Option<Instant> = None;
@@ -109,6 +134,10 @@ pub fn dress_window(window: &slint::Window, popup: bool) -> bool {
             },
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => {
                 held = None;
+                EventResult::Propagate
+            }
+            WindowEvent::Moved(_) => {
+                note_screen(win);
                 EventResult::Propagate
             }
             // The desktop may maximize it by itself (dragged to the top…).

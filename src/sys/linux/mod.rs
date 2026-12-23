@@ -1,16 +1,20 @@
-//! Linux. What still does nothing says so, and Ferry works without it (see
-//! ROADMAP.md).
+//! Linux: folders, programs and the screen. The bigger parts have their
+//! own file.
 
 mod crypto;
+mod desktop;
 mod http;
+pub mod tray;
 mod window;
 
 pub use crypto::{protect, secrets_locked, unprotect, Hasher};
+pub use desktop::{autostart, browser_exe, light_mode, own_exe, play_wav, point_browsers, proxy_setting, refresh_autostart, set_autostart, shut_down, sleep};
 pub use http::send;
-pub use window::dress_window;
+pub use window::{dress_window, screen_scale, work_area};
 
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -76,40 +80,74 @@ pub const ENGINE_BUILD: &str = "linux-aarch64";
 #[cfg(not(target_arch = "aarch64"))]
 pub const ENGINE_BUILD: &str = "linux-x86_64";
 pub const YTDLP_BUILD: &str = "yt-dlp_linux.zip";
-pub const FFMPEG_BUILD: &str = "ffmpeg-master-latest-linux64-gpl-shared.tar.xz";
+/// The program inside it.
+pub const YTDLP_EXE: &str = "yt-dlp_linux";
+pub const FFMPEG_BUILD: &str = "ffmpeg-master-latest-linux64-gpl.tar.xz";
 /// What Ferry needs from that archive.
-pub const FFMPEG_FILES: &[&str] = &["*/bin/*", "*/lib/*"];
+pub const FFMPEG_FILES: &[&str] = &["--wildcards", "*/bin/*"];
 pub const DENO_BUILD: &str = "deno-x86_64-unknown-linux-gnu.zip";
 
 // ---------- programs ----------
 
-/// Programs don't open a console of their own here.
-pub fn hide_console(_: &mut Command) {}
+/// Programs don't open a console of their own here; but each one leads a
+/// group with what it starts, so `kill_tree` can end them all.
+pub fn hide_console(cmd: &mut Command) {
+    cmd.process_group(0);
+}
 
-/// Not done yet: a lower priority.
-pub fn hide_console_low(_: &mut Command) {}
+/// The same, and after the other programs so the PC stays usable.
+pub fn hide_console_low(cmd: &mut Command) {
+    hide_console(cmd);
+    // One system call, which is all that's allowed there.
+    unsafe {
+        cmd.pre_exec(|| {
+            let _ = rustix::process::nice(10);
+            Ok(())
+        });
+    }
+}
 
-/// Not done yet: what the process started (ffmpeg) isn't ended with it.
+/// Ends a process and everything it started.
 pub fn kill_tree(pid: u32) {
-    let _ = Command::new("kill").arg(pid.to_string()).status();
+    if let Some(pid) = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw) {
+        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+    }
+}
+
+/// Unpacks a .zip into a folder. The usual tar can't read them here: 7-Zip,
+/// or else what the system has.
+pub fn unzip(zip: &Path, to: &Path) -> bool {
+    let ok = |cmd: &mut Command| cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let mut out = std::ffi::OsString::from("-o");
+    out.push(to);
+    crate::extract::find_7z().is_some_and(|z| ok(Command::new(z).args(["x", "-y"]).arg(&out).arg(zip)))
+        || ok(Command::new("unzip").arg("-qo").arg(zip).arg("-d").arg(to))
+        || ok(Command::new("bsdtar").arg("-xf").arg(zip).arg("-C").arg(to))
 }
 
 /// Opens a file, a folder or a web page with whatever the user has for it.
 pub fn open(target: &str) {
-    let _ = Command::new("xdg-open").arg(target).stdin(Stdio::null()).spawn();
-}
-
-/// Opens a file's folder. Not done yet: selecting the file in it.
-pub fn show_in_folder(path: &str) {
-    if let Some(dir) = Path::new(path).parent() {
-        open(&dir.to_string_lossy());
+    if let Ok(mut c) = Command::new("xdg-open").arg(target).process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        std::thread::spawn(move || c.wait());
     }
 }
 
-/// Starts Ferry in the background.
+/// Shows a file selected in its folder.
+pub fn show_in_folder(path: &str) {
+    let path = PathBuf::from(path);
+    std::thread::spawn(move || {
+        if !desktop::select_file(&path) {
+            if let Some(dir) = path.parent() {
+                open(&dir.to_string_lossy());
+            }
+        }
+    });
+}
+
+/// Starts Ferry in the background, free from the program that runs this one.
 pub fn start_hidden(exe: &Path, _marker: impl FnOnce() -> Option<PathBuf>) {
     let mut cmd = Command::new(exe);
-    let _ = cmd.arg("--background").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let _ = cmd.arg("--background").process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
 /// A socket name of this user's that lives only in memory: it goes away
@@ -170,80 +208,41 @@ pub fn screen_size() -> (f32, f32) {
     (f32::MAX, f32::MAX)
 }
 
-/// The desktop places the windows (Wayland doesn't let programs do it).
-pub fn work_area() -> Option<(f32, f32, f32, f32)> {
-    None
-}
-
-pub fn screen_scale() -> f32 {
-    1.0
-}
-
 pub fn taskbar_button(_: &slint::Window) {}
 
 pub fn recolor() {}
 
-/// Not done yet: the desktop's light or dark setting.
-pub fn light_mode() -> bool {
-    false
-}
+/// Slint has no way to drag files out to other programs here, so Ferry
+/// doesn't offer it (see Theme.drag-out in ui/app.slint).
+pub const DRAG_OUT: bool = false;
 
-/// Not done yet: dragging files out of Ferry.
 pub fn drag_files(_: &[PathBuf]) {}
 
-// ---------- power and sound ----------
-
-/// Not done yet.
-pub fn sleep() {}
-
-/// Not done yet.
-pub fn shut_down() {}
-
-/// Not done yet.
-pub fn play_wav(_: &'static [u8]) {}
-
-// ---------- settings of the system ----------
-
-/// Not done yet: starting with the session.
-pub fn autostart() -> bool {
-    false
+/// From these two, the one that goes with this system.
+pub const fn pick<T: Copy>(_windows: T, linux: T) -> T {
+    linux
 }
 
-/// Not done yet.
-pub fn set_autostart(_: bool) {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
 
-/// Not done yet: the desktop's proxy.
-pub fn proxy_setting() -> Option<String> {
-    None
-}
-
-/// Not done yet: finding the browsers.
-pub fn browser_exe(_: &[&str]) -> Option<PathBuf> {
-    None
-}
-
-/// Not done yet: telling the browsers where the extension's helper is.
-pub fn point_browsers(_name: &str, _manifest: &Path, _firefox: bool) {}
-
-// ---------- tray icon ----------
-
-/// Not done yet: with no icon, closing the window quits Ferry.
-pub mod tray {
-    use super::super::TrayEvent;
-
-    pub struct Tray;
-
-    pub fn set_limit(_bytes: u64) {}
-
-    pub fn set_labels(_: [String; 11]) {}
-
-    impl Tray {
-        pub fn new(_handler: fn(TrayEvent), _tip: &str) -> Option<Tray> {
-            None
-        }
-
-        pub fn set_tip(&mut self, _: &str) {}
-
-        pub fn notify(&mut self, _title: &str, _body: &str) {}
+    /// Stopping a video also ends the ffmpeg that yt-dlp started.
+    #[test]
+    fn kills_what_it_started() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 30 & echo; wait"]).stdout(Stdio::piped());
+        hide_console_low(&mut cmd);
+        let mut child = cmd.spawn().unwrap();
+        let mut out = child.stdout.take().unwrap();
+        // The line says that the second program is running.
+        out.read_exact(&mut [0]).unwrap();
+        let start = std::time::Instant::now();
+        kill_tree(child.id());
+        assert!(!child.wait().unwrap().success());
+        // Ends when nobody holds the other side: the second one is gone too.
+        out.read_to_end(&mut vec![]).unwrap();
+        assert!(start.elapsed().as_secs() < 10);
     }
 }

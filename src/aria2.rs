@@ -570,7 +570,7 @@ impl Aria2 {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
         crate::sys::hide_console(&mut cmd);
-        let child = cmd.spawn().map_err(|e| format!("No se pudo iniciar aria2: {e}"))?;
+        let child = cmd.spawn().map_err(|e| format!("aria2 did not start: {e}"))?;
         let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).build();
         let mut a = Aria2 { child, url: format!("http://127.0.0.1:{port}/jsonrpc"), secret, agent };
 

@@ -177,6 +177,11 @@ export global Theme {
     // Windows' own fonts there; elsewhere their open twins, which Ferry
     // carries (see fonts.slint).
     property <bool> windows: Platform.os == OperatingSystemType.windows;
+    // Dragging files out to other programs (sys::DRAG_OUT).
+    out property <bool> drag-out: windows;
+    // The video add-on on disk, in MB (video.rs has what it downloads).
+    out property <int> video-disk: windows ? 310 : 520;
+    in-out property <int> video-download;
     out property <string> icons: windows ? "Segoe Fluent Icons" : "Ferry Icons";
     out property <string> mono: windows ? "Cascadia Mono" : "Ferry Mono";
     out property <string> text-font: windows ? "Segoe UI Variable Text" : "Selawik";
@@ -2082,6 +2087,7 @@ component MockBtn inherits Rectangle {
 // The extension folder: drag it onto the browser's extensions page.
 component DragChip inherits Rectangle {
     in property <string> text;
+    in property <bool> enabled: Theme.drag-out;
     callback drag();
     property <bool> fired;
     height: 34px;
@@ -2091,6 +2097,7 @@ component DragChip inherits Rectangle {
     border-width: 1px;
     border-color: ta.has-hover || ta.pressed ? Theme.checked-border : Theme.border;
     ta := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: MouseCursor.grab;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.fired = false; }
@@ -2108,7 +2115,7 @@ component DragChip inherits Rectangle {
         spacing: 8px;
         Glyph { text: "\u{E8B7}"; font-size: 15px; color: Theme.accent; }
         Text { text: root.text; font-size: 13px; color: Theme.text; vertical-alignment: center; }
-        Glyph { text: "\u{E7C2}"; font-size: 11px; color: Theme.faint; }
+        if root.enabled : Glyph { text: "\u{E7C2}"; font-size: 11px; color: Theme.faint; }
     }
 }
 
@@ -2133,7 +2140,7 @@ component SettingsDialog inherits Modal {
     in-out property <int> lang;
     // "System", then each language by its own name.
     in property <[string]> languages;
-    // 0 = follow Windows, 1 = light, 2 = dark.
+    // 0 = follow the system, 1 = light, 2 = dark.
     in-out property <int> theme;
     in-out property <string> folder;
     in-out property <int> conns;
@@ -2370,7 +2377,7 @@ component SettingsDialog inherits Modal {
                                     MockWin {
                                         url: root.ext-page;
                                         Text { x: 10px; y: 32px; text: @tr("Extensions"); font-size: 11px; font-weight: 600; color: Theme.bright; }
-                                        Text { x: parent.width - 112px; y: 34px; text: @tr("Developer mode"); font-size: 8.5px; color: Theme.text; }
+                                        Text { x: parent.width - 45px - self.width; y: 34px; text: @tr("Developer mode"); font-size: 8.5px; color: Theme.text; }
                                         Rectangle {
                                             x: parent.width - 39px;
                                             y: 29px;
@@ -2397,13 +2404,14 @@ component SettingsDialog inherits Modal {
                                         horizontal-stretch: 1;
                                         spacing: 8px;
                                         alignment: start;
-                                        GuideText { n: 3; text: @tr("Drag this folder onto the extensions page and let go:"); }
-                                        HorizontalLayout {
+                                        if !Theme.drag-out : GuideText { n: 3; text: @tr("Click “Load unpacked” and pick this folder (paste its path in the folder box):"); }
+                                        if Theme.drag-out : GuideText { n: 3; text: @tr("Drag this folder onto the extensions page and let go:"); }
+                                        if Theme.drag-out : HorizontalLayout {
                                             alignment: start;
                                             padding-left: 28px;
                                             DragChip { text: @tr("Ferry extension"); drag => { root.ext-drag(); } }
                                         }
-                                        Text {
+                                        if Theme.drag-out : Text {
                                             text: @tr("Or click “Load unpacked” and pick this folder (paste its path in the folder box):");
                                             wrap: word-wrap;
                                             font-size: 12px;
@@ -2417,8 +2425,8 @@ component SettingsDialog inherits Modal {
                                     }
                                     MockWin {
                                         url: root.ext-page;
-                                        MockBtn { x: 10px; y: 31px; text: @tr("Load unpacked"); }
-                                        Rectangle {
+                                        MockBtn { x: 10px; y: 31px; text: @tr("Load unpacked"); hi: !Theme.drag-out; }
+                                        if Theme.drag-out : Rectangle {
                                             x: 10px;
                                             y: 54px;
                                             width: parent.width - 20px;
@@ -2465,8 +2473,8 @@ component SettingsDialog inherits Modal {
                                 GuideText {
                                     n: 1;
                                     text: root.ext-opened
-                                        ? @tr("The browser opened and asks to add Ferry: click “Add”. If it didn't, drag this file onto a browser window:")
-                                        : @tr("Drag this file onto a browser window, then click “Add”:");
+                                        ? (Theme.drag-out ? @tr("The browser opened and asks to add Ferry: click “Add”. If it didn't, drag this file onto a browser window:") : @tr("The browser opened and asks to add Ferry: click “Add”. If it didn't, open this file with the browser:"))
+                                        : (Theme.drag-out ? @tr("Drag this file onto a browser window, then click “Add”:") : @tr("Open this file with the browser, then click “Add”:"));
                                 }
                                 HorizontalLayout {
                                     alignment: start;
@@ -2692,7 +2700,7 @@ component SettingsDialog inherits Modal {
                             color: Theme.dim;
                         }
                         Text {
-                            text: @tr("It downloads yt-dlp (nightly builds, the ones its authors recommend), ffmpeg and Deno (YouTube needs it) from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 160 MB to download and 310 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to.");
+                            text: @tr("It downloads yt-dlp (nightly builds, the ones its authors recommend), ffmpeg and Deno (YouTube needs it) from their official GitHub releases, checked against their checksums, into Ferry's own folder. About {} MB to download and {} MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to.", Theme.video-download, Theme.video-disk);
                             wrap: word-wrap;
                             font-size: 12px;
                             color: Theme.faint;
@@ -2765,7 +2773,7 @@ component SettingsDialog inherits Modal {
                         }
                         Check { text: @tr("Check for new versions automatically"); checked <=> root.auto-update; }
                         Text {
-                            text: @tr("Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums.");
+                            text: @tr("If Ferry was installed, it updates itself in one click; a portable copy opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums.");
                             wrap: word-wrap;
                             font-size: 12.5px;
                             color: Theme.faint;
@@ -3019,7 +3027,7 @@ component SettingsDialog inherits Modal {
                         }
                         Row {
                             Rectangle { }
-                            Text { text: @tr("When an archive has a password, Ferry tries these in order. They're kept encrypted for your Windows user."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+                            Text { text: @tr("When an archive has a password, Ferry tries these in order. They're kept encrypted for your user."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
                         }
                         Row {
                             Text { text: @tr("Proxy"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -3033,7 +3041,7 @@ component SettingsDialog inherits Modal {
                         Row {
                             Rectangle { }
                             Check {
-                                text: root.sys-proxy-text == "" ? @tr("Use Windows' proxy (none set right now)") : @tr("Use Windows' proxy ({})", root.sys-proxy-text);
+                                text: root.sys-proxy-text == "" ? @tr("Use the system's proxy (none set right now)") : @tr("Use the system's proxy ({})", root.sys-proxy-text);
                                 checked <=> root.sys-proxy;
                             }
                         }
@@ -3083,7 +3091,7 @@ component SettingsDialog inherits Modal {
                             Check { colspan: 2; text: @tr("Tell me when a download finishes or fails"); checked <=> root.notify; }
                         }
                         Row {
-                            Text { text: @tr("Start with Windows"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Text { text: @tr("Start with the system"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
                             Check { colspan: 2; text: @tr("Open Ferry in the tray when you sign in"); checked <=> root.autostart; }
                         }
                         Row {

@@ -193,6 +193,9 @@ msgstr ""
 msgid "Click “Load Temporary Add-on…”."
 msgstr ""
 
+msgid "Click “Load unpacked” and pick this folder (paste its path in the folder box):"
+msgstr ""
+
 msgid "Close"
 msgstr ""
 
@@ -520,6 +523,9 @@ msgstr ""
 msgid "ITEMS"
 msgstr ""
 
+msgid "If Ferry was installed, it updates itself in one click; a portable copy opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
+msgstr ""
+
 msgid "Image"
 msgstr ""
 
@@ -553,9 +559,6 @@ msgstr ""
 msgid "Installed"
 msgstr ""
 
-msgid "Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
-msgstr ""
-
 msgid "Interrupted"
 msgstr ""
 
@@ -565,7 +568,7 @@ msgstr ""
 msgid "It can take a while if the torrent has few sources. You can download everything now or add it paused."
 msgstr ""
 
-msgid "It downloads yt-dlp (nightly builds, the ones its authors recommend), ffmpeg and Deno (YouTube needs it) from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 160 MB to download and 310 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to."
+msgid "It downloads yt-dlp (nightly builds, the ones its authors recommend), ffmpeg and Deno (YouTube needs it) from their official GitHub releases, checked against their checksums, into Ferry's own folder. About {} MB to download and {} MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to."
 msgstr ""
 
 msgid "It stays installed, also after closing the browser. When a Ferry update brings a new extension, add it again from here."
@@ -725,6 +728,9 @@ msgid "Open Ferry in the tray when you sign in"
 msgstr ""
 
 msgid "Open folder"
+msgstr ""
+
+msgid "Open this file with the browser, then click “Add”:"
 msgstr ""
 
 msgid "Opened in the browser"
@@ -970,7 +976,7 @@ msgstr ""
 msgid "Speed limit…"
 msgstr ""
 
-msgid "Start with Windows"
+msgid "Start with the system"
 msgstr ""
 
 msgid "Subtitles"
@@ -1001,6 +1007,9 @@ msgid "The browser downloads these itself, as if Ferry weren't there."
 msgstr ""
 
 msgid "The browser opened and asks to add Ferry: click “Add”. If it didn't, drag this file onto a browser window:"
+msgstr ""
+
+msgid "The browser opened and asks to add Ferry: click “Add”. If it didn't, open this file with the browser:"
 msgstr ""
 
 msgid "The checksum doesn't match: the file is different or damaged"
@@ -1120,10 +1129,10 @@ msgstr ""
 msgid "Uploaded"
 msgstr ""
 
-msgid "Use Windows' proxy (none set right now)"
+msgid "Use the system's proxy (none set right now)"
 msgstr ""
 
-msgid "Use Windows' proxy ({})"
+msgid "Use the system's proxy ({})"
 msgstr ""
 
 msgid "VIDEOS"
@@ -1159,7 +1168,7 @@ msgstr ""
 msgid "What's new"
 msgstr ""
 
-msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your Windows user."
+msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your user."
 msgstr ""
 
 msgid "When downloads finish"
@@ -1201,7 +1210,7 @@ msgstr ""
 msgid "aria2 didn't answer in time"
 msgstr ""
 
-msgid "aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2."
+msgid "aria2 was not found. Put {} next to Ferry or set FERRY_ARIA2."
 msgstr ""
 
 msgid "automatic"

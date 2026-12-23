@@ -422,8 +422,8 @@ msgstr "Comprobar ahora"
 msgid "Check for new versions automatically"
 msgstr "Buscar versiones nuevas automáticamente"
 
-msgid "Installed with Ferry-Setup.exe, Ferry updates itself in one click; a copy run from the zip opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
-msgstr "Instalado con Ferry-Setup.exe, Ferry se actualiza en un clic; una copia ejecutada desde el zip abre la página de descarga. Con la búsqueda automática activa, el motor de descargas también se actualiza solo, comprobado con los checksums de su versión."
+msgid "If Ferry was installed, it updates itself in one click; a portable copy opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
+msgstr "Si Ferry está instalado, se actualiza en un clic; una copia portátil abre la página de descarga. Con la búsqueda automática activa, el motor de descargas también se actualiza solo, comprobado con los checksums de su versión."
 
 msgid "Hoster links you paste or send with the right-click menu download through your premium account: the first service that supports the host, then the next one if it fails. Downloads caught from the browser go direct. Keys are stored encrypted on this PC."
 msgstr "Los enlaces de hosts que pegas o envías con el clic derecho se descargan con tu cuenta premium: el primer servicio que admite el host y, si falla, el siguiente. Las descargas capturadas del navegador van directas. Las claves se guardan cifradas en este PC."
@@ -642,14 +642,14 @@ msgstr "Dom"
 msgid "http://host:port or socks5://host:port — empty for none"
 msgstr "http://host:puerto o socks5://host:puerto — vacío para ninguno"
 
-msgid "Use Windows' proxy (none set right now)"
-msgstr "Usar el proxy de Windows (ahora no hay ninguno)"
+msgid "Use the system's proxy (none set right now)"
+msgstr "Usar el proxy del sistema (ahora no hay ninguno)"
 
-msgid "Use Windows' proxy ({})"
-msgstr "Usar el proxy de Windows ({})"
+msgid "Use the system's proxy ({})"
+msgstr "Usar el proxy del sistema ({})"
 
-msgid "Start with Windows"
-msgstr "Iniciar con Windows"
+msgid "Start with the system"
+msgstr "Iniciar con el sistema"
 
 msgid "Open Ferry in the tray when you sign in"
 msgstr "Abrir Ferry en la bandeja al iniciar sesión"
@@ -690,8 +690,8 @@ msgstr "Una contraseña para probar en los comprimidos"
 msgid "Remove"
 msgstr "Quitar"
 
-msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your Windows user."
-msgstr "Si un comprimido tiene contraseña, Ferry prueba estas en orden. Se guardan cifradas para tu usuario de Windows."
+msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your user."
+msgstr "Si un comprimido tiene contraseña, Ferry prueba estas en orden. Se guardan cifradas para tu usuario."
 
 msgid "Then delete the archive files, if every file checks out"
 msgstr "Después, borrar los comprimidos si todos los archivos salen bien"
@@ -884,8 +884,8 @@ msgstr "Instalar"
 msgid "With the add-on installed, links to video pages (pasted in New download or sent from the browser extension) ask which quality to get: video or audio only, MP4 or MKV, subtitles, and for playlists which videos. Downloads show in the list like any other: pause, resume, speed limit."
 msgstr "Con el complemento instalado, los enlaces a páginas de vídeo (pegados en Nueva descarga o enviados desde la extensión del navegador) preguntan qué calidad bajar: vídeo o solo audio, MP4 o MKV, subtítulos y, en listas, qué vídeos. Las descargas salen en la lista como cualquier otra: pausar, reanudar, límite de velocidad."
 
-msgid "It downloads yt-dlp (nightly builds, the ones its authors recommend), ffmpeg and Deno (YouTube needs it) from their official GitHub releases, checked against their checksums, into %LOCALAPPDATA%\\Ferry\\tools. About 160 MB to download and 310 MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to."
-msgstr "Descarga yt-dlp (las versiones nightly, las que recomiendan sus autores), ffmpeg y Deno (lo necesita YouTube) desde sus releases oficiales de GitHub, comprobados con sus checksums, a %LOCALAPPDATA%\\Ferry\\tools. Unos 160 MB de descarga y 310 MB en disco; Ferry sigue igual de ligero. yt-dlp se actualiza solo en segundo plano, porque los sitios cambian a menudo. Descarga solo lo que tengas derecho a descargar."
+msgid "It downloads yt-dlp (nightly builds, the ones its authors recommend), ffmpeg and Deno (YouTube needs it) from their official GitHub releases, checked against their checksums, into Ferry's own folder. About {} MB to download and {} MB on disk; Ferry itself stays as light as before. yt-dlp updates itself in the background, since sites change often. Only download what you have the right to."
+msgstr "Descarga yt-dlp (las versiones nightly, las que recomiendan sus autores), ffmpeg y Deno (lo necesita YouTube) desde sus releases oficiales de GitHub, comprobados con sus checksums, en la carpeta de Ferry. Unos {} MB de descarga y {} MB en disco; Ferry sigue igual de ligero. yt-dlp se actualiza solo en segundo plano, porque los sitios cambian a menudo. Descarga solo lo que tengas derecho a descargar."
 
 msgid "Download audio"
 msgstr "Descargar audio"
@@ -1425,8 +1425,8 @@ msgstr "en pausa"
 msgid "failed"
 msgstr "error"
 
-msgid "aria2 was not found. Put aria2c.exe next to Ferry or set FERRY_ARIA2."
-msgstr "No se encontró aria2. Pon aria2c.exe junto a Ferry o define FERRY_ARIA2."
+msgid "aria2 was not found. Put {} next to Ferry or set FERRY_ARIA2."
+msgstr "No se encontró aria2. Pon {} junto a Ferry o define FERRY_ARIA2."
 
 msgid "Downloading yt-dlp…"
 msgstr "Descargando yt-dlp…"
@@ -1534,3 +1534,12 @@ msgstr "No se pudieron guardar tus claves"
 
 msgid "Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
 msgstr "Ferry guarda las claves y contraseñas con el llavero del escritorio, y no está disponible. Funcionarán hasta que cierres Ferry. Para conservarlas, desbloquea el llavero o instala uno (GNOME Keyring o KWallet) y vuelve a escribirlas."
+
+msgid "Click “Load unpacked” and pick this folder (paste its path in the folder box):"
+msgstr "Haz clic en «Cargar descomprimida» y elige esta carpeta (pega su ruta en la casilla de la carpeta):"
+
+msgid "The browser opened and asks to add Ferry: click “Add”. If it didn't, open this file with the browser:"
+msgstr "El navegador se abrió y pregunta si añadir Ferry: haz clic en «Añadir». Si no se abrió, abre este archivo con el navegador:"
+
+msgid "Open this file with the browser, then click “Add”:"
+msgstr "Abre este archivo con el navegador y haz clic en «Añadir»:"

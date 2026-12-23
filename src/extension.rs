@@ -2,6 +2,7 @@
 //! it to a folder next to Ferry's settings and opens the browser's extensions
 //! page, so the user only has to load that folder (until it is in the stores).
 
+use crate::sys::pick;
 use std::path::PathBuf;
 
 const SHARED: &[(&str, &[u8])] = &[
@@ -17,9 +18,9 @@ const SHARED: &[(&str, &[u8])] = &[
 const CHROME_MANIFEST: &[u8] = include_bytes!("../extension/manifest.json");
 const FIREFOX_MANIFEST: &[u8] = include_bytes!("../extension/manifest.firefox.json");
 
-/// A browser Settings → Browser knows: where its exe usually is (under
-/// %LOCALAPPDATA%, %ProgramFiles% or %ProgramFiles(x86)%) and the page to
-/// open in it.
+/// A browser Settings → Browser knows: where it usually is (on Windows,
+/// under %LOCALAPPDATA%, %ProgramFiles% or %ProgramFiles(x86)%; on Linux, its
+/// commands and its Flatpak) and the page to open in it.
 pub struct Browser {
     pub name: &'static str,
     pub firefox: bool,
@@ -32,20 +33,20 @@ const FIREFOX_PAGE: &str = "about:debugging#/runtime/this-firefox";
 
 /// In order of how common they are.
 pub const ALL: &[Browser] = &[
-    Browser { name: "Chrome", firefox: false, page: CHROME_PAGE, paths: &["Google\\Chrome\\Application\\chrome.exe"] },
-    Browser { name: "Edge", firefox: false, page: "edge://extensions", paths: &["Microsoft\\Edge\\Application\\msedge.exe"] },
-    Browser { name: "Firefox", firefox: true, page: FIREFOX_PAGE, paths: &["Mozilla Firefox\\firefox.exe"] },
-    Browser { name: "Brave", firefox: false, page: "brave://extensions", paths: &["BraveSoftware\\Brave-Browser\\Application\\brave.exe"] },
-    Browser { name: "Opera", firefox: false, page: "opera://extensions", paths: &["Programs\\Opera\\opera.exe"] },
-    Browser { name: "Opera GX", firefox: false, page: "opera://extensions", paths: &["Programs\\Opera GX\\opera.exe"] },
-    Browser { name: "Vivaldi", firefox: false, page: "vivaldi://extensions", paths: &["Vivaldi\\Application\\vivaldi.exe"] },
-    Browser { name: "Zen", firefox: true, page: FIREFOX_PAGE, paths: &["Zen Browser\\zen.exe"] },
-    Browser { name: "Helium", firefox: false, page: "helium://extensions", paths: &["imput\\Helium\\Application\\chrome.exe"] },
-    Browser { name: "Chromium", firefox: false, page: CHROME_PAGE, paths: &["Chromium\\Application\\chrome.exe"] },
-    Browser { name: "LibreWolf", firefox: true, page: FIREFOX_PAGE, paths: &["LibreWolf\\librewolf.exe"] },
-    Browser { name: "Floorp", firefox: true, page: FIREFOX_PAGE, paths: &["Ablaze Floorp\\floorp.exe", "Floorp\\floorp.exe"] },
-    Browser { name: "Waterfox", firefox: true, page: FIREFOX_PAGE, paths: &["Waterfox\\waterfox.exe"] },
-    Browser { name: "Thorium", firefox: false, page: CHROME_PAGE, paths: &["Thorium\\Application\\thorium.exe"] },
+    Browser { name: "Chrome", firefox: false, page: CHROME_PAGE, paths: pick(&["Google\\Chrome\\Application\\chrome.exe"], &["google-chrome-stable", "google-chrome", "com.google.Chrome"]) },
+    Browser { name: "Edge", firefox: false, page: "edge://extensions", paths: pick(&["Microsoft\\Edge\\Application\\msedge.exe"], &["microsoft-edge-stable", "microsoft-edge", "com.microsoft.Edge"]) },
+    Browser { name: "Firefox", firefox: true, page: FIREFOX_PAGE, paths: pick(&["Mozilla Firefox\\firefox.exe"], &["firefox", "firefox-esr", "org.mozilla.firefox"]) },
+    Browser { name: "Brave", firefox: false, page: "brave://extensions", paths: pick(&["BraveSoftware\\Brave-Browser\\Application\\brave.exe"], &["brave-browser", "brave", "brave-browser-stable", "com.brave.Browser"]) },
+    Browser { name: "Opera", firefox: false, page: "opera://extensions", paths: pick(&["Programs\\Opera\\opera.exe"], &["opera", "com.opera.Opera"]) },
+    Browser { name: "Opera GX", firefox: false, page: "opera://extensions", paths: pick(&["Programs\\Opera GX\\opera.exe"], &["opera-gx"]) },
+    Browser { name: "Vivaldi", firefox: false, page: "vivaldi://extensions", paths: pick(&["Vivaldi\\Application\\vivaldi.exe"], &["vivaldi-stable", "vivaldi", "com.vivaldi.Vivaldi"]) },
+    Browser { name: "Zen", firefox: true, page: FIREFOX_PAGE, paths: pick(&["Zen Browser\\zen.exe"], &["zen-browser", "zen", "app.zen_browser.zen"]) },
+    Browser { name: "Helium", firefox: false, page: "helium://extensions", paths: pick(&["imput\\Helium\\Application\\chrome.exe"], &["helium-browser", "helium"]) },
+    Browser { name: "Chromium", firefox: false, page: CHROME_PAGE, paths: pick(&["Chromium\\Application\\chrome.exe"], &["chromium", "chromium-browser", "org.chromium.Chromium"]) },
+    Browser { name: "LibreWolf", firefox: true, page: FIREFOX_PAGE, paths: pick(&["LibreWolf\\librewolf.exe"], &["librewolf", "io.gitlab.librewolf-community"]) },
+    Browser { name: "Floorp", firefox: true, page: FIREFOX_PAGE, paths: pick(&["Ablaze Floorp\\floorp.exe", "Floorp\\floorp.exe"], &["floorp", "one.ablaze.floorp"]) },
+    Browser { name: "Waterfox", firefox: true, page: FIREFOX_PAGE, paths: pick(&["Waterfox\\waterfox.exe"], &["waterfox", "net.waterfox.waterfox"]) },
+    Browser { name: "Thorium", firefox: false, page: CHROME_PAGE, paths: pick(&["Thorium\\Application\\thorium.exe"], &["thorium-browser", "thorium"]) },
 ];
 
 /// Where that browser is installed, if it is.

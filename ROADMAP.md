@@ -306,7 +306,7 @@ Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/rele
   - **Lo siguiente: Linux**, por pasos:
     - [x] Separar en el código lo que es solo de Windows, sin cambiar nada allí (`src/sys`).
     - [x] Que Ferry abra y descargue en Linux (probado en WSL con X11 y Wayland), con el mismo diseño: letras e iconos equivalentes a los de Windows incluidos, y claves guardadas en el llavero del escritorio.
-    - [ ] Bandeja, avisos, abrir carpetas, suspender / apagar y conexión con el navegador. También los textos de Ajustes que hablan de Windows y dónde aparecen las ventanas pequeñas.
+    - [x] Bandeja, avisos, abrir carpetas, suspender / apagar, iniciar con el sistema, conexión con el navegador y complemento de vídeo, con los mismos textos de Ajustes que en Windows. Probado en WSL con el escritorio XFCE y Chrome; suspender y apagar, con un simulador. Diferencias: arrastrar archivos fuera de Ferry no es posible en Linux, GNOME solo muestra la bandeja con una extensión, y un navegador instalado como Flatpak no puede abrir Ferry si está cerrado.
     - [ ] **AppImage** primero: un archivo, casi cualquier distro, sin instalar. Tiene que llevar `libxkbcommon-x11` (sin ella Ferry no abre en X11) y las licencias de las letras. Antes de publicarlo, probar el llavero en un escritorio Linux de verdad.
     - [ ] **Flatpak** después: aísla la aplicación, y eso complica el navegador y apagar el equipo.
     - [ ] `.deb`, `.rpm` y AUR: solo si se piden.

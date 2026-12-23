@@ -8,7 +8,7 @@
 //! download over through the local endpoint and answers on stdout.
 //!
 //! On every normal start Ferry registers itself as the host for Chrome, Edge,
-//! Brave, Chromium and Firefox (per user: HKCU, no admin rights needed).
+//! Brave, Chromium and Firefox (per user, no admin rights needed).
 
 use crate::browser;
 use serde_json::{json, Value};
@@ -84,7 +84,7 @@ fn ensure_running() -> bool {
         return true;
     }
     if !browser::is_running() {
-        let Ok(exe) = std::env::current_exe() else { return false };
+        let Ok(exe) = crate::sys::own_exe() else { return false };
         crate::sys::start_hidden(&exe, hidden_flag);
     }
     let deadline = Instant::now() + Duration::from_secs(12);
@@ -124,7 +124,7 @@ pub fn register() {
     if std::env::var_os("FERRY_PORT").is_some() {
         return;
     }
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = crate::sys::own_exe() else { return };
     let Some(dir) = crate::sys::config_dir().map(|d| d.join("native")) else { return };
     if std::fs::create_dir_all(&dir).is_err() {
         return;

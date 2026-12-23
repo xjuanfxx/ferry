@@ -1,5 +1,5 @@
-//! Start with Windows (Settings → General), and Windows' own proxy setting.
-//! The installer writes the same Run value, so both switches agree.
+//! Starting with the system (Settings → General), and the system's proxy.
+//! On Windows the installer writes the same Run value, so both switches agree.
 
 pub use crate::sys::{autostart as enabled, set_autostart as set};
 

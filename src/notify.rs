@@ -1,5 +1,5 @@
-//! What happens when downloads end: a sound and a Windows notification from
-//! the tray icon. Called from the aria2 worker; the notification itself is
+//! What happens when downloads end: a sound and a notification of the
+//! system's. Called from the aria2 worker; the notification itself is
 //! shown on the Slint event loop, where the tray icon lives.
 use crate::sound::{self, Sound};
 use std::sync::atomic::{AtomicBool, Ordering};

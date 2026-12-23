@@ -56,6 +56,9 @@ pub fn set_autostart(on: bool) {
     }
 }
 
+/// Nothing to do: the installer keeps the path right.
+pub fn refresh_autostart() {}
+
 /// The proxy set by hand in Windows (Settings → Network → Proxy), if on.
 /// Automatic scripts (PAC) can't be used by aria2.
 pub fn proxy_setting() -> Option<String> {

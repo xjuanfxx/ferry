@@ -23,7 +23,7 @@ const YTDLP_REPO: &str = "yt-dlp/yt-dlp-nightly-builds";
 const FFMPEG_URL: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest";
 const DENO_REPO: &str = "denoland/deno";
 /// Roughly what the add-on downloads (yt-dlp + ffmpeg + Deno), for Settings.
-pub const DOWNLOAD_MB: u32 = 160;
+pub const DOWNLOAD_MB: u32 = crate::sys::pick(160, 145);
 /// Video downloads running at the same time (the others wait).
 const PARALLEL: usize = 2;
 
@@ -53,13 +53,13 @@ pub fn ytdlp() -> Option<PathBuf> {
     let cur = std::fs::read_to_string(dir.join("yt-dlp.txt")).unwrap_or_default();
     let cur = cur.trim();
     if cur.strip_prefix("yt-dlp-").is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.') && !v.contains("..")) {
-        let bin = dir.join(cur).join(exe("yt-dlp"));
+        let bin = dir.join(cur).join(sys::YTDLP_EXE);
         if bin.is_file() {
             return Some(bin);
         }
     }
     // Ferry 0.4.0's one-file exe, until the next update replaces it.
-    Some(dir.join(exe("yt-dlp"))).filter(|p| p.is_file())
+    Some(dir.join(sys::YTDLP_EXE)).filter(|p| p.is_file())
 }
 
 /// Still the one-file exe of Ferry 0.4.0?
@@ -190,8 +190,7 @@ fn put_ytdlp(tag: &str, zip_url: &str, sums_url: &str, progress: &mut dyn FnMut(
         check_sum(&zip, sums_url, YTDLP_BUILD)?;
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
-        let ok = quiet(&sys::tar()).arg("-xf").arg(&zip).arg("-C").arg(&part).status().map_err(|e| e.to_string())?.success();
-        if !ok || !part.join(exe("yt-dlp")).is_file() {
+        if !sys::unzip(&zip, &part) || !part.join(sys::YTDLP_EXE).is_file() {
             return Err("could not unpack yt-dlp".to_string());
         }
         if out.is_dir() {
@@ -254,8 +253,7 @@ fn put_deno(progress: impl FnMut(f32)) -> Result<(), String> {
         drop(data);
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
-        let ok = quiet(&sys::tar()).arg("-xf").arg(&zip).arg("-C").arg(&part).arg(exe("deno")).status().map_err(|e| e.to_string())?.success();
-        if !ok || !part.join(exe("deno")).is_file() {
+        if !sys::unzip(&zip, &part) || !part.join(exe("deno")).is_file() {
             return Err("could not unpack Deno".into());
         }
         // The add-on was removed meanwhile.
