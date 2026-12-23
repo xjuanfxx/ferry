@@ -334,10 +334,23 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
 
 const INSTANCE: &str = "Ferry.SingleInstance";
 
+fn instance() -> String {
+    if port() == PORT { INSTANCE.to_string() } else { format!("{INSTANCE}.{}", port()) }
+}
+
 /// True when another Ferry is already running (for this user session).
 pub fn another_instance() -> bool {
-    let name = if port() == PORT { INSTANCE.to_string() } else { format!("{INSTANCE}.{}", port()) };
-    !crate::sys::claim_instance(&name)
+    !crate::sys::claim_instance(&instance())
+}
+
+/// Just updated: the old Ferry is closing. Gives it 15 seconds.
+pub fn wait_for_old() {
+    for _ in 0..75 {
+        if !crate::sys::instance_running(&instance()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// True when Ferry is running, without claiming the single instance.

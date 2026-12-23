@@ -94,6 +94,9 @@ msgstr ""
 msgid "Also try it on other archives (Settings → Downloads)"
 msgstr ""
 
+msgid "App menu"
+msgstr ""
+
 msgid "Apply"
 msgstr ""
 
@@ -445,6 +448,9 @@ msgstr ""
 msgid "Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
 msgstr ""
 
+msgid "Ferry updates itself in one click: the new AppImage takes the place of this one."
+msgstr ""
+
 msgid "Ferry {} is available"
 msgstr ""
 
@@ -523,7 +529,7 @@ msgstr ""
 msgid "ITEMS"
 msgstr ""
 
-msgid "If Ferry was installed, it updates itself in one click; a portable copy opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
+msgid "If Ferry was installed, it updates itself in one click; a portable copy opens the download page instead."
 msgstr ""
 
 msgid "Image"
@@ -931,6 +937,9 @@ msgstr ""
 msgid "Show Ferry"
 msgstr ""
 
+msgid "Show Ferry there and open magnet links and .torrent files"
+msgstr ""
+
 msgid "Show in folder"
 msgstr ""
 
@@ -1181,6 +1190,9 @@ msgid "Which files do you want?"
 msgstr ""
 
 msgid "Whoever shared this link protected it with a password."
+msgstr ""
+
+msgid "With automatic checks on, the download engine updates by itself too, checked against its release's checksums."
 msgstr ""
 
 msgid "With the add-on installed, links to video pages (pasted in New download or sent from the browser extension) ask which quality to get: video or audio only, MP4 or MKV, subtitles, and for playlists which videos. Downloads show in the list like any other: pause, resume, speed limit."

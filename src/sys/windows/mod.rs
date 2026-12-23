@@ -59,9 +59,35 @@ pub fn downloads_dir() -> Option<PathBuf> {
 }
 
 /// Where Ferry-Setup.exe installs Ferry.
-pub fn install_dir() -> Option<PathBuf> {
+fn install_dir() -> Option<PathBuf> {
     Some(var_dir("LOCALAPPDATA")?.join("Programs").join("Ferry"))
 }
+
+/// The installer, as named in Ferry's releases. It leaves a copy of itself.
+pub const UPDATE_FILE: &str = "Ferry-Setup.exe";
+
+/// Is this ferry.exe the one Ferry-Setup.exe installed?
+pub fn can_update() -> bool {
+    let (Ok(exe), Some(dir)) = (std::env::current_exe(), install_dir()) else { return false };
+    let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
+    exe.parent().is_some_and(|p| same(p, &dir)) && dir.join(UPDATE_FILE).is_file()
+}
+
+/// Starts the new installer (already checked): it closes and reopens Ferry.
+pub fn start_update(data: &[u8], version: &str) -> Result<(), String> {
+    let path = std::env::temp_dir().join(format!("Ferry-Setup-{version}.exe"));
+    std::fs::write(&path, data).map_err(|e| e.to_string())?;
+    Command::new(&path).arg("--update").spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// aria2-next is replaced right where it is, next to Ferry.
+pub fn engine_home() -> Option<PathBuf> {
+    None
+}
+
+/// The installer takes care of the Start menu and the file types.
+pub fn set_menu(_on: bool) {}
 
 /// An installed 7-Zip, for when there's none next to Ferry.
 pub fn seven_zip_places() -> Vec<PathBuf> {

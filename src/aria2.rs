@@ -336,8 +336,12 @@ pub struct Aria2 {
 }
 
 /// Where to find the aria2 binary: aria2-next.exe ships next to ferry.exe
-/// (see ROADMAP.md "Cómo compilar").
+/// (see ROADMAP.md "Cómo compilar"), unless a newer one was downloaded for an
+/// AppImage.
 pub fn find_binary() -> Option<PathBuf> {
+    if let Some(p) = crate::engine::home_copy() {
+        return Some(p);
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             for n in ["aria2-next.exe", "aria2c.exe", "aria2-next", "aria2c"] {
@@ -2381,7 +2385,7 @@ fn expand(hist: &History, gids: Vec<String>) -> Vec<String> {
 
 /// Background loop: applies commands and pushes a snapshot about once per second.
 pub fn run_worker(
-    bin: PathBuf,
+    mut bin: PathBuf,
     data_dir: PathBuf,
     download_dir: String,
     rx: Receiver<Cmd>,
@@ -2469,11 +2473,13 @@ pub fn run_worker(
             restart = false;
             hist.save();
             a.shutdown();
+            bin = find_binary().unwrap_or(bin);
             a = match Aria2::start(&bin, &data_dir, &download_dir) {
                 Ok(n) => n,
                 Err(e) => {
                     eprintln!("Ferry: the updated engine did not start ({e}); going back");
                     crate::engine::roll_back(&bin);
+                    bin = find_binary().unwrap_or(bin);
                     match Aria2::start(&bin, &data_dir, &download_dir) {
                         Ok(n) => n,
                         Err(e) => {

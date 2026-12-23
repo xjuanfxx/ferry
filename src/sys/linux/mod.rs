@@ -1,14 +1,16 @@
 //! Linux: folders, programs and the screen. The bigger parts have their
 //! own file.
 
+mod appimage;
 mod crypto;
 mod desktop;
 mod http;
 pub mod tray;
 mod window;
 
+pub use appimage::{can_update, engine_home, own_exe, set_menu, start_update, UPDATE_FILE};
 pub use crypto::{protect, secrets_locked, unprotect, Hasher};
-pub use desktop::{autostart, browser_exe, light_mode, own_exe, play_wav, point_browsers, proxy_setting, refresh_autostart, set_autostart, shut_down, sleep};
+pub use desktop::{autostart, browser_exe, light_mode, play_wav, point_browsers, proxy_setting, refresh_autostart, set_autostart, shut_down, sleep};
 pub use http::send;
 pub use window::{dress_window, screen_scale, work_area};
 
@@ -53,19 +55,30 @@ pub fn data_dir() -> Option<PathBuf> {
     Some(xdg("XDG_DATA_HOME", ".local/share")?.join(FOLDER))
 }
 
-/// Where downloads go until the user picks another folder.
+/// Where downloads go until the user picks another folder: the desktop's
+/// own, which has a name in each language ("Descargas").
 pub fn downloads_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("HOME")?).join("Downloads"))
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let set = std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config")?.join("user-dirs.dirs")).ok();
+    Some(set.and_then(|t| download_dir(&t, &home)).unwrap_or_else(|| home.join("Downloads")))
 }
 
-/// There is no installer on Linux.
-pub fn install_dir() -> Option<PathBuf> {
-    None
+/// XDG_DOWNLOAD_DIR="$HOME/Descargas" in user-dirs.dirs.
+fn download_dir(text: &str, home: &Path) -> Option<PathBuf> {
+    let v = text.lines().find_map(|l| l.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?.trim().trim_matches('"');
+    let p = match v.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(v),
+    };
+    // Set to the home folder itself means there isn't one.
+    (p.is_absolute() && p != home).then_some(p)
 }
 
-/// An installed 7-Zip, for when there's none next to Ferry.
+/// 7-Zip: the one that comes with Ferry, or an installed one.
 pub fn seven_zip_places() -> Vec<PathBuf> {
-    ["/usr/bin/7zz", "/usr/bin/7z"].map(PathBuf::from).to_vec()
+    let mut list: Vec<PathBuf> = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("7zz"))).into_iter().collect();
+    list.extend(["/usr/bin/7zz", "/usr/bin/7z"].map(PathBuf::from));
+    list
 }
 
 pub fn tar() -> PathBuf {
@@ -199,8 +212,11 @@ pub fn hide_file(_: &Path) {}
 
 // ---------- screen and windows ----------
 
-/// Slint finds the scale by itself.
+/// Before the first window. Slint finds the scale by itself.
 pub fn init_scale() -> f32 {
+    appimage::load_missing();
+    // How the desktop knows whose windows these are (their icon and name).
+    let _ = slint::set_xdg_app_id(FOLDER);
     1.0
 }
 
@@ -227,6 +243,16 @@ pub const fn pick<T: Copy>(_windows: T, linux: T) -> T {
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn downloads_folder() {
+        let home = Path::new("/home/me");
+        let of = |t: &str| download_dir(t, home);
+        assert_eq!(of("# x\nXDG_DESKTOP_DIR=\"$HOME/Escritorio\"\nXDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\n"), Some(home.join("Descargas")));
+        assert_eq!(of("XDG_DOWNLOAD_DIR=\"/data/dl\""), Some("/data/dl".into()));
+        assert_eq!(of("XDG_DOWNLOAD_DIR=\"$HOME/\""), None);
+        assert_eq!(of(""), None);
+    }
 
     /// Stopping a video also ends the ffmpeg that yt-dlp started.
     #[test]

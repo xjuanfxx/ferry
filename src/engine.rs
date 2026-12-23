@@ -7,6 +7,9 @@
 //! in: Windows lets a running exe be renamed, so the old one moves to
 //! `aria2-next.exe.old` and the worker restarts the engine once nothing is
 //! downloading (see `Cmd::RestartEngine` in aria2.rs).
+//!
+//! An AppImage can't be written to: there the new engine goes to a folder of
+//! the user's (`sys::engine_home`) and is used instead of the one inside.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -90,7 +93,12 @@ pub fn install(rel: &Release, bin: &Path) -> Result<(), String> {
     if crate::update::sha256_hex(&data).as_deref() != Some(want.as_str()) {
         return Err("the download is damaged (checksum mismatch)".into());
     }
-    let dir = bin.parent().ok_or("no folder")?;
+    let home = crate::sys::engine_home();
+    let dir = home.as_deref().or_else(|| bin.parent()).ok_or("no folder")?;
+    if home.is_some() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let bin = &dir.join(bin.file_name().ok_or("no name")?);
     let new = dir.join(swap_name("new"));
     let old = dir.join(swap_name("old"));
     std::fs::write(&new, &data).map_err(|e| e.to_string())?;
@@ -100,10 +108,13 @@ pub fn install(rel: &Release, bin: &Path) -> Result<(), String> {
         return Err("the new engine does not start".into());
     }
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(bin, &old).map_err(|e| {
-        let _ = std::fs::remove_file(&new);
-        e.to_string()
-    })?;
+    // The first one that goes to `engine_home` replaces none.
+    if bin.is_file() {
+        std::fs::rename(bin, &old).map_err(|e| {
+            let _ = std::fs::remove_file(&new);
+            e.to_string()
+        })?;
+    }
     if let Err(e) = std::fs::rename(&new, bin) {
         let _ = std::fs::rename(&old, bin);
         return Err(e.to_string());
@@ -114,7 +125,26 @@ pub fn install(rel: &Release, bin: &Path) -> Result<(), String> {
 /// Puts the previous engine back (the new one did not start).
 pub fn roll_back(bin: &Path) -> bool {
     let old = bin.with_file_name(swap_name("old"));
+    // Without an earlier one, the AppImage's own is used again.
+    if !old.is_file() && home_copy().as_deref() == Some(bin) {
+        return std::fs::remove_file(bin).is_ok();
+    }
     old.is_file() && std::fs::remove_file(bin).is_ok() && std::fs::rename(&old, bin).is_ok()
+}
+
+/// The engine in `engine_home`, if there is one.
+pub fn home_copy() -> Option<PathBuf> {
+    Some(crate::sys::engine_home()?.join(crate::sys::exe("aria2-next"))).filter(|p| p.is_file())
+}
+
+/// A newer AppImage may carry a newer engine than that copy: the copy goes.
+pub fn drop_old_copy() {
+    let Some(copy) = home_copy() else { return };
+    let Some(inside) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join(crate::sys::exe("aria2-next")))).filter(|p| p.is_file()) else { return };
+    let newer = version_of(&copy).zip(version_of(&inside)).is_some_and(|(c, i)| crate::update::is_newer(&c, &i));
+    if !newer {
+        let _ = std::fs::remove_file(copy);
+    }
 }
 
 /// Leftovers of an earlier swap, once nothing runs them.

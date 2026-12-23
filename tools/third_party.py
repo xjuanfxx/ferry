@@ -1,6 +1,8 @@
-"""Collects the licence notices of every crate built into ferry.exe.
+"""Collects the licence notices of every crate built into Ferry.
 
-    python tools/third_party.py [output]
+    python tools/third_party.py [output] [target]
+
+The target is Windows unless another one is given (x86_64-unknown-linux-gnu).
 
 MIT, Apache-2.0, BSD and similar licences ask binary distributions to carry
 their copyright notices, so the release ships THIRD-PARTY-LICENSES.txt.
@@ -12,12 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / "THIRD-PARTY-LICENSES.txt"
+TARGET = sys.argv[2] if len(sys.argv) > 2 else "x86_64-pc-windows-msvc"
 NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT", "UNLICENSE")
 
 
 def main():
     raw = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"],
+        ["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET],
         cwd=ROOT, capture_output=True, check=True,
     ).stdout
     meta = json.loads(raw.decode("utf-8"))
@@ -38,7 +41,7 @@ def main():
     parts = [
         "Ferry is licensed under the GNU General Public License v3.0 (see LICENSE).\n"
         "It is built with the following third-party crates. Their licence notices follow.\n"
-        "aria2-next, shipped next to ferry.exe as a separate program, is covered by\n"
+        "aria2-next, shipped next to Ferry as a separate program, is covered by\n"
         "ARIA2-NEXT-COPYING.txt.\n"
     ]
     pkgs = sorted((p for p in meta["packages"] if p["id"] in keep and p["id"] != root), key=lambda p: p["name"])

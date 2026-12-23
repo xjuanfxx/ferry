@@ -132,3 +132,41 @@ jobs:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: bash tools/sign_firefox.sh "${{ github.ref_name }}"
+
+  # The AppImage, on Ubuntu 22.04 so it runs on older systems too. Not in the
+  # releases yet: first it has to be tried on a real Linux desktop (ROADMAP.md).
+  linux:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Install what the build needs
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            build-essential pkg-config libfontconfig1-dev curl ca-certificates python3 xz-utils git \
+            squashfs-tools libxkbcommon-x11-0 libxcursor1 libxi6
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build the AppImage
+        run: bash tools/appimage.sh
+
+      # It starts without FUSE, and knows its version.
+      - name: Check it runs
+        run: APPIMAGE_EXTRACT_AND_RUN=1 dist/Ferry-x86_64.AppImage --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ferry-linux-x86_64
+          path: dist/Ferry-x86_64.AppImage

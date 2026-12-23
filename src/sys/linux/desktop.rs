@@ -1,7 +1,7 @@
 //! What Ferry asks the desktop and the session: starting with them, the
 //! proxy, light or dark, sleep and shut down, sounds, and the browsers.
 
-use super::{config_dir, data_dir, xdg, FOLDER};
+use super::{config_dir, data_dir, own_exe, xdg, FOLDER};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -10,18 +10,9 @@ use std::time::Duration;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedValue, Value};
 
-/// The program to start Ferry with. An AppImage runs from a folder that is
-/// there only while it's open: what stays is its file.
-pub fn own_exe() -> std::io::Result<PathBuf> {
-    match std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
-        Some(p) => Ok(p),
-        None => std::env::current_exe(),
-    }
-}
-
 /// Ferry's icon as a file, for what only takes files.
 pub fn icon_file() -> Option<PathBuf> {
-    const DATA: &[u8] = include_bytes!("../../../extension/icons/128.png");
+    const DATA: &[u8] = include_bytes!("../../../assets/logo-256.png");
     let p = data_dir()?.join("ferry.png");
     if std::fs::metadata(&p).map(|m| m.len()).ok() != Some(DATA.len() as u64) {
         std::fs::create_dir_all(p.parent()?).ok()?;
@@ -41,8 +32,12 @@ pub fn autostart() -> bool {
     autostart_file().is_some_and(|p| p.is_file())
 }
 
-/// A path for a .desktop file's Exec line.
+/// A path for a .desktop file's Exec line. Quoted only if it has to be:
+/// xdg-open, without a known desktop, doesn't understand the quotes.
 fn quoted(path: &str) -> String {
+    if path.chars().all(|c| c.is_alphanumeric() || "/._-+".contains(c)) {
+        return path.into();
+    }
     let mut out = String::from("\"");
     for c in path.chars() {
         match c {
@@ -59,6 +54,12 @@ fn quoted(path: &str) -> String {
     out + "\""
 }
 
+/// A .desktop file that starts Ferry with `args`.
+pub fn entry(exe: &Path, args: &str, more: &str) -> String {
+    let icon = icon_file().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+    format!("[Desktop Entry]\nType=Application\nName=Ferry\nExec={} {args}\nIcon={icon}\nTerminal=false\nStartupWMClass={FOLDER}\n{more}", quoted(&exe.to_string_lossy()))
+}
+
 pub fn set_autostart(on: bool) {
     let Some(p) = autostart_file() else { return };
     if !on {
@@ -66,11 +67,7 @@ pub fn set_autostart(on: bool) {
         return;
     }
     let Ok(exe) = own_exe() else { return };
-    let icon = icon_file().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
-    let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Ferry\nExec={} --background\nIcon={icon}\nTerminal=false\n",
-        quoted(&exe.to_string_lossy())
-    );
+    let text = entry(&exe, "--background", "");
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -322,6 +319,7 @@ mod tests {
 
     #[test]
     fn exec_line() {
+        assert_eq!(quoted("/home/me/Ferry-x86_64.AppImage"), "/home/me/Ferry-x86_64.AppImage");
         assert_eq!(quoted("/opt/My Apps/ferry"), "\"/opt/My Apps/ferry\"");
         assert_eq!(quoted("/a$b/100%"), "\"/a\\\\$b/100%%\"");
     }

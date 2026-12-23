@@ -4,16 +4,18 @@
 //! An installed Ferry (one in %LOCALAPPDATA%\Programs\Ferry, put there by
 //! Ferry-Setup.exe) updates itself in one click: it downloads the new
 //! Ferry-Setup.exe, checks it against the release's SHA256SUMS.txt and runs it
-//! with `--update`, which closes Ferry, installs and opens it again. A copy
-//! run from a zip only gets a card that opens the release page.
+//! with `--update`, which closes Ferry, installs and opens it again. On Linux
+//! the new AppImage takes the place of the old one (sys/linux/appimage.rs). A
+//! copy run from a zip only gets a card that opens the release page.
 
 pub const REPO: &str = "xjuanfxx/ferry";
-const SETUP: &str = "Ferry-Setup.exe";
+/// What the update downloads: the installer, or the AppImage.
+const SETUP: &str = crate::sys::UPDATE_FILE;
 
 pub struct Release {
     pub version: String,
     pub url: String,
-    /// Download links of Ferry-Setup.exe and SHA256SUMS.txt, when the release has them.
+    /// Download links of `SETUP` and SHA256SUMS.txt, when the release has them.
     pub setup: Option<(String, String)>,
     /// What's new: the first points of the release notes.
     pub notes: Vec<String>,
@@ -104,13 +106,6 @@ pub fn check() -> Result<Option<Release>, String> {
     Ok(Some(Release { version: tag, url, setup, notes }))
 }
 
-/// Is this ferry.exe the one Ferry-Setup.exe installed?
-pub fn installed() -> bool {
-    let (Ok(exe), Some(dir)) = (std::env::current_exe(), crate::sys::install_dir()) else { return false };
-    let same = |a: &std::path::Path, b: &std::path::Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
-    exe.parent().is_some_and(|p| same(p, &dir)) && dir.join(SETUP).is_file()
-}
-
 /// Downloads and checks the new installer, then starts it. The caller quits
 /// Ferry right after, so the installer can replace it.
 /// Only files from GitHub's own release downloads.
@@ -130,10 +125,7 @@ pub fn download_and_run(setup_url: &str, sums_url: &str, version: &str) -> Resul
     }
     // The version goes in a file name: digits and dots only.
     let version: String = version.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
-    let path = std::env::temp_dir().join(format!("Ferry-Setup-{version}.exe"));
-    std::fs::write(&path, &data).map_err(|e| e.to_string())?;
-    std::process::Command::new(&path).arg("--update").spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    crate::sys::start_update(&data, &version)
 }
 
 /// The hash for `file` in a `sha256sum`-style list ("<hash>  <name>").

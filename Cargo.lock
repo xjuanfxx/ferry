@@ -1310,6 +1310,7 @@ dependencies = [
  "arboard",
  "chrono",
  "ksni",
+ "libloading",
  "md-5",
  "png",
  "rfd",

@@ -1030,7 +1030,7 @@ thread_local! {
 /// `announce`, say so: the update dialog if the window is open, else a
 /// notification from the tray that opens it.
 fn found_update(ui: &AppWindow, r: update::Release, announce: bool) {
-    ui.set_update_state(if r.setup.is_some() && update::installed() { 1 } else { 0 });
+    ui.set_update_state(if r.setup.is_some() && sys::can_update() { 1 } else { 0 });
     ui.set_update_version(r.version.clone().into());
     let notes: Vec<SharedString> = r.notes.iter().map(|n| n.as_str().into()).collect();
     ui.set_update_notes(Rc::new(slint::VecModel::from(notes)).into());
@@ -2842,6 +2842,13 @@ fn main() {
         host::run();
         return;
     }
+    if std::env::args().any(|a| a == "--version") {
+        println!("{}", env!("CARGO_PKG_VERSION").replace('+', "."));
+        return;
+    }
+    if std::env::args().any(|a| a == "--after-update") {
+        browser::wait_for_old();
+    }
     // `ferry.exe --register`: only point the browsers at this ferry.exe.
     if std::env::args().any(|a| a == "--register") {
         host::register();
@@ -3002,6 +3009,7 @@ fn main() {
 
     // Engine thread
     let (tx, rx) = channel::<Cmd>();
+    engine::drop_old_copy();
     if let Some(b) = engine::binary() {
         engine::clean_up(&b);
     }
@@ -4254,6 +4262,7 @@ fn main() {
                 ui.set_set_sys_proxy(s.get("sys_proxy").and_then(|v| v.as_bool()).unwrap_or(false));
                 ui.set_set_sys_proxy_text(autostart::system_proxy().unwrap_or_default().into());
                 ui.set_set_autostart(autostart::enabled());
+                ui.set_set_app_menu(s.get("app_menu").and_then(|v| v.as_bool()).unwrap_or(true));
             }
             refresh_extension_status(&ui);
         });
@@ -4297,6 +4306,10 @@ fn main() {
             if autostart_on != autostart::enabled() {
                 autostart::set(autostart_on);
             }
+            let app_menu = ui.get_set_app_menu();
+            if app_menu != settings.borrow().get("app_menu").and_then(|v| v.as_bool()).unwrap_or(true) {
+                sys::set_menu(app_menu);
+            }
             let sys_proxy = ui.get_set_sys_proxy();
             let retries = ui.get_set_retries().clamp(0, 10);
             aria2::set_retries(retries as u32);
@@ -4338,6 +4351,7 @@ fn main() {
                 let before = used(&s);
                 s["proxy"] = serde_json::json!(proxy);
                 s["sys_proxy"] = serde_json::json!(sys_proxy);
+                s["app_menu"] = serde_json::json!(app_menu);
                 s["sched_days"] = serde_json::json!(days);
                 let now_used = used(&s);
                 if now_used != before {
@@ -4518,9 +4532,13 @@ fn main() {
     APP_CTX.with(|a| *a.borrow_mut() = Some((ui.as_weak(), tx.clone())));
     browser::serve(on_browser_add, on_browser_show);
     // Lets the extension start Ferry when it is closed.
-    std::thread::spawn(|| {
+    let menu = settings.borrow().get("app_menu").and_then(|v| v.as_bool()).unwrap_or(true);
+    std::thread::spawn(move || {
         host::register();
         sys::refresh_autostart();
+        if menu {
+            sys::set_menu(true);
+        }
     });
     {
         tray_labels();

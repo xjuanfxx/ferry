@@ -176,7 +176,7 @@ export global Theme {
     out property <color> checked-border: light ? #d4b685 : #5a4526;
     // Windows' own fonts there; elsewhere their open twins, which Ferry
     // carries (see fonts.slint).
-    property <bool> windows: Platform.os == OperatingSystemType.windows;
+    out property <bool> windows: Platform.os == OperatingSystemType.windows;
     // Dragging files out to other programs (sys::DRAG_OUT).
     out property <bool> drag-out: windows;
     // The video add-on on disk, in MB (video.rs has what it downloads).
@@ -2180,6 +2180,7 @@ component SettingsDialog inherits Modal {
     property <bool> pw-open;
     in-out property <string> proxy;
     in-out property <bool> autostart;
+    in-out property <bool> app-menu;
     // Bit 0 = Monday … bit 6 = Sunday.
     in-out property <int> sched-days: 127;
     in-out property <bool> sys-proxy;
@@ -2773,7 +2774,7 @@ component SettingsDialog inherits Modal {
                         }
                         Check { text: @tr("Check for new versions automatically"); checked <=> root.auto-update; }
                         Text {
-                            text: @tr("If Ferry was installed, it updates itself in one click; a portable copy opens the download page instead. With automatic checks on, the download engine updates by itself too, checked against its release's checksums.");
+                            text: (Theme.windows ? @tr("If Ferry was installed, it updates itself in one click; a portable copy opens the download page instead.") : @tr("Ferry updates itself in one click: the new AppImage takes the place of this one.")) + " " + @tr("With automatic checks on, the download engine updates by itself too, checked against its release's checksums.");
                             wrap: word-wrap;
                             font-size: 12.5px;
                             color: Theme.faint;
@@ -3093,6 +3094,11 @@ component SettingsDialog inherits Modal {
                         Row {
                             Text { text: @tr("Start with the system"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
                             Check { colspan: 2; text: @tr("Open Ferry in the tray when you sign in"); checked <=> root.autostart; }
+                        }
+                        // The installer asks this on Windows.
+                        if !Theme.windows : Row {
+                            Text { text: @tr("App menu"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Check { colspan: 2; text: @tr("Show Ferry there and open magnet links and .torrent files"); checked <=> root.app-menu; }
                         }
                         Row {
                             Text { text: @tr("Close button (X)"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -3847,6 +3853,7 @@ export component AppWindow inherits Window {
     in-out property <bool> show-limit: false;
     in-out property <bool> set-sched-on;
     in-out property <bool> set-autostart;
+    in-out property <bool> set-app-menu: true;
     in-out property <int> set-sched-days: 127;
     in-out property <bool> set-sys-proxy;
     in property <string> set-sys-proxy-text;
@@ -4640,6 +4647,7 @@ export component AppWindow inherits Window {
         pw-remove(i) => { root.set-pw-remove(i); }
         proxy <=> root.set-proxy;
         autostart <=> root.set-autostart;
+        app-menu <=> root.set-app-menu;
         sched-days <=> root.set-sched-days;
         sys-proxy <=> root.set-sys-proxy;
         sys-proxy-text: root.set-sys-proxy-text;

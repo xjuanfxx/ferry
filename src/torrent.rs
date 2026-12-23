@@ -173,15 +173,38 @@ pub fn is_file(s: &str) -> bool {
     !p.contains("://") && p.to_ascii_lowercase().ends_with(".torrent")
 }
 
-/// "file:///C:/x.torrent" or "C:\x.torrent" -> a path.
+/// "file:///C:/x.torrent", "file:///home/x.torrent" or "C:\x.torrent" -> a path.
 pub fn path_of(s: &str) -> std::path::PathBuf {
-    let p = s.strip_prefix("file:///").map(|p| p.replace("%20", " ")).unwrap_or_else(|| s.to_string());
-    std::path::PathBuf::from(p)
+    let Some(p) = s.strip_prefix("file:///") else { return s.into() };
+    // %20 and the rest, as bytes: "ñ" takes two.
+    let (mut out, b) = (vec![], p.as_bytes());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], p.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(c)) => {
+                out.push(c);
+                i += 3;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    let p = String::from_utf8_lossy(&out);
+    if cfg!(windows) { p.as_ref().into() } else { format!("/{p}").into() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_files() {
+        let root = if cfg!(windows) { "" } else { "/" };
+        assert_eq!(path_of("file:///C:/A%20b/a%C3%B1o%2.torrent"), std::path::PathBuf::from(format!("{root}C:/A b/año%2.torrent")));
+        assert_eq!(path_of("/home/me/50%25.torrent"), std::path::PathBuf::from("/home/me/50%25.torrent"));
+    }
 
     #[test]
     fn reads_a_torrent() {
