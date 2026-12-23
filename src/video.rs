@@ -12,6 +12,7 @@
 //! from its partial files).
 
 use crate::history::{now, History, Rec};
+use crate::sys::{self, exe, DENO_BUILD, FFMPEG_BUILD, YTDLP_BUILD};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -19,11 +20,8 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 const YTDLP_REPO: &str = "yt-dlp/yt-dlp-nightly-builds";
-const FFMPEG_ZIP: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip";
-const FFMPEG_SUMS: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/checksums.sha256";
-const FFMPEG_ASSET: &str = "ffmpeg-master-latest-win64-gpl-shared.zip";
+const FFMPEG_URL: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest";
 const DENO_REPO: &str = "denoland/deno";
-const DENO_ZIP: &str = "deno-x86_64-pc-windows-msvc.zip";
 /// Roughly what the add-on downloads (yt-dlp + ffmpeg + Deno), for Settings.
 pub const DOWNLOAD_MB: u32 = 160;
 /// Video downloads running at the same time (the others wait).
@@ -31,11 +29,7 @@ const PARALLEL: usize = 2;
 
 fn quiet(bin: &Path) -> Command {
     let mut c = Command::new(bin);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::sys::hide_console(&mut c);
     c
 }
 
@@ -44,8 +38,7 @@ pub fn tools_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("FERRY_TOOLS").filter(|d| !d.is_empty()) {
         return PathBuf::from(d);
     }
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join(crate::APP).join("tools")
+    sys::data_dir().unwrap_or_else(|| std::env::temp_dir().join(crate::APP)).join("tools")
 }
 
 /// yt-dlp: FERRY_YTDLP, else the add-on's.
@@ -60,13 +53,13 @@ pub fn ytdlp() -> Option<PathBuf> {
     let cur = std::fs::read_to_string(dir.join("yt-dlp.txt")).unwrap_or_default();
     let cur = cur.trim();
     if cur.strip_prefix("yt-dlp-").is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.') && !v.contains("..")) {
-        let exe = dir.join(cur).join("yt-dlp.exe");
-        if exe.is_file() {
-            return Some(exe);
+        let bin = dir.join(cur).join(exe("yt-dlp"));
+        if bin.is_file() {
+            return Some(bin);
         }
     }
     // Ferry 0.4.0's one-file exe, until the next update replaces it.
-    Some(dir.join("yt-dlp.exe")).filter(|p| p.is_file())
+    Some(dir.join(exe("yt-dlp"))).filter(|p| p.is_file())
 }
 
 /// Still the one-file exe of Ferry 0.4.0?
@@ -109,13 +102,13 @@ fn clean_old(dir: &Path, cur: &Path) {
 }
 
 fn ffmpeg_dir() -> Option<PathBuf> {
-    Some(tools_dir().join("ffmpeg")).filter(|d| d.join("ffmpeg.exe").is_file())
+    Some(tools_dir().join("ffmpeg")).filter(|d| d.join(exe("ffmpeg")).is_file())
 }
 
 /// Deno, which runs the JavaScript YouTube asks yt-dlp to solve. Without it
 /// yt-dlp still works, with fewer formats and only for now.
 fn deno() -> Option<PathBuf> {
-    Some(tools_dir().join("deno").join("deno.exe")).filter(|p| p.is_file())
+    Some(tools_dir().join("deno").join(exe("deno"))).filter(|p| p.is_file())
 }
 
 /// Tells yt-dlp to use the add-on's Deno. If it isn't there yt-dlp looks
@@ -178,10 +171,8 @@ fn latest_ytdlp() -> Result<(String, String, String), String> {
     let v = r.json().ok_or("bad answer")?;
     let tag = v.get("tag_name").and_then(|t| t.as_str()).ok_or("no version")?.to_string();
     let base = format!("https://github.com/{YTDLP_REPO}/releases/download/{tag}");
-    Ok((tag, format!("{base}/{YTDLP_ZIP}"), format!("{base}/SHA2-256SUMS")))
+    Ok((tag, format!("{base}/{YTDLP_BUILD}"), format!("{base}/SHA2-256SUMS")))
 }
-
-const YTDLP_ZIP: &str = "yt-dlp_win.zip";
 
 fn put_ytdlp(tag: &str, zip_url: &str, sums_url: &str, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
     let tag: String = tag.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
@@ -190,17 +181,17 @@ fn put_ytdlp(tag: &str, zip_url: &str, sums_url: &str, progress: &mut dyn FnMut(
     }
     let dir = tools_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let zip = dir.join(YTDLP_ZIP);
+    let zip = dir.join(YTDLP_BUILD);
     let name = format!("yt-dlp-{tag}");
     let part = dir.join(format!("{name}.part"));
     let out = dir.join(&name);
     let r = (|| {
         fetch_to(zip_url, &zip, |p| progress(p))?;
-        check_sum(&zip, sums_url, YTDLP_ZIP)?;
+        check_sum(&zip, sums_url, YTDLP_BUILD)?;
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
-        let ok = quiet(&tar_exe()).arg("-xf").arg(&zip).arg("-C").arg(&part).status().map_err(|e| e.to_string())?.success();
-        if !ok || !part.join("yt-dlp.exe").is_file() {
+        let ok = quiet(&sys::tar()).arg("-xf").arg(&zip).arg("-C").arg(&part).status().map_err(|e| e.to_string())?.success();
+        if !ok || !part.join(exe("yt-dlp")).is_file() {
             return Err("could not unpack yt-dlp".to_string());
         }
         if out.is_dir() {
@@ -250,7 +241,7 @@ fn put_deno(progress: impl FnMut(f32)) -> Result<(), String> {
         // Already the latest: look again in a month.
         return std::fs::write(&note, &tag).map_err(|e| e.to_string());
     }
-    let url = format!("https://github.com/{DENO_REPO}/releases/download/{tag}/{DENO_ZIP}");
+    let url = format!("https://github.com/{DENO_REPO}/releases/download/{tag}/{DENO_BUILD}");
     let (zip, part, out) = (dir.join("deno.zip"), dir.join("deno.part"), dir.join("deno"));
     let r = (|| {
         fetch_to(&url, &zip, progress)?;
@@ -263,8 +254,8 @@ fn put_deno(progress: impl FnMut(f32)) -> Result<(), String> {
         drop(data);
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
-        let ok = quiet(&tar_exe()).arg("-xf").arg(&zip).arg("-C").arg(&part).arg("deno.exe").status().map_err(|e| e.to_string())?.success();
-        if !ok || !part.join("deno.exe").is_file() {
+        let ok = quiet(&sys::tar()).arg("-xf").arg(&zip).arg("-C").arg(&part).arg(exe("deno")).status().map_err(|e| e.to_string())?.success();
+        if !ok || !part.join(exe("deno")).is_file() {
             return Err("could not unpack Deno".into());
         }
         // The add-on was removed meanwhile.
@@ -273,17 +264,12 @@ fn put_deno(progress: impl FnMut(f32)) -> Result<(), String> {
         }
         // One running can't be replaced: the old one stays until next time.
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-        std::fs::rename(part.join("deno.exe"), out.join("deno.exe")).map_err(|e| e.to_string())?;
+        std::fs::rename(part.join(exe("deno")), out.join(exe("deno"))).map_err(|e| e.to_string())?;
         std::fs::write(&note, &tag).map_err(|e| e.to_string())
     })();
     let _ = std::fs::remove_file(&zip);
     let _ = std::fs::remove_dir_all(&part);
     r
-}
-
-/// Windows' own tar (it reads zip files).
-fn tar_exe() -> PathBuf {
-    std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32").join("tar.exe")
 }
 
 /// Installs the add-on. `progress(fraction, step)`; step 0 = yt-dlp,
@@ -293,23 +279,24 @@ pub fn install(mut progress: impl FnMut(f32, u8)) -> Result<(), String> {
     put_ytdlp(&tag, &zip, &sums, &mut |p| progress(p * 0.13, 0))?;
     let dir = tools_dir();
     let zip = dir.join("ffmpeg.zip");
-    fetch_to(FFMPEG_ZIP, &zip, |p| progress(0.13 + p * 0.6, 1))?;
+    fetch_to(&format!("{FFMPEG_URL}/{FFMPEG_BUILD}"), &zip, |p| progress(0.13 + p * 0.6, 1))?;
     let unpack = || -> Result<(), String> {
-        check_sum(&zip, FFMPEG_SUMS, FFMPEG_ASSET)?;
+        check_sum(&zip, &format!("{FFMPEG_URL}/checksums.sha256"), FFMPEG_BUILD)?;
         let out = dir.join("ffmpeg");
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-        let ok = quiet(&tar_exe())
+        let ok = quiet(&sys::tar())
             .arg("-xf")
             .arg(&zip)
             .arg("-C")
             .arg(&out)
-            .args(["--strip-components", "2", "*/bin/*.exe", "*/bin/*.dll"])
+            .args(["--strip-components", "2"])
+            .args(sys::FFMPEG_FILES)
             .status()
             .map_err(|e| e.to_string())?
             .success();
-        let _ = std::fs::remove_file(out.join("ffplay.exe"));
-        if !ok || !out.join("ffmpeg.exe").is_file() {
+        let _ = std::fs::remove_file(out.join(exe("ffplay")));
+        if !ok || !out.join(exe("ffmpeg")).is_file() {
             let _ = std::fs::remove_dir_all(&out);
             return Err("could not unpack ffmpeg".into());
         }
@@ -331,7 +318,7 @@ pub fn remove() -> Result<(), String> {
     let dir = tools_dir();
     let _ = std::fs::remove_dir_all(dir.join("ffmpeg"));
     let _ = std::fs::remove_dir_all(dir.join("deno"));
-    for f in ["deno.txt", "deno.zip", "yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new", "ffmpeg.zip", "yt-dlp.txt", YTDLP_ZIP] {
+    for f in ["deno.txt", "deno.zip", "yt-dlp.exe", "yt-dlp.exe.old", "yt-dlp.exe.new", "ffmpeg.zip", "yt-dlp.txt", YTDLP_BUILD] {
         let _ = std::fs::remove_file(dir.join(f));
     }
     if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -777,8 +764,7 @@ fn kill(gid: &str) {
     if let Ok(mut s) = STOPPING.lock() {
         s.push(gid.to_string());
     }
-    let tk = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32").join("taskkill.exe");
-    let _ = quiet(&tk).args(["/T", "/F", "/PID", &l.pid.to_string()]).status();
+    sys::kill_tree(l.pid);
 }
 
 /// Stops every video download (Ferry is closing); they resume next time.

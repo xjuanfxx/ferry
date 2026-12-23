@@ -11,10 +11,7 @@ mod drag;
 mod net;
 mod host;
 mod popup;
-#[cfg(windows)]
-mod chrome;
-#[cfg(windows)]
-mod tray;
+mod sys;
 mod update;
 mod extension;
 mod torrent;
@@ -32,6 +29,7 @@ mod video;
 pub(crate) use i18n::tr;
 use i18n::{mark, trc, trf};
 use aria2::{Cmd, Item, Snapshot};
+use sys::{tray, TrayEvent};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -280,8 +278,7 @@ fn torrent_opts(s: &serde_json::Value) -> aria2::TorrentOpts {
 fn retheme(ui: &AppWindow) {
     ui.global::<Theme>().set_light(theme::is_light());
     popup::retheme();
-    #[cfg(windows)]
-    chrome::recolor();
+    sys::recolor();
 }
 
 /// A debrid download waiting until the service allows one more at once.
@@ -504,7 +501,7 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
                 format!("{} (.{ext})", kind_name(d.kind))
             }
             .into();
-            d.folder = i.dir.replace('/', "\\").into();
+            d.folder = sys::native(&i.dir).into();
             d.via = source_of(i).into();
             d.added = long_date(i.added).into();
             d.finished = long_date(i.finished).into();
@@ -556,36 +553,12 @@ fn details_of(s: &UiState) -> (Details, Option<String>) {
     }
 }
 
-/// Free and total bytes on the drive that holds `dir`.
-#[cfg(windows)]
-fn disk_space(dir: &str) -> Option<(u64, u64)> {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
-    }
-    // Walk up until an existing folder is found (the download folder may not exist yet).
-    let mut path = PathBuf::from(dir);
-    while !path.exists() {
-        if !path.pop() {
-            return None;
-        }
-    }
-    let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
-    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
-    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
-    if ok != 0 && total > 0 { Some((avail, total)) } else { None }
-}
-#[cfg(not(windows))]
-fn disk_space(_dir: &str) -> Option<(u64, u64)> {
-    None
-}
-
 /// Disk line for the overview; read at most every 5 seconds.
 fn update_disk(ui: &AppWindow, s: &mut UiState) {
     let dir = ui.get_default_dir().to_string();
     let fresh = matches!(&s.disk, Some((d, _, _, at)) if *d == dir && at.elapsed().as_secs() < 5);
     if !fresh {
-        s.disk = disk_space(&dir).map(|(free, total)| (dir.clone(), free, total, std::time::Instant::now()));
+        s.disk = sys::disk_space(&dir).map(|(free, total)| (dir.clone(), free, total, std::time::Instant::now()));
     }
     let in_list: u64 = s.items.iter().map(|i| i.total).sum();
     match &s.disk {
@@ -777,7 +750,6 @@ fn push_speed(ui: &AppWindow, down: u64, up: u64) {
                 2 => sub.push_str(&tr("  ·  then shut down")),
                 _ => {}
             }
-            #[cfg(windows)]
             TRAY.with(|t| {
                 if let Some(t) = t.borrow_mut().as_mut() {
                     let tip = if active > 0 { format!("Ferry  ·  {}/s  ·  {sub}", human(down)) } else { "Ferry".to_string() };
@@ -800,7 +772,7 @@ fn item_name(gid: &str) -> String {
 fn item_path(gid: &str) -> Option<(String, String)> {
     ST.with(|s| {
         s.borrow().as_ref().and_then(|s| {
-            s.items.iter().find(|i| i.gid == gid).map(|i| (i.path.replace('/', "\\"), i.dir.replace('/', "\\")))
+            s.items.iter().find(|i| i.gid == gid).map(|i| (sys::native(&i.path), sys::native(&i.dir)))
         })
     })
 }
@@ -815,35 +787,35 @@ fn extracted_folder(gid: &str) -> Option<String> {
     ST.with(|s| {
         let s = s.borrow();
         let i = s.as_ref()?.items.iter().find(|i| i.gid == gid)?;
-        let f = i.extract.strip_prefix("ok:")?.replace('/', "\\");
+        let f = sys::native(i.extract.strip_prefix("ok:")?);
         Path::new(&f).is_dir().then_some(f)
     })
 }
 
 fn open_item(gid: &str) {
     if let Some(f) = extracted_folder(gid) {
-        open_in_explorer(format!("\"{f}\""));
+        sys::open(&f);
         return;
     }
     if let Some((path, dir)) = item_path(gid) {
         if !path.is_empty() && Path::new(&path).is_file() {
-            open_in_explorer(format!("\"{path}\""));
+            sys::open(&path);
         } else if !dir.is_empty() {
-            open_in_explorer(format!("\"{dir}\""));
+            sys::open(&dir);
         }
     }
 }
 
 fn open_folder(gid: &str) {
     if let Some(f) = extracted_folder(gid) {
-        open_in_explorer(format!("/select,\"{f}\""));
+        sys::show_in_folder(&f);
         return;
     }
     if let Some((path, dir)) = item_path(gid) {
         if !path.is_empty() && Path::new(&path).exists() {
-            open_in_explorer(format!("/select,\"{path}\""));
+            sys::show_in_folder(&path);
         } else if !dir.is_empty() {
-            open_in_explorer(format!("\"{dir}\""));
+            sys::open(&dir);
         }
     }
 }
@@ -988,69 +960,17 @@ fn save_settings(data_dir: &Path, v: &serde_json::Value) {
     let _ = std::fs::write(settings_path(data_dir), serde_json::to_vec_pretty(v).unwrap_or_default());
 }
 
-fn open_in_explorer(arg: String) {
-    let mut cmd = std::process::Command::new("explorer.exe");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.raw_arg(arg);
-    }
-    #[cfg(not(windows))]
-    cmd.arg(arg);
-    let _ = cmd.spawn();
-}
-
-/// Windows' scale for this machine (1.0 = 100 %).
-#[cfg(windows)]
-fn system_scale() -> f32 {
-    #[link(name = "user32")]
-    extern "system" {
-        fn SetProcessDpiAwarenessContext(value: isize) -> i32;
-        fn GetDpiForSystem() -> u32;
-    }
-    // Per-monitor aware (v2), the same mode winit uses; then the DPI is real.
-    unsafe {
-        SetProcessDpiAwarenessContext(-4);
-        GetDpiForSystem() as f32 / 96.0
-    }
-}
-#[cfg(not(windows))]
-fn system_scale() -> f32 {
-    1.0
-}
-
-/// Usable screen area in pixels (without the taskbar).
-#[cfg(windows)]
-fn work_area() -> (f32, f32) {
-    #[link(name = "user32")]
-    extern "system" {
-        fn GetSystemMetrics(index: i32) -> i32;
-    }
-    // SM_CXFULLSCREEN / SM_CYFULLSCREEN
-    unsafe { (GetSystemMetrics(16) as f32, GetSystemMetrics(17) as f32) }
-}
-#[cfg(not(windows))]
-fn work_area() -> (f32, f32) {
-    (f32::MAX, f32::MAX)
-}
-
 /// Opening size: 1060×660 at Windows' scale (like Rayburst), at most about two thirds of the screen.
 fn initial_size(ui: &AppWindow, scale: f32) {
-    let (sw, sh) = work_area();
+    let (sw, sh) = sys::screen_size();
     let w = (1060.0 * scale).min(sw * 0.66).max((900.0 * scale).min(sw * 0.92));
     let h = (660.0 * scale).min(sh * 0.75).max((500.0 * scale).min(sh * 0.92));
     ui.window().set_size(slint::PhysicalSize::new(w as u32, h as u32));
     // Open in the middle of the screen (above the taskbar), like the popups.
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
-        let mut wa: RECT = std::mem::zeroed();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) != 0 {
-            let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
-            let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
-            ui.window().set_position(slint::PhysicalPosition::new(x.max(wa.left as f32) as i32, y.max(wa.top as f32) as i32));
-        }
+    if let Some((left, top, width, height)) = sys::work_area() {
+        let x = left + (width - w) / 2.0;
+        let y = top + (height - h) / 2.0;
+        ui.window().set_position(slint::PhysicalPosition::new(x.max(left) as i32, y.max(top) as i32));
     }
 }
 
@@ -1119,7 +1039,6 @@ fn found_update(ui: &AppWindow, r: update::Release, announce: bool) {
             ui.set_show_update(true);
         } else {
             UPDATE_PENDING.with(|p| p.set(true));
-            #[cfg(windows)]
             TRAY.with(|t| {
                 if let Some(t) = t.borrow_mut().as_mut() {
                     t.notify(
@@ -1230,7 +1149,6 @@ fn refresh_extension_status(ui: &AppWindow) {
 thread_local! {
     static APP_CTX: RefCell<Option<(slint::Weak<AppWindow>, Rc<Sender<Cmd>>)>> = const { RefCell::new(None) };
 }
-#[cfg(windows)]
 thread_local! {
     static TRAY: RefCell<Option<tray::Tray>> = const { RefCell::new(None) };
 }
@@ -1245,7 +1163,6 @@ pub(crate) fn tray_readd() {
     });
 }
 
-#[cfg(windows)]
 fn tray_labels() {
     tray::set_labels([
         tr("Show Ferry"),
@@ -1402,33 +1319,28 @@ pub(crate) fn show_notice(list: Vec<notify::Notice>) {
     };
     LAST_NOTICE.with(|l| *l.borrow_mut() = if list.len() == 1 { Some(list[0].clone()) } else { None });
     NOTICE_UPDATE.with(|n| n.set(false));
-    #[cfg(windows)]
     TRAY.with(|t| {
         if let Some(t) = t.borrow_mut().as_mut() {
             t.notify(&title, &body);
         }
     });
-    #[cfg(not(windows))]
-    let _ = (title, body);
 }
 
 /// The notification was clicked: show the file, or the failed download in Ferry.
-#[cfg(windows)]
 fn notice_clicked(ui: &AppWindow) {
     if NOTICE_UPDATE.with(|n| n.get()) {
         show_window(ui);
         return;
     }
     match LAST_NOTICE.with(|l| l.borrow().clone()) {
-        Some(n) if n.ok && Path::new(&n.path).exists() => open_in_explorer(format!("/select,\"{}\"", n.path)),
+        Some(n) if n.ok && Path::new(&n.path).exists() => sys::show_in_folder(&n.path),
         Some(n) => show_in_list(&n.gid),
         None => show_window(ui),
     }
 }
 
-/// Runs on the Slint event loop (see tray.rs).
-#[cfg(windows)]
-fn on_tray(ev: tray::TrayEvent) {
+/// Runs on the Slint event loop (see sys::tray).
+fn on_tray(ev: TrayEvent) {
     APP_CTX.with(|a| {
         let a = a.borrow();
         let Some((w, tx)) = a.as_ref() else { return };
@@ -1437,30 +1349,30 @@ fn on_tray(ev: tray::TrayEvent) {
             ST.with(|s| s.borrow().as_ref().map(|s| s.items.iter().filter(|i| want(state_of(i))).map(|i| i.gid.clone()).collect()).unwrap_or_default())
         };
         match ev {
-            tray::TrayEvent::Show => show_window(&ui),
-            tray::TrayEvent::NoticeClick => notice_clicked(&ui),
-            tray::TrayEvent::Limit(b) => set_global_limit(b),
-            tray::TrayEvent::WhenDone(v) => {
+            TrayEvent::Show => show_window(&ui),
+            TrayEvent::NoticeClick => notice_clicked(&ui),
+            TrayEvent::Limit(b) => set_global_limit(b),
+            TrayEvent::WhenDone(v) => {
                 power::set(v);
                 ui.set_set_when_done(v);
             }
-            tray::TrayEvent::LimitCustom => {
+            TrayEvent::LimitCustom => {
                 show_window(&ui);
                 open_limit(&ui, None);
             }
-            tray::TrayEvent::PauseAll => {
+            TrayEvent::PauseAll => {
                 let g = gids(&|st| st == 0 || st == 1);
                 if !g.is_empty() {
                     let _ = tx.send(Cmd::Pause(g));
                 }
             }
-            tray::TrayEvent::ResumeAll => {
+            TrayEvent::ResumeAll => {
                 let g = gids(&|st| st == 2);
                 if !g.is_empty() {
                     let _ = tx.send(Cmd::Resume(g));
                 }
             }
-            tray::TrayEvent::Quit => {
+            TrayEvent::Quit => {
                 let _ = slint::quit_event_loop();
             }
         }
@@ -1528,7 +1440,7 @@ pub(crate) fn recent_dirs_model() -> ModelRc<SharedString> {
 
 /// Puts a folder at the top of the recent list (6 at most) and saves it.
 pub(crate) fn remember_dir(dir: &str) {
-    let dir = dir.trim().trim_end_matches('\\').to_string();
+    let dir = dir.trim().trim_end_matches(sys::SEP).to_string();
     if dir.is_empty() {
         return;
     }
@@ -2145,18 +2057,7 @@ fn item_url(gid: &str) -> Option<String> {
 /// Minimizes a popup (it has a taskbar button to bring it back; set again
 /// here in case the native window was not ready when it opened).
 pub fn minimize_popup<T: ComponentHandle>(c: &T) {
-    #[cfg(windows)]
-    {
-        use slint::winit_030::WinitWindowAccessor;
-        c.window().with_winit_window(|win| {
-            use slint::winit_030::winit::platform::windows::{IconExtWindows, WindowExtWindows};
-            use slint::winit_030::winit::window::Icon;
-            if let Ok(icon) = Icon::from_resource(1, None) {
-                win.set_taskbar_icon(Some(icon));
-            }
-            win.set_skip_taskbar(false);
-        });
-    }
+    sys::taskbar_button(c.window());
     c.window().set_minimized(true);
 }
 
@@ -2164,43 +2065,13 @@ pub fn minimize_popup<T: ComponentHandle>(c: &T) {
 /// taskbar icon and the native hit test. The native window only exists once
 /// the event loop has made it, so this retries every 50 ms until it is there.
 fn native_setup<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool) {
-    #[cfg(windows)]
-    {
-        fn attempt<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool, n: u32) {
-            let Some(c) = weak.upgrade() else { return };
-            use slint::winit_030::WinitWindowAccessor;
-            let done = c
-                .window()
-                .with_winit_window(|win| {
-                    use slint::winit_030::winit::platform::windows::{CornerPreference, IconExtWindows, WindowExtWindows};
-                    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-                    use slint::winit_030::winit::window::Icon;
-                    win.set_undecorated_shadow(true);
-                    win.set_corner_preference(CornerPreference::Round);
-                    // Taskbar and Alt+Tab icon, from the icon built into the exe
-                    // (resource 1). Browser windows get one too: each is its own
-                    // window ("file.zip — Ferry"), so one that ended up behind
-                    // another app can be brought back from the taskbar.
-                    if let Ok(icon) = Icon::from_resource(1, None) {
-                        win.set_taskbar_icon(Some(icon));
-                    }
-                    win.set_skip_taskbar(false);
-                    if let Ok(h) = win.window_handle() {
-                        if let RawWindowHandle::Win32(h) = h.as_raw() {
-                            let kind = if popup { chrome::Kind::Popup } else { chrome::Kind::Main };
-                            chrome::install(h.hwnd.get() as _, kind);
-                        }
-                    }
-                })
-                .is_some();
-            if !done && n < 100 {
-                slint::Timer::single_shot(std::time::Duration::from_millis(50), move || attempt(weak, popup, n + 1));
-            }
+    fn attempt<T: ComponentHandle + 'static>(weak: slint::Weak<T>, popup: bool, n: u32) {
+        let Some(c) = weak.upgrade() else { return };
+        if !sys::dress_window(c.window(), popup) && n < 100 {
+            slint::Timer::single_shot(std::time::Duration::from_millis(50), move || attempt(weak, popup, n + 1));
         }
-        attempt(weak, popup, 0);
     }
-    #[cfg(not(windows))]
-    let _ = (weak, popup);
+    attempt(weak, popup, 0);
 }
 
 // ---------- debrid ----------
@@ -2338,7 +2209,6 @@ fn start_power(ui: &AppWindow) {
     ui.set_set_when_done(0);
     ui.set_power_what(what);
     ui.set_power_left(60);
-    #[cfg(windows)]
     show_window(ui);
     ui.set_show_power(true);
     let w = ui.as_weak();
@@ -2957,11 +2827,10 @@ fn main() {
         browser::forward(urls, dir);
         return;
     }
-    let download_dir = std::env::var("USERPROFILE").map(|h| format!("{h}\\Downloads")).unwrap_or_else(|_| ".".into());
-    let appdata = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."));
-    let data_dir = appdata.join(APP);
+    let download_dir = sys::downloads_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_else(|| ".".into());
+    let data_dir = sys::config_dir().unwrap_or_else(|| APP.into());
     // Carry over the data from the old "Nimbo" name.
-    let old_dir = appdata.join("Nimbo");
+    let old_dir = data_dir.with_file_name("Nimbo");
     if !data_dir.exists() && old_dir.is_dir() {
         let _ = std::fs::rename(&old_dir, &data_dir);
     }
@@ -2983,7 +2852,7 @@ fn main() {
     let lang = i18n::saved(settings.get("lang"));
     i18n::set(&lang);
     theme::set_mode(settings.get("theme").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
-    let scale = system_scale();
+    let scale = sys::init_scale();
     let ui = AppWindow::new().expect("window");
     // Again now that Slint is running: picked before, its own texts stayed in
     // Windows' language (only Ferry's messages followed the setting).
@@ -3255,7 +3124,6 @@ fn main() {
         let set: Rc<dyn Fn(u64)> = Rc::new(move |bytes: u64| {
             GLOBAL_LIMIT.store(bytes, Ordering::Relaxed);
             let _ = tx2.send(Cmd::SetLimit(bytes));
-            #[cfg(windows)]
             tray::set_limit(bytes);
             if let Some(ui) = w.upgrade() {
                 ui.set_limit_text(if bytes == 0 { String::new() } else { limit_text(bytes) }.into());
@@ -3314,16 +3182,7 @@ fn main() {
         let w = ui.as_weak();
         let close_mode = close_mode.clone();
         ui.on_close_window(move || {
-            let tray_up = {
-                #[cfg(windows)]
-                {
-                    TRAY.with(|t| t.borrow().is_some())
-                }
-                #[cfg(not(windows))]
-                {
-                    false
-                }
-            };
+            let tray_up = TRAY.with(|t| t.borrow().is_some());
             match close_mode.get() {
                 0 if tray_up => w.unwrap().set_show_close(true),
                 1 if tray_up => {
@@ -3444,7 +3303,7 @@ fn main() {
                 Some(exe) => {
                     let _ = std::process::Command::new(exe).arg(extension::AMO).spawn();
                 }
-                None => open_in_explorer(format!("\"{}\"", extension::AMO)),
+                None => sys::open(extension::AMO),
             }
             ui.set_ext_opened(true);
         });
@@ -3519,11 +3378,11 @@ fn main() {
                 return;
             }
             if ui.get_ext_ff() && ui.get_ext_xpi() == 2 {
-                open_in_explorer(format!("/select,\"{p}\""));
+                sys::show_in_folder(&p);
             } else if ui.get_ext_ff() {
-                open_in_explorer(format!("/select,\"{}\"", ui.get_ext_path()));
+                sys::show_in_folder(&ui.get_ext_path());
             } else {
-                open_in_explorer(format!("\"{p}\""));
+                sys::open(&p);
             }
         });
     }
@@ -3699,7 +3558,7 @@ fn main() {
     {
         ui.on_update_page(|| {
             if let Some(page) = UPDATE.with(|u| u.borrow().as_ref().map(|r| r.url.clone())) {
-                open_in_explorer(format!("\"{page}\""));
+                sys::open(&page);
             }
         });
     }
@@ -3731,7 +3590,7 @@ fn main() {
                     });
                 }
                 (2, _) => {}
-                _ => open_in_explorer(format!("\"{page}\"")),
+                _ => sys::open(&page),
             }
         });
     }
@@ -4288,7 +4147,7 @@ fn main() {
     }
     ui.on_debrid_page(|i| {
         if let Some(svc) = debrid::ALL.get(i as usize) {
-            open_in_explorer(format!("\"{}\"", svc.key_page()));
+            sys::open(svc.key_page());
         }
     });
     {
@@ -4505,7 +4364,6 @@ fn main() {
             }
             ui.set_default_conns(conns);
             i18n::set(&lang);
-            #[cfg(windows)]
             tray_labels();
             close_mode.set(close);
             AUTO_UPDATE.store(auto_update, Ordering::Relaxed);
@@ -4622,7 +4480,6 @@ fn main() {
     browser::serve(on_browser_add, on_browser_show);
     // Lets the extension start Ferry when it is closed.
     std::thread::spawn(host::register);
-    #[cfg(windows)]
     {
         tray_labels();
         let t = tray::Tray::new(on_tray, "Ferry");
@@ -4673,7 +4530,6 @@ fn main() {
     // Keeps running while the window is hidden in the tray.
     slint::run_event_loop_until_quit().expect("event loop");
     let _ = ui.hide();
-    #[cfg(windows)]
     TRAY.with(|t| t.borrow_mut().take());
 
     let _ = tx.send(Cmd::Quit);

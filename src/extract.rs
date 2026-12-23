@@ -66,16 +66,12 @@ pub fn set_passwords(list: Vec<String>) {
 pub fn find_7z() -> Option<PathBuf> {
     let mut list = vec![];
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-        list.push(dir.join("7z.exe"));
+        list.push(dir.join(crate::sys::exe("7z")));
     }
     if let Some(p) = std::env::var_os("FERRY_7Z") {
         list.push(PathBuf::from(p));
     }
-    for v in ["ProgramFiles", "ProgramW6432"] {
-        if let Some(p) = std::env::var_os(v) {
-            list.push(PathBuf::from(p).join("7-Zip").join("7z.exe"));
-        }
-    }
+    list.extend(crate::sys::seven_zip_places());
     list.into_iter().find(|p| p.is_file())
 }
 
@@ -313,7 +309,7 @@ fn start(hist: &History, r: &Rec, by_hand: bool, password: Option<String>) -> bo
                         let _ = std::fs::remove_file(p);
                     }
                 }
-                format!("ok:{}", out.display().to_string().replace('/', "\\"))
+                format!("ok:{}", crate::sys::native(&out.display().to_string()))
             }
             Err(why) => {
                 crate::sound::play(crate::sound::Sound::ExtractFailed);
@@ -334,16 +330,6 @@ fn put(gids: &[String], st: &str) {
 }
 
 /// A new folder next to the archive, named after it ("Name", "Name (2)"…).
-/// Hides the marker file in Explorer.
-#[cfg(windows)]
-fn hide(p: &Path) {
-    use std::os::windows::ffi::OsStrExt;
-    let w: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
-    unsafe {
-        windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(w.as_ptr(), windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN);
-    }
-}
-
 fn new_folder(target: &Path, stem: &str) -> PathBuf {
     let dir = target.parent().unwrap_or(Path::new("."));
     let stem = if stem.trim().is_empty() { "Extracted" } else { stem.trim_end_matches(['.', ' ']) };
@@ -367,8 +353,7 @@ fn run(exe: &Path, target: &Path, stem: &str, multi: bool, gids: &[String], pass
     let out = new_folder(target, stem);
     if std::fs::create_dir_all(&out).is_ok() {
         let _ = std::fs::write(out.join(PARTIAL), b"Ferry is extracting into this folder.\r\n");
-        #[cfg(windows)]
-        hide(&out.join(PARTIAL));
+        crate::sys::hide_file(&out.join(PARTIAL));
     }
     let res = seven(exe, target, &out, multi, gids, password).and_then(|clean| {
         // name.tar.gz and the like: 7-Zip gives the .tar, which is opened too.
@@ -435,11 +420,10 @@ fn seven(exe: &Path, target: &Path, out: &Path, multi: bool, gids: &[String], pa
         .arg(target)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW, and BELOW_NORMAL_PRIORITY_CLASS when light.
-        cmd.creation_flags(0x0800_0000 | if light { 0x0000_4000 } else { 0 });
+    if light {
+        crate::sys::hide_console_low(&mut cmd);
+    } else {
+        crate::sys::hide_console(&mut cmd);
     }
     let mut child = cmd.spawn().map_err(|_| "no7z".to_string())?;
     if let (Some(p), Some(mut input)) = (password, child.stdin.take()) {

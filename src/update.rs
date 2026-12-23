@@ -106,8 +106,7 @@ pub fn check() -> Result<Option<Release>, String> {
 
 /// Is this ferry.exe the one Ferry-Setup.exe installed?
 pub fn installed() -> bool {
-    let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA")) else { return false };
-    let dir = std::path::Path::new(&local).join("Programs").join("Ferry");
+    let (Ok(exe), Some(dir)) = (std::env::current_exe(), crate::sys::install_dir()) else { return false };
     let same = |a: &std::path::Path, b: &std::path::Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
     exe.parent().is_some_and(|p| same(p, &dir)) && dir.join(SETUP).is_file()
 }
@@ -145,17 +144,8 @@ pub fn checksum_for(sums: &str, file: &str) -> Option<String> {
     })
 }
 
-#[cfg(windows)]
 pub fn sha256_hex(data: &[u8]) -> Option<String> {
-    use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
-    let mut out = [0u8; 32];
-    let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, out.as_mut_ptr(), 32) };
-    (st == 0).then(|| out.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-#[cfg(not(windows))]
-pub fn sha256_hex(_: &[u8]) -> Option<String> {
-    None
+    crate::checksum::hash(data, crate::checksum::Alg::Sha256)
 }
 
 #[cfg(test)]

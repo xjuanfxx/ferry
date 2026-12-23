@@ -13,11 +13,6 @@ use std::process::Command;
 
 pub const REPO: &str = "AnInsomniacy/aria2-next";
 
-#[cfg(target_arch = "aarch64")]
-const ARCH: &str = "windows-arm64";
-#[cfg(not(target_arch = "aarch64"))]
-const ARCH: &str = "windows-x86_64";
-
 #[derive(Clone)]
 pub struct Release {
     pub version: String,
@@ -28,12 +23,13 @@ pub struct Release {
 
 fn quiet(bin: &Path) -> Command {
     let mut c = Command::new(bin);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::sys::hide_console(&mut c);
     c
+}
+
+/// The engine's file while it is swapped: "aria2-next.exe.old".
+fn swap_name(what: &str) -> String {
+    format!("{}.{what}", crate::sys::exe("aria2-next"))
 }
 
 /// "aria2-next version 3.1.3" -> "3.1.3"
@@ -75,9 +71,9 @@ pub fn check(current: &str) -> Result<Option<Release>, String> {
             .as_str()
             .map(str::to_string)
     };
-    let exe = format!("aria2-next-{version}-{ARCH}.exe");
+    let exe = format!("aria2-next-{version}-{}", crate::sys::ENGINE_BUILD);
     let (Some(exe_url), Some(sums_url)) = (asset(&exe), asset(&format!("aria2-next-{version}-checksums.sha256"))) else {
-        return Ok(None); // no Windows build in this release (yet)
+        return Ok(None); // no build for this system in this release (yet)
     };
     Ok(Some(Release { version, exe_url, sums_url, asset: exe }))
 }
@@ -95,8 +91,8 @@ pub fn install(rel: &Release, bin: &Path) -> Result<(), String> {
         return Err("the download is damaged (checksum mismatch)".into());
     }
     let dir = bin.parent().ok_or("no folder")?;
-    let new = dir.join("aria2-next.exe.new");
-    let old = dir.join("aria2-next.exe.old");
+    let new = dir.join(swap_name("new"));
+    let old = dir.join(swap_name("old"));
     std::fs::write(&new, &data).map_err(|e| e.to_string())?;
     if version_of(&new).as_deref() != Some(rel.version.as_str()) {
         let _ = std::fs::remove_file(&new);
@@ -116,13 +112,13 @@ pub fn install(rel: &Release, bin: &Path) -> Result<(), String> {
 
 /// Puts the previous engine back (the new one did not start).
 pub fn roll_back(bin: &Path) -> bool {
-    let old = bin.with_file_name("aria2-next.exe.old");
+    let old = bin.with_file_name(swap_name("old"));
     old.is_file() && std::fs::remove_file(bin).is_ok() && std::fs::rename(&old, bin).is_ok()
 }
 
 /// Leftovers of an earlier swap, once nothing runs them.
 pub fn clean_up(bin: &Path) {
-    for n in ["aria2-next.exe.old", "aria2-next.exe.new"] {
+    for n in [swap_name("old"), swap_name("new")] {
         let _ = std::fs::remove_file(bin.with_file_name(n));
     }
 }

@@ -1,6 +1,7 @@
 //! Checksums of a downloaded file (row menu → Check checksum), read in
 //! pieces so a big file never sits in memory. SHA-256, SHA-1 or MD5: which
 //! one follows from the length of the hash the user pastes.
+use crate::sys::Hasher;
 use std::io::Read;
 use std::path::Path;
 
@@ -39,7 +40,7 @@ impl Alg {
         }
     }
 
-    fn len(self) -> usize {
+    pub fn len(self) -> usize {
         match self {
             Alg::Md5 => 16,
             Alg::Sha1 => 20,
@@ -56,30 +57,11 @@ pub fn aria2_option(pasted: &str) -> Option<String> {
 
 /// The file's checksum in lowercase hex. `progress` gets the fraction read
 /// (0.0–1.0) now and then; returning false stops early (Err with no text).
-#[cfg(windows)]
 pub fn hash_file(path: &Path, alg: Alg, mut progress: impl FnMut(f32) -> bool) -> Result<String, String> {
-    use windows_sys::Win32::Security::Cryptography::{
-        BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash, BCryptHashData, BCRYPT_HASH_HANDLE, BCRYPT_MD5_ALG_HANDLE,
-        BCRYPT_SHA1_ALG_HANDLE, BCRYPT_SHA256_ALG_HANDLE,
-    };
-    let handle = match alg {
-        Alg::Md5 => BCRYPT_MD5_ALG_HANDLE,
-        Alg::Sha1 => BCRYPT_SHA1_ALG_HANDLE,
-        Alg::Sha256 => BCRYPT_SHA256_ALG_HANDLE,
-    };
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let total = f.metadata().map(|m| m.len()).unwrap_or(0).max(1);
-    let mut h: BCRYPT_HASH_HANDLE = std::ptr::null_mut();
-    if unsafe { BCryptCreateHash(handle, &mut h, std::ptr::null_mut(), 0, std::ptr::null(), 0, 0) } != 0 {
-        return Err(format!("{} is not available", alg.label()));
-    }
-    struct Guard(BCRYPT_HASH_HANDLE);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            unsafe { BCryptDestroyHash(self.0) };
-        }
-    }
-    let _g = Guard(h);
+    let mut h = Hasher::new(alg).ok_or_else(|| format!("{} is not available", alg.label()))?;
+    let failed = || format!("{} failed", alg.label());
     let mut buf = vec![0u8; 1 << 20];
     let mut read: u64 = 0;
     let mut tick = std::time::Instant::now();
@@ -88,8 +70,8 @@ pub fn hash_file(path: &Path, alg: Alg, mut progress: impl FnMut(f32) -> bool) -
         if n == 0 {
             break;
         }
-        if unsafe { BCryptHashData(h, buf.as_ptr(), n as u32, 0) } != 0 {
-            return Err(format!("{} failed", alg.label()));
+        if !h.update(&buf[..n]) {
+            return Err(failed());
         }
         read += n as u64;
         if tick.elapsed().as_millis() >= 150 {
@@ -99,16 +81,21 @@ pub fn hash_file(path: &Path, alg: Alg, mut progress: impl FnMut(f32) -> bool) -
             }
         }
     }
-    let mut out = vec![0u8; alg.len()];
-    if unsafe { BCryptFinishHash(h, out.as_mut_ptr(), out.len() as u32, 0) } != 0 {
-        return Err(format!("{} failed", alg.label()));
-    }
-    Ok(out.iter().map(|b| format!("{b:02x}")).collect())
+    h.finish().map(|v| hex(&v)).ok_or_else(failed)
 }
 
-#[cfg(not(windows))]
-pub fn hash_file(_: &Path, _: Alg, _: impl FnMut(f32) -> bool) -> Result<String, String> {
-    Err("not supported".into())
+/// The checksum of something in memory, in lowercase hex.
+pub fn hash(data: &[u8], alg: Alg) -> Option<String> {
+    let mut h = Hasher::new(alg)?;
+    // In pieces: Windows takes at most 4 GB at once.
+    if !data.chunks(1 << 30).all(|c| h.update(c)) {
+        return None;
+    }
+    h.finish().map(|v| hex(&v))
+}
+
+fn hex(data: &[u8]) -> String {
+    data.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A pasted hash, cleaned up: hex digits only, lowercase ("SHA256: AB CD…" works).

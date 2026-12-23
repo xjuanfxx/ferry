@@ -332,44 +332,17 @@ fn parse_add(v: &Value) -> Option<BrowserAdd> {
     Some(BrowserAdd { urls, filename, dir: String::new(), show, size, video, title: title.trim().to_string(), audio })
 }
 
+const INSTANCE: &str = "Ferry.SingleInstance";
+
 /// True when another Ferry is already running (for this user session).
-#[cfg(windows)]
 pub fn another_instance() -> bool {
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-    use windows_sys::Win32::System::Threading::CreateMutexW;
-    let lock = if port() == PORT { "Local\\Ferry.SingleInstance".to_string() } else { format!("Local\\Ferry.SingleInstance.{}", port()) };
-    let name: Vec<u16> = lock.encode_utf16().chain(Some(0)).collect();
-    unsafe {
-        // The handle is kept for the life of the process on purpose.
-        let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-        !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS
-    }
+    let name = if port() == PORT { INSTANCE.to_string() } else { format!("{INSTANCE}.{}", port()) };
+    !crate::sys::claim_instance(&name)
 }
 
-#[cfg(not(windows))]
-pub fn another_instance() -> bool {
-    false
-}
-
-/// True when Ferry is running, without claiming the single-instance mutex.
-#[cfg(windows)]
+/// True when Ferry is running, without claiming the single instance.
 pub fn is_running() -> bool {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::OpenMutexW;
-    let name: Vec<u16> = "Local\\Ferry.SingleInstance".encode_utf16().chain(Some(0)).collect();
-    unsafe {
-        let h = OpenMutexW(0x0010_0000 /* SYNCHRONIZE */, 0, name.as_ptr());
-        if h.is_null() {
-            return false;
-        }
-        CloseHandle(h);
-        true
-    }
-}
-
-#[cfg(not(windows))]
-pub fn is_running() -> bool {
-    false
+    crate::sys::instance_running(INSTANCE)
 }
 
 /// POST to the running Ferry. Returns the JSON answer.

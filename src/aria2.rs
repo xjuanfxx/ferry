@@ -569,12 +569,7 @@ impl Aria2 {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
+        crate::sys::hide_console(&mut cmd);
         let child = cmd.spawn().map_err(|e| format!("No se pudo iniciar aria2: {e}"))?;
         let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).build();
         let mut a = Aria2 { child, url: format!("http://127.0.0.1:{port}/jsonrpc"), secret, agent };
@@ -1039,7 +1034,7 @@ fn folder_of(path: &str) -> Option<String> {
         .map(|p| p.trim().trim_end_matches('.').to_string())
         .filter(|p| !p.is_empty() && p != "." && p != "..")
         .collect();
-    (!clean.is_empty()).then(|| clean.join("\\"))
+    (!clean.is_empty()).then(|| clean.join(crate::sys::SEP))
 }
 
 /// Keeps a cached magnet's links in the list as "choosing" (shown paused)
@@ -1356,7 +1351,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     .filter_map(|g| {
                         let known = hist.get(g).map(|r| r.path.clone()).filter(|p| !p.is_empty());
                         // An unfinished download may not have its path in our history yet.
-                        known.or_else(|| file_of(a, g)).map(|p| p.replace('/', "\\"))
+                        known.or_else(|| file_of(a, g)).map(|p| crate::sys::native(&p))
                     })
                     .collect()
             } else {
@@ -1405,7 +1400,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     }
                     if let Some(p) = v.pointer("/files/0/path").and_then(Value::as_str) {
                         if !p.is_empty() {
-                            files.push(p.replace('/', "\\"));
+                            files.push(crate::sys::native(&p));
                         }
                     }
                 }
@@ -2247,13 +2242,17 @@ fn via_of(r: &Rec) -> String {
 fn common_dir<'a>(dirs: impl Iterator<Item = &'a str>) -> String {
     let mut common: Option<Vec<String>> = None;
     for d in dirs {
-        let parts: Vec<String> = d.replace('/', "\\").split('\\').filter(|p| !p.is_empty()).map(str::to_string).collect();
+        let mut parts: Vec<String> = d.split(['/', '\\']).filter(|p| !p.is_empty()).map(str::to_string).collect();
+        if crate::sys::SEP == "/" && d.starts_with('/') {
+            // From the root ("/home/…"): keep it when they're joined again.
+            parts.insert(0, String::new());
+        }
         common = Some(match common {
             None => parts,
             Some(c) => c.into_iter().zip(parts).take_while(|(x, y)| x.eq_ignore_ascii_case(y)).map(|(x, _)| x).collect(),
         });
     }
-    common.unwrap_or_default().join("\\")
+    common.unwrap_or_default().join(crate::sys::SEP)
 }
 
 /// The files of one torrent, as one row: summed sizes and speed, and the
@@ -2604,11 +2603,11 @@ mod tests {
 
     #[test]
     fn torrent_folders() {
-        assert_eq!(folder_of("Pack/Disc 1/a.jpg").as_deref(), Some("Pack\\Disc 1"));
+        assert_eq!(folder_of("Pack/Disc 1/a.jpg"), Some(crate::sys::native("Pack/Disc 1")));
         assert_eq!(folder_of("a.jpg"), None);
         assert_eq!(folder_of("../../x/a.jpg").as_deref(), Some("x"));
-        assert_eq!(folder_of("C:/Windows/a.dll").as_deref(), Some("C_\\Windows"));
-        assert_eq!(folder_of("Bad: name?/ end. /a").as_deref(), Some("Bad_ name_\\end"));
+        assert_eq!(folder_of("C:/Windows/a.dll"), Some(crate::sys::native("C_/Windows")));
+        assert_eq!(folder_of("Bad: name?/ end. /a"), Some(crate::sys::native("Bad_ name_/end")));
     }
 
     #[test]

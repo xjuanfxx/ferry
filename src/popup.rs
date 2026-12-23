@@ -110,7 +110,7 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
             let Some(w) = weak.upgrade() else { return };
             match clash(&w) {
                 (2, Some(gid), _) => crate::show_in_list(&gid),
-                (1, _, path) => crate::open_in_explorer(format!("/select,\"{path}\"")),
+                (1, _, path) => crate::sys::show_in_folder(&path),
                 _ => {}
             }
         });
@@ -187,7 +187,7 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
             }
         });
     }
-    center(&win, ASKING.with(|a| a.borrow().len()));
+    center(win.window(), 440.0, 244.0, ASKING.with(|a| a.borrow().len()));
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
     crate::bring_to_front(win.window());
@@ -366,7 +366,7 @@ pub fn video_window(url: String, title: String, dir: String, audio: Option<bool>
         });
     }
     let n = ASKING.with(|a| a.borrow().len()) + VIDEOS.with(|v| v.borrow().len());
-    place_center(win.window(), 560.0, 330.0, n);
+    center(win.window(), 560.0, 330.0, n);
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
     crate::bring_to_front(win.window());
@@ -386,26 +386,15 @@ fn forget_video(id: u64) {
     });
 }
 
-/// Puts a window of this logical size in the middle of the work area.
-fn place_center(win: &slint::Window, w: f32, h: f32, nth: usize) {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
-        let mut wa: RECT = std::mem::zeroed();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) == 0 {
-            return;
-        }
-        let s = GetDpiForSystem().max(96) as f32 / 96.0;
-        let (w, h) = (w * s, h * s);
-        let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
-        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
-        let off = (nth % 6) as f32 * 40.0 * s;
-        win.set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
-    }
-    #[cfg(not(windows))]
-    let _ = (win, w, h, nth);
+/// Puts a window of this logical size in the middle of the work area;
+/// several at once, each one a little lower and to the right.
+fn center(win: &slint::Window, w: f32, h: f32, nth: usize) {
+    let Some((left, top, width, height)) = crate::sys::work_area() else { return };
+    let s = crate::sys::screen_scale();
+    let x = left + (width - w * s) / 2.0;
+    let y = top + (height - h * s) / 2.0;
+    let off = (nth % 6) as f32 * 40.0 * s;
+    win.set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
 }
 
 /// Does this download clash with something? (kind, gid in the list, file path)
@@ -425,29 +414,6 @@ fn clash(w: &AddWindow) -> (i32, Option<String>, String) {
     (0, None, path_s)
 }
 
-/// Middle of the work area.
-fn center(win: &AddWindow, nth: usize) {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
-        let mut wa: RECT = std::mem::zeroed();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) == 0 {
-            return;
-        }
-        let s = GetDpiForSystem().max(96) as f32 / 96.0;
-        let (w, h) = (440.0 * s, 244.0 * s);
-        let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
-        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
-        // Several at once: each one a little lower and to the right.
-        let off = (nth % 6) as f32 * 40.0 * s;
-        win.window().set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
-    }
-    #[cfg(not(windows))]
-    let _ = (win, nth);
-}
-
 /// The next downloads of these links get a popup.
 pub fn expect(urls: &[String]) {
     EXPECT.with(|e| {
@@ -460,7 +426,7 @@ pub fn expect(urls: &[String]) {
 
 fn detail(i: &Item) -> String {
     match state_of(i) {
-        4 => i.path.replace('/', "\\"),
+        4 => crate::sys::native(&i.path),
         3 => i.url.clone(),
         _ => {
             let mut parts = vec![];
@@ -625,34 +591,11 @@ fn open_popup(i: &Item) {
         let used: Vec<usize> = o.borrow().iter().map(|p| p.slot).collect();
         (0..).find(|s| !used.contains(s)).unwrap_or(0)
     });
-    place(&win, slot);
+    center(win.window(), W, H, slot);
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
     OPEN.with(|o| o.borrow_mut().push(Open { id, gid, url: i.url.clone(), win, slot }));
 }
-
-/// Middle of the work area, like the "Add download" window; several at
-/// once are stacked a little lower and to the right.
-fn place(win: &DownloadPopup, slot: usize) {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
-        let mut wa: RECT = std::mem::zeroed();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) == 0 {
-            return;
-        }
-        let s = GetDpiForSystem().max(96) as f32 / 96.0;
-        let x = wa.left as f32 + ((wa.right - wa.left) as f32 - W * s) / 2.0;
-        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - H * s) / 2.0;
-        let off = (slot % 6) as f32 * 40.0 * s;
-        win.window().set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
-    }
-    #[cfg(not(windows))]
-    let _ = (win, slot);
-}
-
 
 // ---------- "Add torrent": a magnet or .torrent opened from outside ----------
 
@@ -704,29 +647,6 @@ enum Later {
 thread_local! {
     static TORRENTS: RefCell<Vec<TOpen>> = const { RefCell::new(Vec::new()) };
     static LATER: RefCell<Vec<(String, Later)>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Centers a window of this logical size on the screen's work area, each
-/// further one a little lower and to the right.
-fn center_any(win: &slint::Window, w: f32, h: f32, nth: usize) {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
-        let mut wa: RECT = std::mem::zeroed();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0) == 0 {
-            return;
-        }
-        let s = GetDpiForSystem().max(96) as f32 / 96.0;
-        let (w, h) = (w * s, h * s);
-        let x = wa.left as f32 + ((wa.right - wa.left) as f32 - w) / 2.0;
-        let y = wa.top as f32 + ((wa.bottom - wa.top) as f32 - h) / 2.0;
-        let off = (nth % 6) as f32 * 40.0 * s;
-        win.set_position(slint::PhysicalPosition::new((x + off) as i32, (y + off) as i32));
-    }
-    #[cfg(not(windows))]
-    let _ = (win, w, h, nth);
 }
 
 fn torrent_close(id: u64) {
@@ -910,7 +830,7 @@ pub fn torrent_window(url: String, dir: String, conns: u32, tx: Rc<Sender<Cmd>>)
             }
         });
     }
-    center_any(win.window(), 560.0, 480.0, TORRENTS.with(|t| t.borrow().len()));
+    center(win.window(), 560.0, 480.0, TORRENTS.with(|t| t.borrow().len()));
     let _ = win.show();
     crate::native_setup(win.as_weak(), true);
     crate::bring_to_front(win.window());

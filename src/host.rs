@@ -85,7 +85,7 @@ fn ensure_running() -> bool {
     }
     if !browser::is_running() {
         let Ok(exe) = std::env::current_exe() else { return false };
-        spawn_detached(&exe);
+        crate::sys::start_hidden(&exe, hidden_flag);
     }
     let deadline = Instant::now() + Duration::from_secs(12);
     while Instant::now() < deadline {
@@ -97,46 +97,14 @@ fn ensure_running() -> bool {
     false
 }
 
-fn spawn_detached(exe: &std::path::Path) {
-    let mut cmd = std::process::Command::new(exe);
-    cmd.arg("--background");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        // The browser runs hosts in a job that ends their children with them.
-        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
-        if cmd.spawn().is_ok() {
-            return;
-        }
-        // Some browsers (Helium, for one) don't let children leave their job,
-        // so a Ferry started from here would be killed with the host, in the
-        // middle of its downloads. Explorer starts it instead, outside the
-        // job; it takes no arguments, so a marker file says "start hidden".
-        if let Some(flag) = hidden_flag() {
-            if std::fs::write(&flag, b"").is_ok() {
-                if std::process::Command::new("explorer.exe").arg(exe).spawn().is_ok() {
-                    return;
-                }
-                let _ = std::fs::remove_file(&flag);
-            }
-        }
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-    }
-    let _ = cmd.spawn();
-}
-
-/// `%APPDATA%\Ferry\start-hidden`: the next Ferry starts in the tray.
+/// `start-hidden`, next to the settings: the next Ferry starts in the tray.
 fn hidden_flag() -> Option<std::path::PathBuf> {
-    let dir = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join("Ferry");
+    let dir = crate::sys::config_dir()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("start-hidden"))
 }
 
-/// Was this Ferry started by the host through Explorer (see `spawn_detached`)?
+/// Was this Ferry started by the host through Explorer (see `sys::start_hidden`)?
 /// Only a fresh marker counts, and it is used once.
 pub fn take_hidden_flag() -> bool {
     let Some(flag) = hidden_flag() else { return false };
@@ -156,55 +124,33 @@ pub fn register() {
     if std::env::var_os("FERRY_PORT").is_some() {
         return;
     }
-    #[cfg(windows)]
-    {
-        let Ok(exe) = std::env::current_exe() else { return };
-        let Ok(appdata) = std::env::var("APPDATA") else { return };
-        let dir = std::path::Path::new(&appdata).join(crate::APP).join("native");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
-        let path = exe.to_string_lossy().to_string();
-        let chrome = json!({
-            "name": HOST_NAME,
-            "description": "Ferry",
-            "path": path,
-            "type": "stdio",
-            "allowed_origins": [format!("chrome-extension://{CHROME_ID}/")],
-        });
-        let firefox = json!({
-            "name": HOST_NAME,
-            "description": "Ferry",
-            "path": path,
-            "type": "stdio",
-            "allowed_extensions": [FIREFOX_ID],
-        });
-        let (cpath, fpath) = (dir.join("chrome.json"), dir.join("firefox.json"));
-        let ok_c = std::fs::write(&cpath, serde_json::to_vec_pretty(&chrome).unwrap_or_default()).is_ok();
-        let ok_f = std::fs::write(&fpath, serde_json::to_vec_pretty(&firefox).unwrap_or_default()).is_ok();
-        let key = |vendor: &str| format!("Software\\{vendor}\\NativeMessagingHosts\\{HOST_NAME}");
-        if ok_c {
-            // Opera reads Chrome's key, Helium and Thorium Chromium's.
-            for vendor in ["Google\\Chrome", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser", "Chromium", "Vivaldi"] {
-                set_default_value(&key(vendor), &cpath.to_string_lossy());
-            }
-        }
-        if ok_f {
-            // Firefox forks read Mozilla's key unless they renamed it
-            // (LibreWolf does on other systems): both, to be sure.
-            for vendor in ["Mozilla", "LibreWolf", "Zen", "Floorp", "Waterfox"] {
-                set_default_value(&key(vendor), &fpath.to_string_lossy());
-            }
-        }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(dir) = crate::sys::config_dir().map(|d| d.join("native")) else { return };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
     }
-}
-
-#[cfg(windows)]
-fn set_default_value(subkey: &str, value: &str) {
-    use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
-    let k: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
-    let v: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
-    unsafe {
-        RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), std::ptr::null(), REG_SZ, v.as_ptr() as *const _, (v.len() * 2) as u32);
+    let path = exe.to_string_lossy().to_string();
+    let chrome = json!({
+        "name": HOST_NAME,
+        "description": "Ferry",
+        "path": path,
+        "type": "stdio",
+        "allowed_origins": [format!("chrome-extension://{CHROME_ID}/")],
+    });
+    let firefox = json!({
+        "name": HOST_NAME,
+        "description": "Ferry",
+        "path": path,
+        "type": "stdio",
+        "allowed_extensions": [FIREFOX_ID],
+    });
+    let (cpath, fpath) = (dir.join("chrome.json"), dir.join("firefox.json"));
+    let ok_c = std::fs::write(&cpath, serde_json::to_vec_pretty(&chrome).unwrap_or_default()).is_ok();
+    let ok_f = std::fs::write(&fpath, serde_json::to_vec_pretty(&firefox).unwrap_or_default()).is_ok();
+    if ok_c {
+        crate::sys::point_browsers(HOST_NAME, &cpath, false);
+    }
+    if ok_f {
+        crate::sys::point_browsers(HOST_NAME, &fpath, true);
     }
 }

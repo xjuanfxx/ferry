@@ -14,24 +14,10 @@ pub fn get() -> i32 {
 }
 
 /// Does it now (after the countdown).
-#[cfg(windows)]
 pub fn act(what: i32) {
     match what {
-        1 => {
-            use windows_sys::Win32::System::Power::SetSuspendState;
-            // Sleep (not hibernate), wake events allowed.
-            unsafe { SetSuspendState(0, 0, 0) };
-        }
-        2 => {
-            use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new("shutdown")
-                .args(["/s", "/t", "0"])
-                .creation_flags(0x0800_0000)
-                .spawn();
-        }
+        1 => crate::sys::sleep(),
+        2 => crate::sys::shut_down(),
         _ => {}
     }
 }
-
-#[cfg(not(windows))]
-pub fn act(_: i32) {}

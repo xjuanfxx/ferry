@@ -163,17 +163,8 @@ pub fn parse(data: &[u8]) -> Option<Torrent> {
     Some(Torrent { name, magnet, files })
 }
 
-#[cfg(windows)]
 fn sha1_hex(data: &[u8]) -> Option<String> {
-    use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA1_ALG_HANDLE};
-    let mut out = [0u8; 20];
-    let st = unsafe { BCryptHash(BCRYPT_SHA1_ALG_HANDLE, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, out.as_mut_ptr(), 20) };
-    (st == 0).then(|| out.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-#[cfg(not(windows))]
-fn sha1_hex(_: &[u8]) -> Option<String> {
-    None
+    crate::checksum::hash(data, crate::checksum::Alg::Sha1)
 }
 
 /// Is this argument / link a .torrent file on disk?

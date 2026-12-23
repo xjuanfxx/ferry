@@ -96,15 +96,9 @@ pub fn play(s: Sound) {
     if !ON.load(Ordering::Relaxed) {
         return;
     }
-    // PlaySound with SND_ASYNC reads the WAV from memory while it plays: the
+    // The WAV is read from memory while it plays: the
     // data has to live as long as the program, so it's kept here.
     static CACHE: [OnceLock<Vec<u8>>; 5] = [const { OnceLock::new() }; 5];
     let data = CACHE[s as usize].get_or_init(|| wav(s));
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-        PlaySoundW(data.as_ptr() as *const u16, std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-    }
-    #[cfg(not(windows))]
-    let _ = data;
+    crate::sys::play_wav(data);
 }

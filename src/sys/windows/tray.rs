@@ -5,6 +5,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+
+use super::super::TrayEvent;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -13,22 +15,6 @@ use windows_sys::Win32::UI::Shell::{
     NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-
-#[derive(Clone, Copy, Debug)]
-pub enum TrayEvent {
-    Show,
-    PauseAll,
-    ResumeAll,
-    Quit,
-    /// The last notification was clicked.
-    NoticeClick,
-    /// A speed limit from the menu, in bytes per second (0 = none).
-    Limit(u64),
-    /// "Custom…" in the speed limit menu.
-    LimitCustom,
-    /// When downloads finish: 0 do nothing · 1 sleep · 2 shut down.
-    WhenDone(i32),
-}
 
 const WM_TRAY: u32 = WM_APP + 1;
 /// Sent to WM_TRAY when the user clicks a notification (NIN_BALLOONUSERCLICK).

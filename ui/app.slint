@@ -3970,7 +3970,7 @@ export component AppWindow inherits Window {
     }
 
     // Where the window can be dragged (asked by Windows on every mouse move,
-    // see chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
+    // see sys/windows/chrome.rs): 1 = top bar, 2 = sidebar, 0 = anything else.
     public pure function drag-zone(x: length, y: length) -> int {
         if (root.dialog-open()) { return 0; }
         if (x < 224px) {
@@ -4675,7 +4675,7 @@ export component DownloadPopup inherits Window {
     callback drag();
     property <bool> can-drag: root.task.state == 4 && root.task.drag;
 
-    // Height of the part that drags the window (see chrome.rs).
+    // Height of the part that drags the window (see sys/windows/chrome.rs).
     out property <length> drag-height: 50px;
 
     // No border of our own: Windows draws a thin one that follows the rounded corners.

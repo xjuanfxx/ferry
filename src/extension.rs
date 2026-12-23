@@ -48,47 +48,9 @@ pub const ALL: &[Browser] = &[
     Browser { name: "Thorium", firefox: false, page: CHROME_PAGE, paths: &["Thorium\\Application\\thorium.exe"] },
 ];
 
-/// Where that browser is installed, if it is: its usual folders, then
-/// Windows' App Paths (installs on another drive or folder). An App Paths
-/// entry counts only if it ends like one of its usual paths: Helium, for
-/// one, registers itself as chrome.exe.
+/// Where that browser is installed, if it is.
 pub fn exe(b: &Browser) -> Option<PathBuf> {
-    let usual = ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"]
-        .iter()
-        .filter_map(|v| std::env::var_os(v))
-        .flat_map(|base| b.paths.iter().map(move |p| PathBuf::from(&base).join(p)))
-        .find(|p| p.is_file());
-    usual.or_else(|| {
-        b.paths.iter().find_map(|p| {
-            let file = p.rsplit('\\').next()?;
-            let found = app_path(file)?;
-            let ok = found.to_lowercase().ends_with(&p.to_lowercase());
-            Some(PathBuf::from(found)).filter(|f| ok && f.is_file())
-        })
-    })
-}
-
-/// The path Windows has registered for an exe name (App Paths), if any.
-#[cfg(windows)]
-fn app_path(file: &str) -> Option<String> {
-    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
-    let key: Vec<u16> = format!("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{file}").encode_utf16().chain(Some(0)).collect();
-    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
-        let mut buf = [0u16; 520];
-        let mut len = (buf.len() * 2) as u32;
-        let r = unsafe { RegGetValueW(root, key.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut len) };
-        if r == 0 {
-            let n = buf.iter().position(|&c| c == 0).unwrap_or(0);
-            let v = String::from_utf16_lossy(&buf[..n]);
-            return Some(v.trim_matches('"').to_string());
-        }
-    }
-    None
-}
-
-#[cfg(not(windows))]
-fn app_path(_: &str) -> Option<String> {
-    None
+    crate::sys::browser_exe(b.paths)
 }
 
 /// The installed ones, as indexes into ALL.

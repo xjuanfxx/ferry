@@ -304,7 +304,7 @@ Pon `aria2-next.exe` ([releases](https://github.com/AnInsomniacy/aria2-next/rele
 
 - [ ] **Versiones para Linux y macOS.** Slint y aria2 son multiplataforma; hay que rehacer lo propio de Windows (instalador, bandeja, registro, actualizador, conexión con el navegador, arrastrar archivos, suspender / apagar).
   - **Lo siguiente: Linux**, por pasos:
-    - [ ] Separar en el código lo que es solo de Windows, sin cambiar nada allí.
+    - [x] Separar en el código lo que es solo de Windows, sin cambiar nada allí (`src/sys`).
     - [ ] Que Ferry abra y descargue en Linux (pruebas en WSL).
     - [ ] Bandeja, avisos, abrir carpetas, suspender / apagar y conexión con el navegador.
     - [ ] **AppImage** primero: un archivo, casi cualquier distro, sin instalar.
