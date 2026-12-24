@@ -20,11 +20,11 @@ or generated). Compatibility: Firefox for desktop only (not Android).
 
 **Summary** (250 characters max):
 
-> Sends your downloads to Ferry, a free download manager for Windows: faster, resumable downloads with the site's cookies, and videos from the page. Needs the Ferry app (github.com/xjuanfxx/ferry).
+> Sends your downloads to Ferry, a free download manager for Windows and Linux: faster, resumable downloads with the site's cookies, and videos from the page. Needs the Ferry app (github.com/xjuanfxx/ferry).
 
 **Description:**
 
-> Ferry is a free, open-source download manager for Windows. This extension connects Firefox to it.
+> Ferry is a free, open-source download manager for Windows and Linux. This extension connects Firefox to it.
 >
 > **What it does**
 > - Downloads you start in Firefox go to Ferry, with the site's cookies and the page they came from, so links that need you signed in still work.
@@ -33,7 +33,7 @@ or generated). Compatibility: Firefox for desktop only (not Android).
 > - You can leave small files or chosen sites to Firefox, or turn the extension off from its popup.
 >
 > **Needs the Ferry app**
-> The extension does nothing on its own: install Ferry for Windows from https://github.com/xjuanfxx/ferry/releases (Settings → Browser can also add this extension for you).
+> The extension does nothing on its own: install Ferry, for Windows or Linux, from https://github.com/xjuanfxx/ferry/releases (Settings → Browser can also add this extension for you).
 >
 > **Privacy**
 > Nothing is collected or sent anywhere else. The extension only talks to Ferry on your own computer (127.0.0.1 and Firefox's native messaging). No analytics, no accounts, no remote servers.
@@ -42,7 +42,7 @@ or generated). Compatibility: Firefox for desktop only (not Android).
 
 **Categories:** Download Management
 
-**Tags:** download manager, downloads, video, windows
+**Tags:** download manager, downloads, video, windows, linux
 
 **Support site:** https://github.com/xjuanfxx/ferry/issues
 
@@ -73,11 +73,11 @@ The video frame is Big Buck Bunny (© Blender Foundation, CC BY 3.0). The downlo
 
 **Summary:**
 
-> Envía tus descargas a Ferry, un gestor de descargas gratuito para Windows: descargas más rápidas y reanudables con las cookies del sitio, y vídeos de la página. Necesita la app Ferry (github.com/xjuanfxx/ferry).
+> Envía tus descargas a Ferry, un gestor de descargas gratuito para Windows y Linux: descargas más rápidas y reanudables con las cookies del sitio, y vídeos de la página. Necesita la app Ferry (github.com/xjuanfxx/ferry).
 
 **Description:**
 
-> Ferry es un gestor de descargas gratuito y de código abierto para Windows. Esta extensión conecta Firefox con él.
+> Ferry es un gestor de descargas gratuito y de código abierto para Windows y Linux. Esta extensión conecta Firefox con él.
 >
 > **Qué hace**
 > - Las descargas que empiezas en Firefox van a Ferry, con las cookies del sitio y la página de origen, así que los enlaces que piden iniciar sesión siguen funcionando.
@@ -86,7 +86,7 @@ The video frame is Big Buck Bunny (© Blender Foundation, CC BY 3.0). The downlo
 > - Puedes dejar a Firefox los archivos pequeños o los sitios que elijas, o desactivar la extensión desde su popup.
 >
 > **Necesita la app Ferry**
-> La extensión no hace nada sola: instala Ferry para Windows desde https://github.com/xjuanfxx/ferry/releases (en Ajustes → Navegador también puede añadir esta extensión por ti).
+> La extensión no hace nada sola: instala Ferry, para Windows o Linux, desde https://github.com/xjuanfxx/ferry/releases (en Ajustes → Navegador también puede añadir esta extensión por ti).
 >
 > **Privacidad**
 > No se recoge ni se envía nada a ningún otro sitio. La extensión solo habla con Ferry en tu propio ordenador (127.0.0.1 y la mensajería nativa de Firefox). Sin analíticas, sin cuentas, sin servidores remotos.
@@ -95,7 +95,7 @@ The video frame is Big Buck Bunny (© Blender Foundation, CC BY 3.0). The downlo
 
 ## Notes to reviewer
 
-> This extension is the browser side of Ferry, an open-source download manager for Windows (https://github.com/xjuanfxx/ferry). To test it, install Ferry from the latest release (Ferry-Setup.exe, per user, no admin), open it once (it registers its native messaging host, `com.ferry.app`), then start any download in Firefox: it appears in Ferry instead.
+> This extension is the browser side of Ferry, an open-source download manager for Windows and Linux (https://github.com/xjuanfxx/ferry). To test it, install Ferry from the latest release (on Windows, Ferry-Setup.exe, per user, no admin; on Linux, Ferry-x86_64.AppImage), open it once (it registers its native messaging host, `com.ferry.app`), then start any download in Firefox: it appears in Ferry instead.
 >
 > Permissions:
 > - `downloads`: to see downloads Firefox starts and hand them to Ferry (the Firefox download is cancelled once Ferry takes it; small files and sites the user lists stay in Firefox).
