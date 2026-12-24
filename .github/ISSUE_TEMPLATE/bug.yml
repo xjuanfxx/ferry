@@ -49,18 +49,18 @@ body:
     attributes:
       label: Ferry version
       description: Settings → Updates. If it isn't the latest, try that one first.
-      placeholder: 0.6.1
+      placeholder: 0.7.0
     validations:
       required: true
   - type: dropdown
-    id: windows
+    id: system
     attributes:
-      label: Windows
-      options: [Windows 11, Windows 10]
+      label: System
+      options: [Windows 11, Windows 10, Linux]
     validations:
       required: true
   - type: input
     id: extra
     attributes:
       label: Browser, or screen size
-      description: Only if it's about the extension (browser and extension version) or the window (screen scale in Windows, such as 150%).
+      description: Only if it's about the extension (browser and extension version) or the window (screen scale, such as 150%). On Linux, also the distribution and the desktop (GNOME, KDE…).

@@ -25,7 +25,7 @@
   }, true);
 
   // if some text gets copied anyway, the clipboard gets the credit instead
-  const credit = () => `Ferry, a free download manager for Windows — https://xjuanfxx.github.io/ferry/`;
+  const credit = () => `Ferry, a free download manager for Windows and Linux — https://xjuanfxx.github.io/ferry/`;
   document.addEventListener("copy", (e) => {
     const sel = document.getSelection();
     if (inAllowed(document.activeElement) || (sel && sel.anchorNode && inAllowed(sel.anchorNode))) return;

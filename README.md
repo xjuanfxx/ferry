@@ -5,6 +5,7 @@
   <a href="https://github.com/xjuanfxx/ferry/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/xjuanfxx/ferry/total?color=e8b26a&style=flat-square"></a>
   <a href="https://github.com/xjuanfxx/ferry/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/xjuanfxx/ferry/build.yml?style=flat-square"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b0b0d?style=flat-square">
+  <img alt="Linux: AppImage for x86_64" src="https://img.shields.io/badge/Linux-AppImage-0b0b0d?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-0b0b0d?style=flat-square"></a>
 </p>
 
@@ -16,6 +17,7 @@
 
 <h3 align="center">
   <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe">⬇️ Download for Windows</a> ·
+  <a href="https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-x86_64.AppImage">🐧 Download for Linux</a> ·
   <a href="https://xjuanfxx.github.io/ferry/">🌐 Website</a> ·
   <a href="ROADMAP.md">🗺️ Roadmap</a> ·
   <a href="#-support-ferry">💛 Support</a>
@@ -23,7 +25,7 @@
 
 <br>
 
-**Ferry** is a download manager for Windows that splits every file into up to 16 connections and takes over your browser's downloads, in under 40 MB of RAM and with no CPU while it waits. It's native Rust with a [Slint](https://slint.dev) interface drawn by the CPU (no WebView, no Electron). The downloading is done by [aria2-next](https://github.com/AnInsomniacy/aria2-next), running next to it.
+**Ferry** is a download manager for Windows and Linux that splits every file into up to 16 connections and takes over your browser's downloads, in about 40 MB of RAM and with no CPU while it waits. It's native Rust with a [Slint](https://slint.dev) interface drawn by the CPU (no WebView, no Electron). The downloading is done by [aria2-next](https://github.com/AnInsomniacy/aria2-next), running next to it.
 
 <p align="center"><img src="docs/shots/main.png" width="860" alt="Ferry's main window: categories on the left, the download list in the middle and the overview panel on the right"></p>
 
@@ -90,13 +92,13 @@ New versions install in one click, checked against the release's checksums; the 
 <td valign="top">
 
 ### ⏰ On your terms
-Speed limits for everything or one file, downloads only on the days and hours you pick, and sleep or shut down the PC when everything is done. An HTTP or SOCKS5 proxy, or the one set in Windows.
+Speed limits for everything or one file, downloads only on the days and hours you pick, and sleep or shut down the PC when everything is done. An HTTP or SOCKS5 proxy, or the system's own.
 
 </td>
 <td valign="top">
 
 ### 🛡️ Know it's intact
-Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished file against it from the menu. A sound and a Windows notification tell you when something finishes or fails.
+Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished file against it from the menu. A sound and a notification tell you when something finishes or fails.
 
 </td>
 </tr>
@@ -109,11 +111,9 @@ Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished 
 
 ## 📦 Install
 
-1. **Download [`Ferry-Setup.exe`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe) and run it.** It installs for your user only, in `%LOCALAPPDATA%\Programs\Ferry`, with no admin rights. Optional extras: a desktop shortcut, start with Windows, and opening `.torrent` files and magnet links.
-2. **Add the browser extension from Ferry:** *Settings → Browser*, then pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page:
-   - **Chrome / Edge / Brave / Vivaldi:** turn on *Developer mode*, click *Load unpacked* and paste the folder.
-   - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): get it from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/ferry/) and click *Add to Firefox*. It stays installed and updates itself. Or drag [`ferry-extension-firefox.xpi`](https://github.com/xjuanfxx/ferry/releases/latest/download/ferry-extension-firefox.xpi), signed by Mozilla, onto a Firefox window.
-3. **Want video?** *Settings → Video → Install* adds yt-dlp, ffmpeg and Deno (about 160 MB, optional).
+### Windows 10 and 11
+
+**Download [`Ferry-Setup.exe`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-Setup.exe) and run it.** It installs for your user only, in `%LOCALAPPDATA%\Programs\Ferry`, with no admin rights. Optional extras: a desktop shortcut, start with Windows, and opening `.torrent` files and magnet links.
 
 > [!TIP]
 > Prefer no installer? [`Ferry-windows-x64.zip`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-windows-x64.zip) runs from any folder. Keep `ferry.exe`, `aria2-next.exe` and 7-Zip's `7z.exe` and `7z.dll` together. It gets a notice when there's a new version instead of updating itself.
@@ -121,9 +121,39 @@ Paste the site's SHA-256, SHA-1 or MD5 when you add a link, or check a finished 
 > [!NOTE]
 > Windows SmartScreen or Defender may warn about `ferry.exe` because it's new and not code-signed yet. Every release is built by [GitHub Actions](https://github.com/xjuanfxx/ferry/actions) from the public code, and `SHA256SUMS.txt` lists the checksums.
 
+### Linux
+
+**Download [`Ferry-x86_64.AppImage`](https://github.com/xjuanfxx/ferry/releases/latest/download/Ferry-x86_64.AppImage), allow it to run and open it.** It's a single file with everything inside, and nothing to install:
+
+```bash
+chmod +x Ferry-x86_64.AppImage
+./Ferry-x86_64.AppImage
+```
+
+Keep it in a folder of yours, such as `~/Applications`. Ferry adds itself to the applications menu, can open magnet links and `.torrent` files, and updates itself in one click. It needs a 64-bit PC (x86_64) and glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora, Arch, openSUSE, and anything as recent.
+
+<details>
+<summary>What's different on Linux</summary>
+
+- **GNOME** only shows tray icons with an extension, such as [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/). Without it, open Ferry again to bring its window back.
+- **A browser installed as Flatpak or Snap** can't open Ferry when it's closed: the browser downloads the file itself. With Ferry open, it works as usual.
+- Finished downloads can't be dragged out of Ferry; use *Show in folder*.
+- API keys are encrypted with the desktop's keyring (GNOME Keyring or KWallet). Without one, they last until you close Ferry.
+
+Tried on Fedora 45 with GNOME 51 and KDE Plasma 6.8 (Wayland), with Firefox, LibreWolf, Brave and Chromium. Something off on your desktop? [Tell us](https://github.com/xjuanfxx/ferry/issues/new?template=bug.yml).
+
+</details>
+
+### Then, in Ferry
+
+1. **Add the browser extension:** *Settings → Browser*, then pick your browser. Ferry writes the extension to a folder, copies its path and opens the browser's extensions page:
+   - **Chrome / Edge / Brave / Vivaldi:** turn on *Developer mode*, click *Load unpacked* and paste the folder.
+   - **Firefox** (and Zen, LibreWolf, Floorp, Waterfox): get it from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/ferry/) and click *Add to Firefox*. It stays installed and updates itself. Or drag [`ferry-extension-firefox.xpi`](https://github.com/xjuanfxx/ferry/releases/latest/download/ferry-extension-firefox.xpi), signed by Mozilla, onto a Firefox window.
+2. **Want video?** *Settings → Video → Install* adds yt-dlp, ffmpeg and Deno (about 160 MB, optional).
+
 ## 💎 How debrid is used
 
-Add your API keys in *Settings → Debrid*. They're stored encrypted on your PC (Windows DPAPI) and only sent to their own service.
+Add your API keys in *Settings → Debrid*. They're stored encrypted on your PC (with Windows DPAPI, or the desktop's keyring on Linux) and only sent to their own service.
 
 | Link | What happens |
 |---|---|
@@ -139,7 +169,7 @@ Add your API keys in *Settings → Debrid*. They're stored encrypted on your PC 
 
 ## 📈 Performance
 
-Measured on an 8-core PC (CPU as a share of the whole machine):
+Measured on Windows, on an 8-core PC (CPU as a share of the whole machine):
 
 | | Ferry | aria2-next | Total |
 |---|---|---|---|
@@ -147,7 +177,7 @@ Measured on an 8-core PC (CPU as a share of the whole machine):
 | Two downloads at 65 MB/s, window open | 0.5% · 39 MB | 1.6% · 46–51 MB | **~2% CPU · ~90 MB** |
 | Three downloads, window in the tray | 0.02% · 39 MB | 1.6% · 49–74 MB | **~1.7% CPU · 85–110 MB** |
 
-Ferry's own private memory is 11–16 MB; the rest of its working set is shared Windows code.
+Ferry's own private memory is 11–16 MB; the rest of its working set is shared Windows code. On Linux (Fedora 45, KDE Plasma) Ferry took 37–49 MB, without the engine.
 
 **Extracting is the heavy part.** While an archive is being extracted, the bundled 7-Zip runs on its own and uses far more than Ferry. Measured on the same PC (i5-10300H, 8 threads, NVMe), a 573 MiB 7z that unpacks to 1 GiB:
 
@@ -192,7 +222,9 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 - [x] English and Spanish
 - [ ] More languages, translated by the community: [add yours with one file](lang/README.md)
 - [ ] A code-signed `ferry.exe`
-- [ ] **Linux and macOS builds**, once everything else is done
+- [x] **Linux**, as an AppImage that updates itself
+- [ ] A Flatpak for Linux
+- [ ] macOS
 
 ## 💛 Support Ferry
 
@@ -207,7 +239,9 @@ A star, a bug report or telling a friend helps too.
 ## 🛠️ Build
 
 <details>
-<summary>Requires Rust (MSVC toolchain) on Windows.</summary>
+<summary>Requires Rust: the MSVC toolchain on Windows, a C compiler and fontconfig on Linux.</summary>
+
+**Windows**
 
 ```powershell
 $env:CARGO_TARGET_DIR = "$env:TEMP\ferry-target"   # avoids Windows' 260-character path limit
@@ -226,10 +260,22 @@ Put `aria2-next.exe` from the [aria2-next releases](https://github.com/AnInsomni
 
 For extracting archives, put `7z.exe` and `7z.dll` from [7-Zip](https://github.com/ip7z/7zip/releases) next to `ferry.exe` (the release takes them from the official x64 `.msi`), or point `FERRY_7Z` to a `7z.exe`. An installed 7-Zip also works.
 
+**Linux**
+
+```bash
+sudo apt install build-essential pkg-config libfontconfig1-dev   # Debian, Ubuntu
+cargo build --release
+tools/appimage.sh                                    # dist/Ferry-x86_64.AppImage; what it needs is at its top
+```
+
+Without the AppImage, put `aria2-next` from the [aria2-next releases](https://github.com/AnInsomniacy/aria2-next/releases) and 7-Zip's `7zz` next to `ferry`.
+
+**Tools**
+
 - `tools/make_icon.py` (needs Pillow) draws the logo and writes everything in `assets/`, including the icon, version information and manifest built into the exe.
 - `tools/third_party.py` writes the licence notices of every crate in the program.
 - `tools/og_card.mjs` renders `docs/og-card.png` from `docs/og/card.html`.
-- Pushing a `v*` tag builds the installer and the zip and publishes them (`.github/workflows/build.yml`).
+- Pushing a `v*` tag builds the installer, the zip and the AppImage and publishes them (`.github/workflows/build.yml`).
 
 </details>
 
@@ -241,5 +287,5 @@ Ferry is free software under the [GNU General Public License v3.0](LICENSE).
 
 - The interface uses [Slint](https://slint.dev) under its GPL-3.0 licence.
 - [aria2-next](https://github.com/AnInsomniacy/aria2-next) (© aria2 and aria2-next contributors, GPL-2.0-or-later) ships next to Ferry as a separate program. Its licence is in `ARIA2-NEXT-COPYING.txt` and its source code is at https://github.com/AnInsomniacy/aria2-next.
-- [7-Zip](https://www.7-zip.org) (© Igor Pavlov, GNU LGPL with the unRAR restriction) ships next to Ferry as `7z.exe` and `7z.dll`, a separate program that extracts finished archives. Its licence is in `7-ZIP-LICENSE.txt` and its source code is at https://github.com/ip7z/7zip.
-- The other Rust crates are under the MIT, Apache-2.0, BSD, Zlib, ISC, BSL-1.0 or Unicode licences. Their notices are in `THIRD-PARTY-LICENSES.txt` in each release.
+- [7-Zip](https://www.7-zip.org) (© Igor Pavlov, GNU LGPL with the unRAR restriction) ships next to Ferry (`7z.exe` and `7z.dll`, or `7zz` on Linux), a separate program that extracts finished archives. Its licence is in `7-ZIP-LICENSE.txt` and its source code is at https://github.com/ip7z/7zip.
+- The other Rust crates are under the MIT, Apache-2.0, BSD, Zlib, ISC, BSL-1.0 or Unicode licences. Their notices are in `THIRD-PARTY-LICENSES.txt` in each release; the AppImage has every licence in `usr/share/doc/ferry` (`--appimage-extract` takes them out).

@@ -6,7 +6,7 @@ It helps to include:
 
 - What someone could do with it.
 - The steps to see it happen.
-- Your versions of Ferry, the browser extension and Windows.
+- Your versions of Ferry, the browser extension and Windows or your Linux distribution.
 
 Leave out passwords, API keys and private links.
 
