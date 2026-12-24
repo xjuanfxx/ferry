@@ -2,6 +2,11 @@
 members = [".", "crates/setup"]
 # `cargo build` builds Ferry; the installer is `cargo build -p ferry-setup`.
 default-members = ["."]
+exclude = ["vendor"]
+
+# One change for Wayland, see vendor/README.md.
+[patch.crates-io]
+softbuffer = { path = "vendor/softbuffer" }
 
 [workspace.package]
 version = "0.6.1"
@@ -43,6 +48,11 @@ ksni = { version = "0.3", default-features = false, features = ["async-io", "blo
 png = "0.18"
 # The libraries an AppImage carries for systems without them.
 libloading = "0.8"
+# The clipboard straight from Wayland where the desktop allows it: KDE does not
+# share it with X11 programs that are not in front. Others go on through X11.
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+# To end well when the session closes. Its base is already there for zbus.
+signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 
 [build-dependencies]
 slint-build = "1"

@@ -61,6 +61,10 @@ pub fn set_passwords(list: Vec<String>) {
     }
 }
 
+pub fn passwords() -> Vec<String> {
+    PASSWORDS.lock().map(|p| p.clone()).unwrap_or_default()
+}
+
 /// The 7-Zip Ferry uses: the one next to ferry.exe, else FERRY_7Z, else an
 /// installed 7-Zip.
 pub fn find_7z() -> Option<PathBuf> {

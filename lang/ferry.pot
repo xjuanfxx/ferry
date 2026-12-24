@@ -445,7 +445,7 @@ msgstr ""
 msgid "Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid"
 msgstr ""
 
-msgid "Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
+msgid "Ferry stores API keys with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
 msgstr ""
 
 msgid "Ferry updates itself in one click: the new AppImage takes the place of this one."
@@ -1177,7 +1177,7 @@ msgstr ""
 msgid "What's new"
 msgstr ""
 
-msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your user."
+msgid "When an archive has a password, Ferry tries these in order. They're saved unencrypted: don't put a personal one here."
 msgstr ""
 
 msgid "When downloads finish"

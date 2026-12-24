@@ -129,6 +129,9 @@ async function shouldCatch(item) {
 async function takeOver(item, cookies = null) {
   const url = item.finalUrl || item.url;
   try { await api.downloads.cancel(item.id); } catch {}
+  // A small file may be done by now (Firefox): its copy goes too. Before
+  // erase, that makes the browser forget which file it was.
+  try { await api.downloads.removeFile(item.id); } catch {}
   try { await api.downloads.erase({ id: item.id }); } catch {}
   const ok = await sendToFerry([url], item.filename, item.referrer || "", item.totalBytes || item.fileSize || 0, true, cookies);
   if (!ok) {
@@ -156,10 +159,7 @@ if (api.downloads.onDeterminingFilename) {
   api.downloads.onCreated.addListener(async (item) => {
     if (item.state !== "in_progress") return;
     const { yes, cookies } = await shouldCatch(item);
-    if (yes) {
-      await takeOver(item, cookies);
-      try { await api.downloads.removeFile(item.id); } catch {}
-    }
+    if (yes) await takeOver(item, cookies);
   });
 }
 

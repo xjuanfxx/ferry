@@ -351,10 +351,10 @@ msgid "Unknown size"
 msgstr "Tamaño desconocido"
 
 msgid "Already in your list"
-msgstr "Ya está en tu lista"
+msgstr "En la lista"
 
 msgid "A file with this name exists"
-msgstr "Ya existe un archivo con este nombre"
+msgstr "Ya existe"
 
 msgid "Keep both"
 msgstr "Conservar ambos"
@@ -702,8 +702,8 @@ msgstr "Una contraseña para probar en los comprimidos"
 msgid "Remove"
 msgstr "Quitar"
 
-msgid "When an archive has a password, Ferry tries these in order. They're kept encrypted for your user."
-msgstr "Si un comprimido tiene contraseña, Ferry prueba estas en orden. Se guardan cifradas para tu usuario."
+msgid "When an archive has a password, Ferry tries these in order. They're saved unencrypted: don't put a personal one here."
+msgstr "Si un comprimido tiene contraseña, Ferry prueba estas en orden. Se guardan sin cifrar: no pongas una personal."
 
 msgid "Then delete the archive files, if every file checks out"
 msgstr "Después, borrar los comprimidos si todos los archivos salen bien"
@@ -1544,8 +1544,8 @@ msgstr "Descargando Deno…"
 msgid "Your keys could not be saved"
 msgstr "No se pudieron guardar tus claves"
 
-msgid "Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
-msgstr "Ferry guarda las claves y contraseñas con el llavero del escritorio, y no está disponible. Funcionarán hasta que cierres Ferry. Para conservarlas, desbloquea el llavero o instala uno (GNOME Keyring o KWallet) y vuelve a escribirlas."
+msgid "Ferry stores API keys with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
+msgstr "Ferry guarda las claves API con el llavero del escritorio, y no está disponible. Funcionarán hasta que cierres Ferry. Para conservarlas, desbloquea el llavero o instala uno (GNOME Keyring o KWallet) y vuelve a escribirlas."
 
 msgid "Click “Load unpacked” and pick this folder (paste its path in the folder box):"
 msgstr "Haz clic en «Cargar descomprimida» y elige esta carpeta (pega su ruta en la casilla de la carpeta):"

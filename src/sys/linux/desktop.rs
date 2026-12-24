@@ -245,7 +245,9 @@ pub fn point_browsers(name: &str, manifest: &Path, firefox: bool) {
     let mut to: Vec<PathBuf> = vec![];
     if firefox {
         // Firefox looks in ~/.mozilla even with its profile in ~/.config, and
-        // so do Zen and Floorp. The others have a folder of their own.
+        // so do Zen and Floorp. The others have a folder of their own. Ubuntu's
+        // Firefox is a Snap with its profile elsewhere, and the system reads
+        // ~/.mozilla for it.
         let theirs = [
             home.join(".mozilla"),
             home.join(".librewolf"),
@@ -259,7 +261,8 @@ pub fn point_browsers(name: &str, manifest: &Path, firefox: bool) {
             config.join("floorp"),
         ];
         to.extend(theirs.into_iter().filter(|d| d.is_dir()));
-        if !to.is_empty() && !to.contains(&home.join(".mozilla")) {
+        let snap = home.join("snap/firefox").is_dir();
+        if (snap || !to.is_empty()) && !to.contains(&home.join(".mozilla")) {
             to.push(home.join(".mozilla"));
         }
         to.iter_mut().for_each(|d| d.push("native-messaging-hosts"));

@@ -518,7 +518,9 @@ fn torrent_args() -> Vec<String> {
 static SHARING: std::sync::Mutex<Option<HashMap<String, (u64, u64, u32)>>> = std::sync::Mutex::new(None);
 
 impl Aria2 {
-    pub fn start(bin: &Path, data_dir: &Path, download_dir: &str) -> Result<Self, String> {
+    /// `failed`: downloads that failed and are only kept to go on from there
+    /// if the user tries again (see `keeps_partial`).
+    pub fn start(bin: &Path, data_dir: &Path, download_dir: &str, failed: &[String]) -> Result<Self, String> {
         std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
         let session = data_dir.join("ferry.session");
         let old = data_dir.join("nimbo.session");
@@ -527,6 +529,9 @@ impl Aria2 {
         }
         if !session.exists() {
             std::fs::write(&session, b"").map_err(|e| e.to_string())?;
+        }
+        if let Some(text) = std::fs::read_to_string(&session).ok().and_then(|s| pause_failed(&s, failed)) {
+            let _ = std::fs::write(&session, text);
         }
         let port = TcpListener::bind("127.0.0.1:0")
             .and_then(|l| l.local_addr())
@@ -709,7 +714,13 @@ pub(crate) fn safe_out(out: &str) -> String {
         .join("/")
 }
 
-fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool, origin: &str) -> Option<String> {
+/// Hands a link to aria2 and puts it in the list.
+///
+/// `partial`: the file an earlier try left half done, to go on from there. Only
+/// one that aria2 still remembers (see `add_again`): of any other it would
+/// take the missing pieces for good ones.
+#[allow(clippy::too_many_arguments)]
+fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns: u32, overwrite: bool, paused: bool, origin: &str, partial: Option<&Path>) -> Option<String> {
     let conns = conns.clamp(1, 16);
     let out = &safe_out(out);
     let mut opts = json!({
@@ -719,6 +730,12 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
     });
     if !out.is_empty() {
         opts["out"] = json!(out);
+    }
+    let partial = partial.and_then(|p| Some((p.parent()?.to_str()?, p.file_name()?.to_str()?)));
+    if let Some((folder, name)) = partial {
+        opts["dir"] = json!(folder);
+        opts["out"] = json!(name);
+        opts["continue"] = json!("true");
     }
     if overwrite {
         // Replace the existing file instead of saving as name.1.ext
@@ -736,7 +753,7 @@ fn add_one(a: &Aria2, hist: &mut History, url: &str, dir: &str, out: &str, conns
         // With a checksum aria2 checks an existing file of that name and
         // writes into it instead of saving as name.1.ext, so pick the free
         // name here when the old file must be kept.
-        if !overwrite {
+        if !overwrite && partial.is_none() {
             let name = if out.is_empty() { name_from_url(url) } else { out.to_string() };
             if let Some(free) = free_name(dir, &name) {
                 opts["out"] = json!(free);
@@ -1000,7 +1017,7 @@ fn add_links(a: &Aria2, hist: &mut History, job: &Job, links: Vec<crate::debrid:
         // once (the rest wait, paused, for a free slot).
         let conns = crate::debrid::conns_for(job.conns, l.chunks);
         let wait = !job.paused && crate::debrid::slot(&job.via, &job.url).is_some_and(|(key, n)| busy(hist, &key) >= n as usize);
-        add_one(a, hist, &l.url, &dir, &out, conns, job.overwrite, job.paused || wait, &job.url);
+        add_one(a, hist, &l.url, &dir, &out, conns, job.overwrite, job.paused || wait, &job.url, None);
         // Size from the service, so the list shows it before aria2 knows.
         if let Some(r) = hist.recs.last_mut().filter(|r| r.url == l.url) {
             if r.total == 0 {
@@ -1197,7 +1214,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     let job = Job { url: u, dir: dir.clone(), out, conns, overwrite, paused, sort_base: sort_base.clone(), torrent: None, want: vec![], via: String::new(), packed: None, group: None };
                     start_resolve(hist, me, job);
                 } else {
-                    add_one(a, hist, &u, &dir, &out, conns, overwrite, paused, "");
+                    add_one(a, hist, &u, &dir, &out, conns, overwrite, paused, "", None);
                 }
             }
         }
@@ -1215,7 +1232,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         }
                     }
                     None => {
-                        add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, "");
+                        add_one(a, hist, &job.url, &job.dir, &job.out, job.conns, job.overwrite, job.paused, "", None);
                     }
                 },
                 Outcome::Links(mut links, svc, packed) => {
@@ -1409,6 +1426,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     }
                 }
                 let _ = a.call("aria2.forceRemove", vec![json!(g)]);
+                let _ = a.call("aria2.removeDownloadResult", vec![json!(g)]);
                 hist.remove(g);
             }
             if !files.is_empty() {
@@ -1456,7 +1474,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                     let group = (!r.group.is_empty()).then(|| (r.group.clone(), r.group_name.clone()));
                     let job = Job { want, group, ..job_of(&r) };
                     start_resolve(hist, me, job);
-                } else if let Some(gid) = add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin) {
+                } else if let Some(gid) = add_again(a, hist, &r) {
                     if let Some(n) = hist.get_mut(&gid) {
                         n.group = r.group.clone();
                         n.group_name = r.group_name.clone();
@@ -1792,6 +1810,65 @@ fn hold(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
     }
 }
 
+/// aria2's saved session with those downloads paused: it starts by itself
+/// everything it finds there, also what had failed. None if nothing changes.
+fn pause_failed(session: &str, failed: &[String]) -> Option<String> {
+    let mut out = String::with_capacity(session.len());
+    let mut changed = false;
+    for line in session.lines() {
+        out.push_str(line);
+        out.push('\n');
+        if line.trim().strip_prefix("gid=").is_some_and(|g| failed.iter().any(|f| f == g)) {
+            out.push_str(" pause=true\n");
+            changed = true;
+        }
+    }
+    changed.then_some(out)
+}
+
+/// The failed downloads, for `Aria2::start`.
+fn failed_gids(hist: &History) -> Vec<String> {
+    hist.recs.iter().filter(|r| r.status == "error").map(|r| r.gid.clone()).collect()
+}
+
+/// Did this download fail with part of it done, that another try can go on
+/// from? Then its result stays in aria2, that forgets which pieces it has as
+/// soon as the result goes. (Debrid links change with each try.)
+fn keeps_partial(it: &Item, origin: &str) -> bool {
+    it.status == "error" && it.done > 0 && !it.torrent && origin.is_empty() && (retryable(&it.code) || it.code == "9")
+}
+
+/// A failed download, once more: from where it stopped if it can be.
+fn add_again(a: &Aria2, hist: &mut History, r: &Rec) -> Option<String> {
+    let old = a.call("aria2.tellStatus", vec![json!(r.gid), json!(["status", "completedLength", "files"])]).unwrap_or(Value::Null);
+    let path = old.pointer("/files/0/path").and_then(Value::as_str).filter(|p| !p.is_empty()).map(|p| PathBuf::from(crate::sys::native(p)));
+    let path = path.or_else(|| (!r.path.is_empty()).then(|| PathBuf::from(&r.path))).filter(|p| p.is_file());
+    // From an earlier run of Ferry: aria2 has it paused (see `pause_failed`).
+    if old["status"] == "paused" && path.is_some() && a.call("aria2.unpause", vec![json!(r.gid)]).is_ok() {
+        hist.insert(Rec { status: "waiting".into(), error: String::new(), finished: 0, retry_at: 0, tries: 0, ..r.clone() });
+        return Some(r.gid.clone());
+    }
+    let partial = path.filter(|_| old["status"] == "error" && num(&old["completedLength"]) > 0);
+    let forget = || {
+        forget_removed(std::slice::from_ref(&r.gid));
+        if old["status"] == "paused" {
+            let _ = a.call("aria2.forceRemove", vec![json!(r.gid)]);
+        }
+        let _ = a.call("aria2.removeDownloadResult", vec![json!(r.gid)]);
+    };
+    if partial.is_none() {
+        forget(); // no file to go on with: its pieces are worth nothing
+    }
+    let gid = add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin, partial.as_deref());
+    if partial.is_some() {
+        forget(); // now the new one has the pieces
+    }
+    // Now, not in half a minute: the old one must not come back if Ferry is
+    // killed before that.
+    let _ = a.call("aria2.saveSession", vec![]);
+    gid
+}
+
 /// Failed downloads whose next automatic try is due: add them again, keeping
 /// their place in the list and counting the tries.
 fn retry_due(a: &Aria2, hist: &mut History, me: &Sender<Cmd>) {
@@ -1815,7 +1892,7 @@ fn retry_due(a: &Aria2, hist: &mut History, me: &Sender<Cmd>) {
             hist.touch();
             continue;
         }
-        if let Some(gid) = add_one(a, hist, &r.url, &r.dir, &r.out, r.conns, false, false, &r.origin) {
+        if let Some(gid) = add_again(a, hist, &r) {
             if let Some(n) = hist.get_mut(&gid) {
                 n.tries = r.tries + 1;
                 n.added = r.added;
@@ -2062,7 +2139,12 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             shares.insert(it.gid.clone(), (it.up_speed, it.up_len, it.connections));
         }
         let was_final = rec.is_final();
-        rec.status = it.status.clone();
+        let before = std::mem::replace(&mut rec.status, it.status.clone());
+        let keep = keeps_partial(&it, &rec.origin);
+        if was_final && before == "error" && (keep || (it.status == "paused" && !it.torrent && rec.origin.is_empty())) {
+            rec.status = before;
+            continue; // seen already, kept for another try
+        }
         if it.status == "complete" && !was_final {
             completed.push(it.gid.clone());
         }
@@ -2112,7 +2194,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
                 rec.finished = t;
             }
             // Still in aria2 while it shares; its result goes once it stops.
-            if !sharing {
+            if !sharing && !keep {
                 finished.push(it.gid.clone());
             } else if !was_final {
                 hist.touch();
@@ -2138,6 +2220,9 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
     if !finished.is_empty() {
         hist.touch();
         let _ = a.multicall(finished.iter().map(|g| ("aria2.removeDownloadResult", vec![json!(g)])).collect());
+        // Now, not in half a minute: if Ferry was killed before that, aria2
+        // would download them again the next time.
+        let _ = a.call("aria2.saveSession", vec![]);
     }
     // Anything we thought was in progress but aria2 no longer has was lost
     // (for example the app was killed before the session was saved).
@@ -2392,7 +2477,8 @@ pub fn run_worker(
     me: Sender<Cmd>,
     push: impl Fn(Snapshot) + Send + 'static,
 ) {
-    let mut a = match Aria2::start(&bin, &data_dir, &download_dir) {
+    let mut hist = History::load(data_dir.join("history.json"));
+    let mut a = match Aria2::start(&bin, &data_dir, &download_dir, &failed_gids(&hist)) {
         Ok(a) => a,
         Err(e) => {
             push(Snapshot { error: Some(e), ..Default::default() });
@@ -2404,7 +2490,6 @@ pub fn run_worker(
             return;
         }
     };
-    let mut hist = History::load(data_dir.join("history.json"));
     crate::video::restore(&mut hist);
     if let Ok(mut m) = PRIO.lock() {
         m.extend(hist.recs.iter().filter(|r| r.prio != 0 && r.status != "complete").map(|r| (r.source().to_string(), r.prio)));
@@ -2474,13 +2559,13 @@ pub fn run_worker(
             hist.save();
             a.shutdown();
             bin = find_binary().unwrap_or(bin);
-            a = match Aria2::start(&bin, &data_dir, &download_dir) {
+            a = match Aria2::start(&bin, &data_dir, &download_dir, &failed_gids(&hist)) {
                 Ok(n) => n,
                 Err(e) => {
                     eprintln!("Ferry: the updated engine did not start ({e}); going back");
                     crate::engine::roll_back(&bin);
                     bin = find_binary().unwrap_or(bin);
-                    match Aria2::start(&bin, &data_dir, &download_dir) {
+                    match Aria2::start(&bin, &data_dir, &download_dir, &failed_gids(&hist)) {
                         Ok(n) => n,
                         Err(e) => {
                             push(Snapshot { error: Some(e), ..Default::default() });
@@ -2518,6 +2603,13 @@ mod tests {
         assert_eq!(safe_out("file.txt:stream"), "file.txtstream");
         assert_eq!(safe_out("name. "), "name");
         assert_eq!(safe_out("normal.zip"), "normal.zip");
+    }
+
+    #[test]
+    fn failed_stay_put() {
+        let s = "http://a/1\n gid=aa\n dir=/x\nhttp://a/2\n gid=bb\n split=16\n";
+        assert_eq!(pause_failed(s, &["bb".into()]).as_deref(), Some("http://a/1\n gid=aa\n dir=/x\nhttp://a/2\n gid=bb\n pause=true\n split=16\n"));
+        assert_eq!(pause_failed(s, &["cc".into()]), None);
     }
 
     #[test]

@@ -1424,29 +1424,103 @@ fn next_password(ui: &AppWindow) {
     }
 }
 
-/// The archive passwords saved in settings.json (encrypted, like debrid keys).
+/// The archive passwords saved in settings.json. As plain text: they're mostly
+/// the ones sites publish next to their files.
 fn archive_passwords(s: &serde_json::Value) -> Vec<String> {
-    s.get("zip_passwords")
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|p| p.as_str()).map(net::unprotect).filter(|p| !p.is_empty()).collect())
-        .unwrap_or_default()
+    strings(&s["archive_passwords"]).map(str::to_string).collect()
 }
 
-/// The same list for settings.json. While the keyring is out of reach the
-/// ones already there stay as they are.
-fn passwords_to_settings(list: &[String], old: &serde_json::Value) -> serde_json::Value {
-    let mut out: Vec<String> = list.iter().map(|p| net::protect(p)).filter(|p| !p.is_empty()).collect();
-    if sys::secrets_locked() {
-        out.extend(old["zip_passwords"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(str::to_string));
+/// The ones Ferry 0.6.1 and older saved, encrypted.
+fn old_archive_passwords(s: &serde_json::Value) -> Vec<String> {
+    strings(&s["zip_passwords"]).map(net::unprotect).filter(|p| !p.is_empty()).collect()
+}
+
+fn strings(list: &serde_json::Value) -> impl Iterator<Item = &str> {
+    list.as_array().into_iter().flatten().filter_map(|p| p.as_str())
+}
+
+/// Puts the archive passwords in use in settings.json (without saving it).
+fn passwords_to_settings(s: &mut serde_json::Value) {
+    s["archive_passwords"] = serde_json::json!(extract::passwords());
+    if !UNREAD.load(Ordering::Relaxed) {
+        if let Some(o) = s.as_object_mut() {
+            o.remove("zip_passwords"); // they are in the new list
+        }
     }
-    serde_json::json!(out)
+}
+
+/// There are secrets in settings.json that couldn't be read when Ferry
+/// started: the keyring was locked.
+static UNREAD: AtomicBool = AtomicBool::new(false);
+
+/// Reads what settings.json has encrypted: the debrid keys, and the archive
+/// passwords of older versions. What the user entered since Ferry started stays.
+fn load_secrets(s: &serde_json::Value) {
+    let (now, mut accounts) = (debrid::accounts(), debrid_from_settings(s));
+    for a in &mut accounts {
+        if let Some(n) = now.iter().find(|n| n.svc == a.svc) {
+            a.on = n.on;
+            if !n.key.trim().is_empty() {
+                a.key = n.key.clone();
+            }
+        }
+    }
+    let mut passwords = extract::passwords();
+    for p in old_archive_passwords(s) {
+        if !passwords.contains(&p) {
+            passwords.push(p);
+        }
+    }
+    debrid::set_accounts(accounts);
+    extract::set_passwords(passwords);
+    UNREAD.store(sys::secrets_locked(), Ordering::Relaxed);
+}
+
+thread_local! {
+    /// What to do once the keyring answered (see store_secrets).
+    static SECRETS: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// Writes the debrid keys in use to settings.json, encrypted. If
+/// the desktop has to ask the user something first (Linux: unlock the keyring
+/// or make one), that goes in the background and they are written after it.
+fn store_secrets(w: &slint::Weak<AppWindow>, settings: &Rc<RefCell<serde_json::Value>>, cfg_dir: &Path) {
+    let any = || debrid::accounts().iter().any(|a| !a.key.trim().is_empty());
+    let (w, settings, cfg_dir) = (w.clone(), settings.clone(), cfg_dir.to_path_buf());
+    let write = move || {
+        let mut s = settings.borrow_mut();
+        if UNREAD.load(Ordering::Relaxed) && sys::secrets_ready() {
+            load_secrets(&s); // else the ones stored before would be lost
+        }
+        passwords_to_settings(&mut s);
+        let accounts = debrid::accounts();
+        if accounts.len() == debrid::ALL.len() {
+            s["debrid"] = debrid_to_settings(&accounts, &s);
+        }
+        save_settings(&cfg_dir, &s);
+        if let Some(ui) = w.upgrade().filter(|_| sys::secrets_locked() && any()) {
+            warn_unsaved_secrets(&ui);
+        }
+    };
+    if sys::secrets_ready() || !any() {
+        return write();
+    }
+    SECRETS.with(|s| *s.borrow_mut() = Some(Box::new(write)));
+    std::thread::spawn(|| {
+        sys::ask_secrets();
+        let _ = slint::invoke_from_event_loop(|| {
+            if let Some(write) = SECRETS.with(|s| s.borrow_mut().take()) {
+                write();
+            }
+        });
+    });
 }
 
 /// Tells the user that what they just typed is only good until Ferry closes.
 fn warn_unsaved_secrets(ui: &AppWindow) {
     ui.set_notice_title(tr("Your keys could not be saved").into());
     ui.set_notice_text(
-        tr("Ferry stores keys and passwords with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again.").into(),
+        tr("Ferry stores API keys with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again.").into(),
     );
     ui.set_show_notice(true);
 }
@@ -2869,7 +2943,8 @@ fn main() {
     }
 
     let settings = load_settings(&data_dir);
-    debrid::set_accounts(debrid_from_settings(&settings));
+    extract::set_passwords(archive_passwords(&settings));
+    load_secrets(&settings);
     {
         let s = &settings;
         browser::set_keep(keep_small_bytes(s), s.get("keep_sites").and_then(|v| v.as_str()).unwrap_or(""));
@@ -2886,7 +2961,15 @@ fn main() {
     i18n::set(&lang);
     theme::set_mode(settings.get("theme").and_then(|v| v.as_i64()).unwrap_or(0) as i32);
     let scale = sys::init_scale();
-    let ui = AppWindow::new().expect("window");
+    let ui = match AppWindow::new() {
+        Ok(ui) => ui,
+        // No screen to open it on (a plain terminal on Linux): say so.
+        Err(e) => {
+            eprintln!("Ferry: {e}");
+            std::process::exit(1);
+        }
+    };
+    sys::name_windows();
     // Again now that Slint is running: picked before, its own texts stayed in
     // Windows' language (only Ferry's messages followed the setting).
     i18n::set(&lang);
@@ -2961,7 +3044,6 @@ fn main() {
             s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true),
             s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false),
         );
-        extract::set_passwords(archive_passwords(&s));
         extract::set_light(s.get("extract_mode").and_then(|v| v.as_str()) != Some("fast"));
         aria2::set_torrent(torrent_opts(&s));
     }
@@ -3134,18 +3216,13 @@ fn main() {
                 return;
             }
             if remember {
-                let mut s = settings.borrow_mut();
-                let mut list = archive_passwords(&s);
+                let mut list = extract::passwords();
                 if !list.contains(&p) {
                     list.push(p.clone());
-                    s["zip_passwords"] = passwords_to_settings(&list, &s);
-                    save_settings(&cfg_dir, &s);
-                    if sys::secrets_locked() {
-                        if let Some(ui) = w.upgrade() {
-                            warn_unsaved_secrets(&ui);
-                        }
-                    }
                     extract::set_passwords(list);
+                    let mut s = settings.borrow_mut();
+                    passwords_to_settings(&mut s);
+                    save_settings(&cfg_dir, &s);
                 }
             }
             let gid = PW_GID.with(|g| g.borrow().clone());
@@ -4201,7 +4278,10 @@ fn main() {
         ui.on_open_settings(move || {
             let ui = w.unwrap();
             let s = settings.borrow();
-            let accts = debrid_from_settings(&s);
+            if UNREAD.load(Ordering::Relaxed) {
+                load_secrets(&s); // the keyring may be open by now
+            }
+            let accts = debrid::accounts();
             rows.set_vec(accts.iter().map(debrid_row).collect::<Vec<_>>());
             for (i, a) in accts.iter().enumerate() {
                 if !a.key.is_empty() {
@@ -4255,7 +4335,7 @@ fn main() {
                 ui.set_set_bt_ratio(t.ratio as i32);
                 ui.set_set_bt_hours(t.hours as i32);
                 ui.set_set_extract_mode(if s.get("extract_mode").and_then(|v| v.as_str()) == Some("fast") { 1 } else { 0 });
-                PW_LIST.with(|m| m.set_vec(archive_passwords(&s).into_iter().map(SharedString::from).collect::<Vec<_>>()));
+                PW_LIST.with(|m| m.set_vec(extract::passwords().into_iter().map(SharedString::from).collect::<Vec<_>>()));
                 ui.set_set_proxy(s.get("proxy").and_then(|v| v.as_str()).unwrap_or("").into());
                 ui.set_set_when_done(power::get());
                 ui.set_set_sched_days(s.get("sched_days").and_then(|v| v.as_u64()).unwrap_or(schedule::ALL_DAYS as u64) as i32);
@@ -4333,7 +4413,7 @@ fn main() {
                 let _ = tx.send(Cmd::RestartEngine);
             }
             let passwords: Vec<String> = PW_LIST.with(|m| m.iter().map(|p| p.to_string()).collect());
-            extract::set_passwords(passwords.clone());
+            extract::set_passwords(passwords); // saved with the rest below
             power::set(ui.get_set_when_done());
             let mut proxy = ui.get_set_proxy().trim().to_string();
             if !proxy.is_empty() && !proxy.contains("://") {
@@ -4376,8 +4456,6 @@ fn main() {
                 s["seed"] = serde_json::json!(bt.seed);
                 s["seed_ratio"] = serde_json::json!(bt.ratio);
                 s["seed_hours"] = serde_json::json!(bt.hours);
-                let mut secrets = passwords.clone();
-                s["zip_passwords"] = passwords_to_settings(&passwords, &s);
                 s["lang"] = serde_json::json!(lang);
                 s["theme"] = serde_json::json!(theme_mode);
                 s["conns"] = serde_json::json!(conns);
@@ -4400,18 +4478,14 @@ fn main() {
                 }
                 let accts = draft.borrow().clone();
                 if accts.len() == debrid::ALL.len() {
-                    s["debrid"] = debrid_to_settings(&accts, &s);
-                    secrets.extend(accts.iter().map(|a| a.key.trim().to_string()));
                     debrid::set_accounts(accts);
                 }
                 if !folder.is_empty() {
                     s["last_dir"] = serde_json::json!(folder);
                 }
                 save_settings(&cfg_dir, &s);
-                if sys::secrets_locked() && secrets.iter().any(|x| !x.is_empty()) {
-                    warn_unsaved_secrets(&ui);
-                }
             }
+            store_secrets(&w, &settings, &cfg_dir);
             if !folder.is_empty() {
                 ui.set_default_dir(folder.into());
             }
@@ -4525,6 +4599,10 @@ fn main() {
     // Started by the extension (Ferry was closed): stay in the tray, the
     // download gets its popup.
     let background = std::env::args().any(|a| a == "--background") || host::take_hidden_flag();
+    // Before the window: that's when the desktop looks for its icon.
+    if settings.borrow().get("app_menu").and_then(|v| v.as_bool()).unwrap_or(true) {
+        sys::set_menu(true);
+    }
     if !background {
         ui.show().expect("show");
         native_setup(ui.as_weak(), false);
@@ -4532,13 +4610,9 @@ fn main() {
     APP_CTX.with(|a| *a.borrow_mut() = Some((ui.as_weak(), tx.clone())));
     browser::serve(on_browser_add, on_browser_show);
     // Lets the extension start Ferry when it is closed.
-    let menu = settings.borrow().get("app_menu").and_then(|v| v.as_bool()).unwrap_or(true);
-    std::thread::spawn(move || {
+    std::thread::spawn(|| {
         host::register();
         sys::refresh_autostart();
-        if menu {
-            sys::set_menu(true);
-        }
     });
     {
         tray_labels();
@@ -4588,7 +4662,16 @@ fn main() {
     }
 
     // Keeps running while the window is hidden in the tray.
-    slint::run_event_loop_until_quit().expect("event loop");
+    sys::on_end(|| {
+        let _ = slint::invoke_from_event_loop(|| {
+            let _ = slint::quit_event_loop();
+        });
+    });
+    // It also ends when the desktop goes away under it (Linux, signing out):
+    // the same good-bye then.
+    if let Err(e) = slint::run_event_loop_until_quit() {
+        eprintln!("Ferry: {e}");
+    }
     let _ = ui.hide();
     TRAY.with(|t| t.borrow_mut().take());
 

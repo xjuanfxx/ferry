@@ -422,26 +422,33 @@ component Field inherits Rectangle {
         vertical-alignment: center;
     }
     if root.kbd != "" : Kbd { x: parent.width - self.width - 8px; y: (parent.height - self.height) / 2; text: root.kbd; }
-    input := TextInput {
-        x: root.pad + root.sx;
-        y: (parent.height - self.height) / 2;
-        width: max(parent.width - root.pad - root.rpad, self.preferred-width);
-        height: self.preferred-height;
-        single-line: true;
-        input-type: root.input-type;
-        color: Theme.text;
-        font-size: root.font-size;
-        selection-background-color: #e8b26a55;
-        selection-foreground-color: #ffffff;
-        cursor-position-changed(c) => {
-            if (c.x + root.sx < 0px) {
-                root.sx = -c.x;
-            } else if (c.x + root.sx > root.width - root.pad - root.rpad - 2px) {
-                root.sx = root.width - root.pad - root.rpad - 2px - c.x;
+    // Clipped, so that a long text never goes under the key hint.
+    Rectangle {
+        x: root.pad;
+        width: parent.width - root.pad - root.rpad;
+        height: parent.height;
+        clip: true;
+        input := TextInput {
+            x: root.sx;
+            y: (parent.height - self.height) / 2;
+            width: max(parent.width, self.preferred-width);
+            height: self.preferred-height;
+            single-line: true;
+            input-type: root.input-type;
+            color: Theme.text;
+            font-size: root.font-size;
+            selection-background-color: #e8b26a55;
+            selection-foreground-color: #ffffff;
+            cursor-position-changed(c) => {
+                if (c.x + root.sx < 0px) {
+                    root.sx = -c.x;
+                } else if (c.x + root.sx > root.width - root.pad - root.rpad - 2px) {
+                    root.sx = root.width - root.pad - root.rpad - 2px - c.x;
+                }
             }
+            edited => { root.edited(); }
+            accepted => { root.accepted(); }
         }
-        edited => { root.edited(); }
-        accepted => { root.accepted(); }
     }
 }
 
@@ -1362,7 +1369,7 @@ component PasswordDialog inherits Modal {
     callback apply(string, bool);
     callback cancel();
     card-width: 440px;
-    card-height: 226px;
+    card-height: 264px;
     dismiss => { root.cancel(); }
     VerticalLayout {
         padding: 20px;
@@ -1372,7 +1379,8 @@ component PasswordDialog inherits Modal {
         Field {
             text <=> root.value;
             placeholder: @tr("Password");
-            input-type: InputType.password;
+            // An archive's is mostly public, and easier to get right when seen.
+            input-type: root.link ? InputType.password : InputType.text;
             accepted => { if (root.value != "") { root.apply(root.value, root.remember); } }
             init => { self.focus(); }
         }
@@ -2136,6 +2144,7 @@ component CopyField inherits HorizontalLayout {
 }
 
 component SettingsDialog inherits Modal {
+    grab-focus: true;
     card: Theme.bg;
     in-out property <int> lang;
     // "System", then each language by its own name.
@@ -3028,7 +3037,7 @@ component SettingsDialog inherits Modal {
                         }
                         Row {
                             Rectangle { }
-                            Text { text: @tr("When an archive has a password, Ferry tries these in order. They're kept encrypted for your user."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
+                            Text { text: @tr("When an archive has a password, Ferry tries these in order. They're saved unencrypted: don't put a personal one here."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
                         }
                         Row {
                             Text { text: @tr("Proxy"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -4041,6 +4050,8 @@ export component AppWindow inherits Window {
       width: parent.width;
       height: parent.height;
       key-pressed(e) => {
+        // Not while a dialog is in front of the list.
+        if (root.dialog-open()) { return reject; }
         if (e.modifiers.control && (e.text == "n" || e.text == "N" || e.text == "\u{e}")) { root.new-urls = ""; root.show-new = true; return accept; }
         if (e.modifiers.control && (e.text == "v" || e.text == "V" || e.text == "\u{16}")) { link.text = root.paste-links(); link.focus(); return accept; }
         if (e.modifiers.control && (e.text == "f" || e.text == "F" || e.text == "\u{6}")) { search-field.focus(); return accept; }

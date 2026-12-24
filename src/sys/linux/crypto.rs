@@ -56,7 +56,24 @@ fn from_keyring(create: bool) -> Result<Option<Key>, String> {
     use secret_service::{blocking::SecretService, EncryptionType};
     let text = |e: secret_service::Error| e.to_string();
     let attrs = || std::collections::HashMap::from([("application", super::FOLDER), ("use", "settings")]);
-    let ss = SecretService::connect(EncryptionType::Dh).map_err(text)?;
+    let mut ss = SecretService::connect(EncryptionType::Dh);
+    if ss.is_err() {
+        // KDE's comes a few seconds after signing in, when something asks for
+        // it by this name: Ferry may have started before.
+        let wake = || -> zbus::Result<u32> {
+            let bus = zbus::blocking::Connection::session()?;
+            let bus = zbus::blocking::Proxy::new(&bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")?;
+            bus.call("StartServiceByName", &("org.kde.secretservicecompat", 0u32))
+        };
+        for _ in 0..if wake().is_ok() { 20 } else { 0 } {
+            ss = SecretService::connect(EncryptionType::Dh);
+            if ss.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    let ss = ss.map_err(text)?;
     let found = ss.search_items(attrs()).map_err(text)?;
     if let Some(item) = found.unlocked.first().or(found.locked.first()) {
         item.ensure_unlocked().or_else(|_| item.unlock()).map_err(text)?;
@@ -69,40 +86,76 @@ fn from_keyring(create: bool) -> Result<Option<Key>, String> {
     let mut key: Key = [0; 32];
     SystemRandom::new().fill(&mut key).map_err(|e| e.to_string())?;
     // Not the "session" collection: it's forgotten when the user signs out.
-    let place = ss.get_default_collection().map_err(text)?;
+    let place = match ss.get_default_collection() {
+        // None yet (KDE until something uses it): the desktop asks the user
+        // to make it. "kdewallet" is the one KDE itself uses.
+        Err(secret_service::Error::NoResult) => {
+            let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("KDE"));
+            ss.create_collection(if kde { "kdewallet" } else { "Default keyring" }, "default")
+        }
+        got => got,
+    }
+    .map_err(text)?;
     place.ensure_unlocked().or_else(|_| place.unlock()).map_err(text)?;
     place.create_item("Ferry", attrs(), &key, true, "application/octet-stream").map_err(text)?;
     Ok(Some(key))
 }
+
+/// The key once the keyring gave it, and when it last failed to.
+#[cfg(not(test))]
+static KEY: std::sync::Mutex<(Option<Key>, Option<std::time::Instant>)> = std::sync::Mutex::new((None, None));
 
 /// The key, asked for once. After a failure it waits a little before it
 /// asks again: several secrets are read in a row, and each try may show the
 /// user a window.
 #[cfg(not(test))]
 fn key(create: bool) -> Option<Key> {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    static KEY: Mutex<(Option<Key>, Option<Instant>)> = Mutex::new((None, None));
-    let mut kept = KEY.lock().unwrap_or_else(|e| e.into_inner());
-    if kept.0.is_some() {
-        return kept.0;
+    let (key, failed) = *KEY.lock().unwrap_or_else(|e| e.into_inner());
+    if key.is_some() || failed.is_some_and(|t| t.elapsed().as_secs() < 10) {
+        return key;
     }
-    if kept.1.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
+    ask(create, 60)
+}
+
+/// Asks the keyring for the key and waits up to `secs` for the answer: the
+/// user may have to unlock it, or to make one.
+#[cfg(not(test))]
+fn ask(create: bool, secs: u64) -> Option<Key> {
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    if ASKING.swap(true, Ordering::SeqCst) {
+        LOCKED.store(true, Ordering::Relaxed); // the user is still at it
         return None;
     }
     // On its own thread: a keyring that never answers mustn't stop Ferry.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || tx.send(from_keyring(create)));
-    let got = rx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| Err("no answer".into()));
+    let got = rx.recv_timeout(std::time::Duration::from_secs(secs)).unwrap_or_else(|_| Err("no answer".into()));
     LOCKED.store(got.is_err(), Ordering::Relaxed);
+    let mut kept = KEY.lock().unwrap_or_else(|e| e.into_inner());
     match got {
         Ok(k) => kept.0 = k,
         Err(e) => {
             eprintln!("Ferry: keyring: {e}");
-            kept.1 = Some(Instant::now());
+            kept.1 = Some(std::time::Instant::now());
         }
     }
+    ASKING.store(false, Ordering::SeqCst);
     kept.0
+}
+
+/// Can secrets be stored without asking the user for anything?
+pub fn secrets_ready() -> bool {
+    #[cfg(not(test))]
+    return KEY.lock().is_ok_and(|k| k.0.is_some());
+    #[cfg(test)]
+    true
+}
+
+/// Gets the keyring ready to store secrets. It waits for the user, so not on
+/// the window's thread.
+pub fn ask_secrets() {
+    #[cfg(not(test))]
+    ask(true, 600);
 }
 
 /// The tests don't touch the user's keyring.

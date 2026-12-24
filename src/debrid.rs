@@ -165,6 +165,11 @@ pub fn set_accounts(v: Vec<Account>) {
     }
 }
 
+/// All of them, one per service, in order.
+pub fn accounts() -> Vec<Account> {
+    ACCOUNTS.lock().map(|a| a.clone()).unwrap_or_default()
+}
+
 fn enabled() -> Vec<Account> {
     ACCOUNTS.lock().map(|a| a.iter().filter(|x| x.on && !x.key.trim().is_empty()).cloned().collect()).unwrap_or_default()
 }

@@ -276,6 +276,13 @@ pub fn secrets_locked() -> bool {
     false
 }
 
+/// Can secrets be stored without asking the user for anything? Always.
+pub fn secrets_ready() -> bool {
+    true
+}
+
+pub fn ask_secrets() {}
+
 // ---------- screen and windows ----------
 
 /// Windows' scale for this machine (1.0 = 100 %). Called once, at the start.
@@ -291,6 +298,12 @@ pub fn init_scale() -> f32 {
         GetDpiForSystem() as f32 / 96.0
     }
 }
+
+/// Windows closes the windows by itself, and Ferry with them.
+pub fn on_end(_: fn()) {}
+
+/// The windows are known by their program here.
+pub fn name_windows() {}
 
 /// Usable screen size in pixels (without the taskbar).
 pub fn screen_size() -> (f32, f32) {

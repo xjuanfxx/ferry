@@ -9,7 +9,7 @@ pub mod tray;
 mod window;
 
 pub use appimage::{can_update, engine_home, own_exe, set_menu, start_update, UPDATE_FILE};
-pub use crypto::{protect, secrets_locked, unprotect, Hasher};
+pub use crypto::{ask_secrets, protect, secrets_locked, secrets_ready, unprotect, Hasher};
 pub use desktop::{autostart, browser_exe, light_mode, play_wav, point_browsers, proxy_setting, refresh_autostart, set_autostart, shut_down, sleep};
 pub use http::send;
 pub use window::{dress_window, screen_scale, work_area};
@@ -215,9 +215,23 @@ pub fn hide_file(_: &Path) {}
 /// Before the first window. Slint finds the scale by itself.
 pub fn init_scale() -> f32 {
     appimage::load_missing();
-    // How the desktop knows whose windows these are (their icon and name).
-    let _ = slint::set_xdg_app_id(FOLDER);
     1.0
+}
+
+/// Calls `f` when the system asks Ferry to end (signing out, shutting down).
+pub fn on_end(f: fn()) {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    if let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGTERM, SIGINT]) {
+        std::thread::spawn(move || signals.forever().for_each(|_| f()));
+    }
+}
+
+/// How the desktop knows whose windows these are (their icon and name).
+/// Once Slint is running, and before the first window shows.
+pub fn name_windows() {
+    if let Err(e) = slint::set_xdg_app_id(FOLDER) {
+        eprintln!("Ferry: app id: {e}");
+    }
 }
 
 pub fn screen_size() -> (f32, f32) {
