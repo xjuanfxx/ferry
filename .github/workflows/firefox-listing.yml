@@ -1,0 +1,20 @@
+name: Update Firefox listing
+
+# Puts the texts of store/firefox.md on the extension's page at
+# addons.mozilla.org. Only by hand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  listing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send the texts
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: python3 tools/amo_listing.py --send
