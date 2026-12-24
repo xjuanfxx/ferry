@@ -259,6 +259,12 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [x] Detalles de la conexión (menú de clic derecho): mapa de los trozos, conexiones, servidor y dirección reales tras las redirecciones, los pares de un torrent y, al pulsar «Preguntar al servidor», sus cabeceras (sin las cookies).
 - [x] Debrid-Link: enlaces, torrents en caché y estado de la cuenta, como los demás. De los torrents de la cuenta solo se quita el que añadió Ferry.
+- [ ] **Apagar, hibernar o suspender sin perder progreso** (idea del autor, 2026-12-23). Hoy las descargas a medias ya siguen al reabrir Ferry, pero:
+  - [ ] Apagar, reiniciar o cerrar sesión en Windows: guardar al momento. Ahora Windows cierra Ferry sin despedida y se puede perder lo que haya desde el último guardado (la lista se guarda cada 30 s). En Linux ya se despide bien al cerrar la sesión.
+  - [ ] Suspender e hibernar (Windows y Linux): guardar y pausar antes de dormir; al despertar, esperar a que vuelva la red y seguir solo con lo que estaba descargando, no con lo que el usuario tenía en pausa. Ahora las conexiones se cortan y dependen de los reintentos.
+  - [ ] Al despertar, pedir de nuevo los enlaces de debrid que hayan caducado, sin perder lo descargado.
+  - [ ] Una opción en Ajustes: seguir solo al volver (por defecto) o dejarlo en pausa hasta que el usuario quiera.
+  - [ ] Medir primero cuánto se pierde de verdad en cada caso, también con un corte de luz, y probarlo con HTTP, torrent, debrid y vídeo.
 - [ ] (En pausa) Offcloud y LinkSnappy. Offcloud no documenta cómo saber qué servidores admite ni cómo comprobar la cuenta; LinkSnappy pide usuario y contraseña en la dirección en vez de una clave.
 - [x] Carpetas de servidores (mega, 1fichier, mediafire, rapidgator, turbobit) con Real-Debrid o AllDebrid: Ferry pregunta qué archivos bajar y cada uno va por su enlace, en una sola fila. Si la carpeta no se puede leer, lo dice y no baja nada. Contraseñas de enlaces: si hace falta, Ferry la pide y lo vuelve a intentar (también en «Contraseña del enlace…», clic derecho). Probado con un servicio simulado; con cuentas reales lo prueban los usuarios, que avisan con un issue (hay plantilla).
 
