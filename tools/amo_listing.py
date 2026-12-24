@@ -10,6 +10,7 @@ import json
 import pathlib
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -37,7 +38,8 @@ def plain(s):
 
 
 def shown():
-    req = urllib.request.Request(URL, headers={"User-Agent": "ferry-release"})
+    # AMO keeps its answers for some minutes: an address of its own avoids them.
+    req = urllib.request.Request(f"{URL}?t={time.time_ns()}", headers={"User-Agent": "ferry-release"})
     with urllib.request.urlopen(req, timeout=60) as r:
         d = json.load(r)
     return {k: plain(d[k]["en-US"]) for k in ("summary", "description")}
