@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # to publish the Release when a v* tag is pushed
+  contents: read
 
 env:
   ARIA2_NEXT_VERSION: "3.1.3"
@@ -108,38 +108,20 @@ jobs:
           name: Ferry-Setup
           path: dist/Ferry-Setup.exe
 
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      # What a release publishes from here (see the release job).
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: release-windows
+          path: |
             dist/Ferry-Setup.exe
             dist/Ferry-windows-x64.zip
             dist/ferry-extension-chrome.zip
             dist/SHA256SUMS.txt
-          generate_release_notes: true
 
-      # Firefox only keeps signed extensions installed: the release carries
-      # the .xpi signed by Mozilla, not the unsigned zip (that one is built
-      # locally to upload new versions to addons.mozilla.org). If Mozilla is slow, the
-      # release is out anyway; "Sign Firefox extension" can add it later.
-      - name: Sign Firefox extension
-        if: startsWith(github.ref, 'refs/tags/v')
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: bash tools/sign_firefox.sh "${{ github.ref_name }}"
-
-  # The AppImage, on Ubuntu 22.04 so it runs on older systems too. Not in the
-  # releases yet: first it has to be tried on a real Linux desktop (ROADMAP.md).
+  # The AppImage, on Ubuntu 22.04 so it runs on older systems too.
   linux:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
-    permissions:
-      contents: read
     steps:
       - name: Install what the build needs
         run: |
@@ -170,3 +152,72 @@ jobs:
         with:
           name: Ferry-linux-x86_64
           path: dist/Ferry-x86_64.AppImage
+
+  # Windows and Linux together, or nothing: Ferry updates itself from the
+  # newest release, so it has to have every file from the start. Every push
+  # puts the files together and checks them; only a v* tag publishes them.
+  release:
+    needs: [windows, linux]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ferry-linux-x86_64
+          path: dist
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          # Written on Windows: without its line ends, sha256sum can read it.
+          sed -i 's/\r$//' SHA256SUMS.txt
+          sha256sum Ferry-x86_64.AppImage >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
+          [ "$(wc -l < SHA256SUMS.txt)" = 4 ]
+
+      - name: The tag is this version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Ferry-Setup.exe
+            dist/Ferry-windows-x64.zip
+            dist/Ferry-x86_64.AppImage
+            dist/ferry-extension-chrome.zip
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+
+      # Firefox only keeps signed extensions installed: the release carries
+      # the .xpi signed by Mozilla, not the unsigned zip (that one is built
+      # locally to upload new versions to addons.mozilla.org). If Mozilla is slow, the
+      # release is out anyway; "Sign Firefox extension" can add it later.
+      - uses: actions/setup-node@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          node-version: 22
+
+      - name: Sign Firefox extension
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          python3 tools/pack_extension.py
+          bash tools/sign_firefox.sh "${{ github.ref_name }}"
