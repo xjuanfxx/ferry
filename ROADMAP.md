@@ -266,7 +266,8 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
   - [x] Un enlace de debrid caducado se pide de nuevo y continúa desde donde estaba, también al darle a Reintentar.
   - [x] Ajustes → Descargas → «Tras suspender o apagar»: seguir solo (por defecto) o dejarlo en pausa.
   - [x] Arreglado de paso: lo que el horario tenía en pausa al cerrar Ferry no seguía si se abría dentro del horario, y los vídeos no hacían caso al horario.
-  - [ ] Probar en Windows con un apagado y una suspensión de verdad (hasta ahora, con los mismos avisos que manda Windows; en Linux sí se suspendió y se cortó la corriente de una máquina virtual).
+  - [x] Suspensión de verdad en Windows (2026-12-24, portátil del autor, 11 s dormido): pausó y guardó antes de dormir, siguió solo 3 s después de volver y los dos archivos quedaron idénticos. En Linux se suspendió y se cortó la corriente de una máquina virtual.
+  - [ ] Falta en Windows un apagado y una hibernación de verdad (hasta ahora, con los mismos avisos que manda Windows).
 - [ ] (En pausa) Offcloud y LinkSnappy. Offcloud no documenta cómo saber qué servidores admite ni cómo comprobar la cuenta; LinkSnappy pide usuario y contraseña en la dirección en vez de una clave.
 - [x] Carpetas de servidores (mega, 1fichier, mediafire, rapidgator, turbobit) con Real-Debrid o AllDebrid: Ferry pregunta qué archivos bajar y cada uno va por su enlace, en una sola fila. Si la carpeta no se puede leer, lo dice y no baja nada. Contraseñas de enlaces: si hace falta, Ferry la pide y lo vuelve a intentar (también en «Contraseña del enlace…», clic derecho). Probado con un servicio simulado; con cuentas reales lo prueban los usuarios, que avisan con un issue (hay plantilla).
 
