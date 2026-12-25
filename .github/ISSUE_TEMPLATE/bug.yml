@@ -49,7 +49,7 @@ body:
     attributes:
       label: Ferry version
       description: Settings → Updates. If it isn't the latest, try that one first.
-      placeholder: 0.8.0
+      placeholder: 0.8.1
     validations:
       required: true
   - type: dropdown
