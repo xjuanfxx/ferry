@@ -259,7 +259,7 @@ Prioridad alta: es lo que más se pide en un gestor de descargas y cubre tambié
 - [x] Checksum al añadir (campo «Checksum» en Nueva descarga, un solo enlace): aria2 comprueba el archivo al terminar y, si no coincide, falla con «El checksum no coincide» sin reintentar.
 - [x] Detalles de la conexión (menú de clic derecho): mapa de los trozos, conexiones, servidor y dirección reales tras las redirecciones, los pares de un torrent y, al pulsar «Preguntar al servidor», sus cabeceras (sin las cookies).
 - [x] Debrid-Link: enlaces, torrents en caché y estado de la cuenta, como los demás. De los torrents de la cuenta solo se quita el que añadió Ferry.
-- [x] **Apagar, hibernar o suspender sin perder progreso** (idea del autor, 2026-12-23; hecho el 2026-12-24, sale en la próxima versión).
+- [x] **Apagar, hibernar o suspender sin perder progreso** (idea del autor, 2026-12-23; hecho el 2026-12-24, en la 0.8.0).
   - [x] Medido antes: al cerrar Windows se perdían hasta unos 10 s de descarga (el motor apunta su avance cada 10 s), y una descarga añadida hacía menos de 30 s quedaba en «Interrumpida». Despidiéndose bien no se pierde nada y tarda menos de 0,1 s.
   - [x] Apagar, reiniciar o cerrar sesión en Windows: Ferry se cierra antes que el motor, guarda y termina (`WM_ENDSESSION`). Además la lista se guarda en disco en cuanto se añade, pausa o reanuda algo, por si se va la luz.
   - [x] Suspender e hibernar: pausa y guarda antes de dormir (`WM_POWERBROADCAST` en Windows, `PrepareForSleep` de logind con un retraso en Linux). Al despertar espera a que haya conexión y sigue solo con lo que estaba descargando, también los vídeos. Si el PC se apaga estando dormido, sigue al abrir Ferry.

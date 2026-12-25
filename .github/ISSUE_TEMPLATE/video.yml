@@ -47,6 +47,6 @@ body:
     attributes:
       label: Versions
       description: Ferry's is in Settings → Updates, yt-dlp's in Settings → Video.
-      placeholder: Ferry 0.7.0, yt-dlp 2026.12.18
+      placeholder: Ferry 0.8.0, yt-dlp 2026.12.18
     validations:
       required: true

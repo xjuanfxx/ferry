@@ -36,7 +36,7 @@
 <td width="50%" valign="top">
 
 ### ⚡ Fast and resumable
-Up to **16 connections per file**, with live speed, progress and time left. Unfinished downloads pick up where they stopped, even after a restart. A dropped connection is retried on its own, and anything that still fails retries in one click.
+Up to **16 connections per file**, with live speed, progress and time left. Unfinished downloads pick up where they stopped: Ferry saves them before the PC **sleeps, hibernates or shuts down**, and goes on by itself afterwards. A dropped connection is retried on its own, and anything that still fails retries in one click.
 
 </td>
 <td width="50%" valign="top">
@@ -194,6 +194,7 @@ The short version; the full, detailed one (in Spanish) is [ROADMAP.md](ROADMAP.m
 
 **Downloads**
 - [x] Multi-connection, resumable downloads that survive restarts
+- [x] Progress saved before sleep, hibernation and shutdown, and downloads that go on by themselves
 - [x] Speed limits, a schedule by hours and weekdays, sleep or shut down when done
 - [x] Automatic retries, HTTP and SOCKS5 proxies, checksum checks
 - [x] Categories with their own folders, auto-extraction (ZIP, RAR, 7z, TAR) with saved passwords
