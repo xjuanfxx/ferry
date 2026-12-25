@@ -130,6 +130,10 @@ pub enum Cmd {
     /// A new aria2-next was put in place (engine.rs): restart it once
     /// nothing is downloading. Downloads resume from the saved session.
     RestartEngine,
+    /// The PC is about to sleep: pause and save now, then answer.
+    Sleep(Sender<()>),
+    /// It woke up: go on once there is a connection (see `hold`).
+    Woke,
     Quit,
 }
 
@@ -287,6 +291,66 @@ fn take_checksum(url: &str, origin: &str) -> Option<String> {
 
 pub fn set_retries(n: u32) {
     RETRIES.store(n.min(10), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// After sleeping or shutting down: go on with what was downloading
+/// (Settings → Downloads), or leave it paused.
+static GO_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// The PC sleeps, or it just woke up and there is no connection yet.
+static ASLEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// When it last woke up (Unix seconds).
+static WOKE_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The worker, for what the system tells Ferry (see `sleep`, `goodbye`).
+static WORKER: std::sync::OnceLock<Sender<Cmd>> = std::sync::OnceLock::new();
+/// Set once the worker has saved everything and closed aria2.
+static DONE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+
+pub fn set_go_on(on: bool) {
+    GO_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Everything waits for the connection to come back after sleeping.
+pub fn asleep() -> bool {
+    ASLEEP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The system is about to sleep: returns once the downloads are paused and
+/// saved. Windows gives two seconds for it.
+pub fn sleep() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    if WORKER.get().is_some_and(|w| w.send(Cmd::Sleep(tx)).is_ok()) {
+        let _ = rx.recv_timeout(Duration::from_millis(1800));
+    }
+}
+
+pub fn woke() {
+    if let Some(w) = WORKER.get() {
+        let _ = w.send(Cmd::Woke);
+    }
+}
+
+/// The session ends: returns once everything is saved and aria2 is closed.
+/// Windows gives five seconds for it.
+pub fn goodbye() {
+    if WORKER.get().is_some_and(|w| w.send(Cmd::Quit).is_ok()) {
+        if let Ok(d) = DONE.0.lock() {
+            let _ = DONE.1.wait_timeout_while(d, Duration::from_millis(4500), |d| !*d);
+        }
+    }
+}
+
+/// Is there a way out to the internet? Only asks the system for the route:
+/// nothing is sent.
+fn online() -> bool {
+    [("0.0.0.0:0", "1.1.1.1:53"), ("[::]:0", "[2606:4700:4700::1111]:53")]
+        .iter()
+        .any(|(from, to)| std::net::UdpSocket::bind(from).and_then(|s| s.connect(to)).is_ok())
+}
+
+/// Did the PC wake up a moment ago? What was asked over the old connection
+/// fails then, without meaning anything.
+fn just_woke() -> bool {
+    asleep() || now().saturating_sub(WOKE_AT.load(std::sync::atomic::Ordering::Relaxed)) < 90
 }
 
 /// aria2 error codes worth another try: unknown, timeout, network problem,
@@ -1223,6 +1287,18 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             let Some(old) = hist.get(&ph).cloned() else { return };
             hist.remove(&ph);
             use crate::debrid::Outcome;
+            // A new link for one that came from a service, and none answered:
+            // the hoster's page itself is not the file.
+            let unanswered = matches!(outcome, Outcome::NotHandled) && !old.via.is_empty() && job.torrent.is_none() && !job.url.to_ascii_lowercase().starts_with("magnet:");
+            // Asked over a connection that sleeping cut.
+            let cut = just_woke() && matches!(&outcome, Outcome::Failed(e) if e != crate::debrid::NEEDS_PASSWORD && e != crate::debrid::BAD_PASSWORD);
+            if cut || (unanswered && (just_woke() || old.tries < RETRIES.load(std::sync::atomic::Ordering::Relaxed))) {
+                let t = now();
+                let tries = old.tries + u32::from(!just_woke());
+                hist.insert(Rec { status: "error".into(), error: "retry".into(), finished: t, retry_at: t + (5u64 << tries.min(6)), tries, ..old });
+                return;
+            }
+            let outcome = if unanswered { Outcome::Failed(crate::tr("no service")) } else { outcome };
             match outcome {
                 Outcome::NotHandled => match &job.torrent {
                     Some(path) => {
@@ -1273,7 +1349,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                         offer(hist, ph, job, links, &old, ask);
                     } else if crate::debrid::unfinished(&links) {
                         finish_links(hist, me, ph, job, links, old.name.clone(), old.added);
-                    } else {
+                    } else if links.len() != 1 || !go_on_with(a, hist, &job, &old, &links[0]) {
                         let name = if old.name.is_empty() { name_from_url(&job.url) } else { old.name.clone() };
                         group_job(&mut job, &ph, &name, links.len());
                         add_links(a, hist, &job, links);
@@ -1318,8 +1394,10 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
         }
         Cmd::Pause(gids) => {
             for g in &gids {
-                if let Some(r) = hist.get_mut(g).filter(|r| r.slot) {
+                // Paused by hand: nothing else starts it again.
+                if let Some(r) = hist.get_mut(g).filter(|r| r.slot || r.held) {
                     r.slot = false;
+                    r.held = false;
                     hist.touch();
                 }
             }
@@ -1469,11 +1547,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
                 // Debrid links expire: ask the service again for a fresh one
                 // (for one file of a magnet, only that file).
                 if !r.origin.is_empty() && debrid_candidate(&r.origin) {
-                    let one = r.origin.to_ascii_lowercase().starts_with("magnet:") && !r.name.is_empty();
-                    let want = if one { vec![(r.name.clone(), r.total)] } else { vec![] };
-                    let group = (!r.group.is_empty()).then(|| (r.group.clone(), r.group_name.clone()));
-                    let job = Job { want, group, ..job_of(&r) };
-                    start_resolve(hist, me, job);
+                    renew(hist, me, Rec { tries: 0, ..r });
                 } else if let Some(gid) = add_again(a, hist, &r) {
                     if let Some(n) = hist.get_mut(&gid) {
                         n.group = r.group.clone();
@@ -1662,7 +1736,7 @@ fn handle(a: &Aria2, hist: &mut History, status: &HashMap<String, String>, me: &
             }
             hist.touch();
         }
-        Cmd::Wake | Cmd::RestartEngine | Cmd::Quit => {}
+        Cmd::Wake | Cmd::RestartEngine | Cmd::Sleep(_) | Cmd::Woke | Cmd::Quit => {}
     }
 }
 
@@ -1734,7 +1808,7 @@ fn busy(hist: &History, key: &str) -> usize {
 /// Debrid downloads waiting for a slot: start them, high priority and then oldest first, as the
 /// service's downloads at once allow.
 fn slots(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
-    if crate::schedule::closed_now() || !hist.recs.iter().any(|r| r.slot) {
+    if crate::schedule::closed_now() || asleep() || !hist.recs.iter().any(|r| r.slot) {
         return;
     }
     let mut free: HashMap<String, usize> = HashMap::new();
@@ -1775,15 +1849,25 @@ fn slots(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
     hist.touch();
 }
 
-/// The schedule: outside its window pause what runs and mark it held; inside,
-/// resume what it held (see schedule.rs).
+/// The schedule and sleep: outside the schedule's window (see schedule.rs),
+/// and while the PC sleeps or has no connection yet, pause what runs and mark
+/// it held; then resume what was held. The mark is saved, so it also goes on
+/// if the PC was turned off in between.
 fn hold(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
-    if crate::schedule::closed_now() {
-        let run: Vec<String> = status.iter().filter(|(_, s)| matches!(s.as_str(), "active" | "waiting")).map(|(g, _)| g.clone()).collect();
-        if run.is_empty() {
+    let videos = |hist: &History, on: fn(&Rec) -> bool| -> Vec<String> { hist.recs.iter().filter(|r| crate::video::is_video(&r.gid) && on(r)).map(|r| r.gid.clone()).collect() };
+    if crate::schedule::closed_now() || asleep() {
+        let vids = videos(hist, |r| matches!(r.status.as_str(), "active" | "waiting"));
+        let mut run: Vec<String> = status.iter().filter(|(_, s)| matches!(s.as_str(), "active" | "waiting")).map(|(g, _)| g.clone()).collect();
+        if run.is_empty() && vids.is_empty() {
             return;
         }
-        let _ = a.multicall(run.iter().map(|g| ("aria2.forcePause", vec![json!(g)])).collect());
+        if !run.is_empty() {
+            let _ = a.multicall(run.iter().map(|g| ("aria2.forcePause", vec![json!(g)])).collect());
+        }
+        if !vids.is_empty() {
+            crate::video::handle(hist, Cmd::Pause(vids.clone()));
+            run.extend(vids);
+        }
         for g in &run {
             if let Some(r) = hist.get_mut(g) {
                 r.held = true;
@@ -1802,6 +1886,10 @@ fn hold(a: &Aria2, hist: &mut History, status: &HashMap<String, String>) {
             .collect();
         if !calls.is_empty() {
             let _ = a.multicall(calls);
+        }
+        let vids = videos(hist, |r| r.held);
+        if !vids.is_empty() {
+            crate::video::handle(hist, Cmd::Resume(vids));
         }
         for r in hist.recs.iter_mut() {
             r.held = false;
@@ -1833,9 +1921,122 @@ fn failed_gids(hist: &History) -> Vec<String> {
 
 /// Did this download fail with part of it done, that another try can go on
 /// from? Then its result stays in aria2, that forgets which pieces it has as
-/// soon as the result goes. (Debrid links change with each try.)
+/// soon as the result goes. (Also with the new link a debrid service gives.)
 fn keeps_partial(it: &Item, origin: &str) -> bool {
-    it.status == "error" && it.done > 0 && !it.torrent && origin.is_empty() && (retryable(&it.code) || it.code == "9")
+    it.status == "error" && it.done > 0 && !it.torrent && (!origin.is_empty() || retryable(&it.code) || it.code == "9")
+}
+
+/// Saves aria2's list of downloads for good: also written to the disk, for a
+/// power cut.
+fn save_session(a: &Aria2, file: &Path) {
+    if a.call("aria2.saveSession", vec![]).is_ok() {
+        let _ = std::fs::OpenOptions::new().write(true).open(file).and_then(|f| f.sync_all());
+    }
+}
+
+/// What the saved session depends on: the downloads aria2 has and which are
+/// paused.
+fn session_mark(items: &[Item]) -> Vec<(String, bool)> {
+    let mut v: Vec<_> = items.iter().filter(|i| matches!(i.status.as_str(), "active" | "waiting" | "paused")).map(|i| (i.gid.clone(), i.status == "paused")).collect();
+    v.sort();
+    v
+}
+
+/// The PC is about to sleep and every connection will be cut: pause what
+/// runs and save.
+fn before_sleep(a: &Aria2, hist: &mut History, session: &Path) {
+    let status: HashMap<String, String> = a.poll().map(|s| s.items.iter().map(|i| (i.gid.clone(), i.status.clone())).collect()).unwrap_or_default();
+    if GO_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        ASLEEP.store(true, std::sync::atomic::Ordering::Relaxed);
+        hold(a, hist, &status);
+    } else {
+        let run: Vec<_> = status.iter().filter(|(_, s)| matches!(s.as_str(), "active" | "waiting")).map(|(g, _)| ("aria2.forcePause", vec![json!(g)])).collect();
+        if !run.is_empty() {
+            let _ = a.multicall(run);
+        }
+        leave_paused(hist);
+    }
+    save_session(a, session);
+    hist.save();
+}
+
+/// Settings say not to go on by itself: what was running stays paused. Gives
+/// the downloads that aria2 has to pause too.
+fn leave_paused(hist: &mut History) -> Vec<String> {
+    let vids = hist.recs.iter().filter(|r| crate::video::is_video(&r.gid) && matches!(r.status.as_str(), "active" | "waiting")).map(|r| r.gid.clone()).collect();
+    crate::video::handle(hist, Cmd::Pause(vids));
+    let mut out = vec![];
+    for r in hist.recs.iter_mut().filter(|r| matches!(r.status.as_str(), "active" | "waiting" | "paused")) {
+        r.slot = false;
+        // Held by the schedule: it still opens at its time.
+        r.held &= crate::schedule::on();
+        out.push(r.gid.clone());
+    }
+    hist.touch();
+    out
+}
+
+/// Asks the service again for a download in the list, under the same row:
+/// aria2 still knows its pieces by that gid (see `go_on_with`).
+fn renew(hist: &mut History, me: &Sender<Cmd>, r: Rec) {
+    let mut job = job_of(&r);
+    if r.origin.to_ascii_lowercase().starts_with("magnet:") {
+        // One file of a torrent: only that file.
+        if !r.name.is_empty() {
+            job.want = vec![(r.name.clone(), r.total)];
+        }
+    } else {
+        job.dir = r.dir.clone();
+    }
+    job.group = (!r.group.is_empty()).then(|| (r.group.clone(), r.group_name.clone()));
+    let ph = r.gid.clone();
+    hist.insert(Rec { status: "resolving".into(), error: String::new(), retry_at: 0, finished: 0, ..r });
+    resolve_again(me, ph, job);
+}
+
+/// The service gave a new link for `old`: go on with its file from where it
+/// stopped. False if there's nothing to go on with.
+fn go_on_with(a: &Aria2, hist: &mut History, job: &Job, old: &Rec, l: &crate::debrid::Link) -> bool {
+    let st = a.call("aria2.tellStatus", vec![json!(old.gid), json!(["status", "completedLength", "files"])]).unwrap_or(Value::Null);
+    let path = st.pointer("/files/0/path").and_then(Value::as_str).filter(|p| !p.is_empty()).map(|p| PathBuf::from(crate::sys::native(p))).filter(|p| p.is_file());
+    // Another size: not the same file any more.
+    let same = l.size == 0 || old.total == 0 || l.size == old.total;
+    let some = num(&st["completedLength"]) > 0;
+    let conns = crate::debrid::conns_for(job.conns, l.chunks);
+    let paused = st["status"] == "paused";
+    if paused && same && some && path.is_some() {
+        // From an earlier run of Ferry (see `pause_failed`): it only needs
+        // the new link.
+        let uris: Vec<&str> = st.pointer("/files/0/uris").and_then(Value::as_array).map(|u| u.iter().filter_map(|x| x["uri"].as_str()).collect()).unwrap_or_default();
+        if a.call("aria2.changeUri", vec![json!(old.gid), json!(1), json!(uris), json!([l.url])]).is_ok() && a.call("aria2.unpause", vec![json!(old.gid)]).is_ok() {
+            let tries = debrid_tries(&job.url);
+            hist.insert(Rec { url: l.url.clone(), status: "waiting".into(), error: String::new(), finished: 0, retry_at: 0, tries, added: now(), via: job.via.clone(), ..old.clone() });
+            return true;
+        }
+    }
+    let gid = path
+        .filter(|_| st["status"] == "error" && same && some)
+        .and_then(|p| add_one(a, hist, &l.url, &old.dir, &old.out, conns, false, false, &job.url, Some(&p)));
+    // Now the new one has the pieces.
+    if !st.is_null() {
+        forget_removed(std::slice::from_ref(&old.gid));
+        if paused {
+            let _ = a.call("aria2.forceRemove", vec![json!(old.gid)]);
+        }
+        let _ = a.call("aria2.removeDownloadResult", vec![json!(old.gid)]);
+    }
+    let Some(r) = gid.and_then(|g| hist.get_mut(&g)) else { return false };
+    r.name = old.name.clone();
+    r.total = old.total;
+    r.via = job.via.clone();
+    r.limit = old.limit;
+    r.base = old.base.clone();
+    r.group = old.group.clone();
+    r.group_name = old.group_name.clone();
+    if r.limit > 0 {
+        let _ = a.call("aria2.changeOption", vec![json!(r.gid), json!({"max-download-limit": r.limit.to_string()})]);
+    }
+    true
 }
 
 /// A failed download, once more: from where it stopped if it can be.
@@ -1884,12 +2085,7 @@ fn retry_due(a: &Aria2, hist: &mut History, me: &Sender<Cmd>) {
                 d.retain(|x| x.0 != r.origin);
                 d.push((r.origin.clone(), r.tries + 1, if r.tries >= 1 { r.via.clone() } else { String::new() }));
             }
-            let mut job = job_of(&r);
-            job.dir = r.dir.clone();
-            let ph = r.gid.clone();
-            hist.insert(Rec { status: "resolving".into(), error: String::new(), retry_at: 0, finished: 0, ..r });
-            resolve_again(me, ph, job);
-            hist.touch();
+            renew(hist, me, r);
             continue;
         }
         if let Some(gid) = add_again(a, hist, &r) {
@@ -2138,10 +2334,14 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
             it.status = "complete".into();
             shares.insert(it.gid.clone(), (it.up_speed, it.up_len, it.connections));
         }
+        // Its failed try, kept while the service gives a new link.
+        if rec.status == "resolving" {
+            continue;
+        }
         let was_final = rec.is_final();
         let before = std::mem::replace(&mut rec.status, it.status.clone());
         let keep = keeps_partial(&it, &rec.origin);
-        if was_final && before == "error" && (keep || (it.status == "paused" && !it.torrent && rec.origin.is_empty())) {
+        if was_final && before == "error" && (keep || (it.status == "paused" && !it.torrent)) {
             rec.status = before;
             continue; // seen already, kept for another try
         }
@@ -2159,6 +2359,7 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
         if it.status == "complete" || it.status == "error" {
             // A network failure on a plain link: try again on its own a few
             // times (5 s, 10 s, 20 s…) before telling anyone it failed.
+            let tries = RETRIES.load(std::sync::atomic::Ordering::Relaxed);
             let again = it.status == "error"
                 && !was_final
                 && retryable(&it.code)
@@ -2166,7 +2367,16 @@ fn merge(a: &Aria2, hist: &mut History, snap: Snapshot) -> Snapshot {
                 && !it.torrent
                 && (rec.origin.is_empty() || debrid_retry_ok(rec))
                 && !crate::torrent::is_file(&rec.url)
-                && rec.tries < RETRIES.load(std::sync::atomic::Ordering::Relaxed);
+                && rec.tries < tries;
+            // A debrid link that no longer works: they expire after some
+            // hours (the PC slept or was off). The service gives a new one.
+            let expired = it.status == "error"
+                && !was_final
+                && refused(&it.error)
+                && tries > 0
+                && debrid_candidate(&rec.origin)
+                && (rec.tries == 0 || t.saturating_sub(rec.added) > 600);
+            let again = again || expired;
             if again {
                 rec.retry_at = t + (5u64 << rec.tries.min(6));
             } else if !rec.origin.is_empty() {
@@ -2477,8 +2687,14 @@ pub fn run_worker(
     me: Sender<Cmd>,
     push: impl Fn(Snapshot) + Send + 'static,
 ) {
+    let _ = WORKER.set(me.clone());
     let mut hist = History::load(data_dir.join("history.json"));
-    let mut a = match Aria2::start(&bin, &data_dir, &download_dir, &failed_gids(&hist)) {
+    let session = data_dir.join("ferry.session");
+    let mut stay = failed_gids(&hist);
+    if !GO_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        stay.extend(leave_paused(&mut hist));
+    }
+    let mut a = match Aria2::start(&bin, &data_dir, &download_dir, &stay) {
         Ok(a) => a,
         Err(e) => {
             push(Snapshot { error: Some(e), ..Default::default() });
@@ -2505,14 +2721,31 @@ pub fn run_worker(
     }
     let mut status: HashMap<String, String> = HashMap::new();
     let mut first = true;
+    let mut polled = false;
     let mut parallel: Option<u32> = None;
     let mut limit: Option<u64> = None;
     let mut proxy: Option<String> = None;
     let mut restart = false;
+    // What the saved session has (see session_mark).
+    let mut saved: Option<Vec<(String, bool)>> = None;
+    // Since the PC went to sleep: times around this loop, and when it woke up.
+    let (mut turns, mut awake): (u32, Option<Instant>) = (0, None);
     'outer: loop {
+        if asleep() {
+            turns += 1;
+            // Running for a while without hearing that it woke up: it did.
+            if awake.is_none() && turns > 60 {
+                awake = Some(Instant::now());
+            }
+            if awake.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) && online() {
+                ASLEEP.store(false, std::sync::atomic::Ordering::Relaxed);
+                WOKE_AT.store(now(), std::sync::atomic::Ordering::Relaxed);
+                first = true; // go on right now
+            }
+        }
         // Poll right away on start so the list (and history) shows immediately.
         let slow = SLOW.load(std::sync::atomic::Ordering::Relaxed);
-        let wait = if first { Duration::ZERO } else { Duration::from_millis(if slow { 5000 } else { 1000 }) };
+        let wait = if first { Duration::ZERO } else { Duration::from_millis(if slow && !asleep() { 5000 } else { 1000 }) };
         first = false;
         match rx.recv_timeout(wait) {
             Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
@@ -2522,6 +2755,15 @@ pub fn run_worker(
                     match c {
                         Cmd::Quit => break 'outer,
                         Cmd::RestartEngine => restart = true,
+                        Cmd::Sleep(done) => {
+                            (turns, awake) = (0, None);
+                            before_sleep(&a, &mut hist, &session);
+                            let _ = done.send(());
+                        }
+                        Cmd::Woke => {
+                            WOKE_AT.store(now(), std::sync::atomic::Ordering::Relaxed);
+                            awake.get_or_insert_with(Instant::now);
+                        }
                         c => {
                             if let Cmd::SetParallel(n) = c {
                                 parallel = Some(n);
@@ -2533,6 +2775,10 @@ pub fn run_worker(
                             if let Cmd::SetProxy(p) = &c {
                                 proxy = Some(p.clone());
                             }
+                            // By hand: without waiting for the connection.
+                            if matches!(c, Cmd::Resume(_)) {
+                                ASLEEP.store(false, std::sync::atomic::Ordering::Relaxed);
+                            }
                             handle(&a, &mut hist, &status, &me, c);
                         }
                     }
@@ -2540,15 +2786,30 @@ pub fn run_worker(
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
-        hold(&a, &mut hist, &status);
+        // Not before knowing what aria2 has: what was held when Ferry closed
+        // is paused there, and has to be resumed.
+        if polled {
+            hold(&a, &mut hist, &status);
+        }
         slots(&a, &mut hist, &status);
-        retry_due(&a, &mut hist, &me);
+        if !asleep() {
+            retry_due(&a, &mut hist, &me);
+        }
         match a.poll() {
             Ok(snap) => {
+                polled = true;
                 status = snap.items.iter().map(|i| (i.gid.clone(), i.status.clone())).collect();
                 queues(&a, &mut hist, &snap.items);
+                let mark = session_mark(&snap.items);
                 let snap = merge(&a, &mut hist, snap);
                 hist.save();
+                // Something was added, paused or resumed: aria2 only saves
+                // its list every half a minute, and forgets what came in
+                // between if it is closed by force.
+                if saved.as_ref() != Some(&mark) {
+                    save_session(&a, &session);
+                    saved = Some(mark);
+                }
                 push(snap);
             }
             Err(e) => push(Snapshot { error: Some(format!("aria2: {e}")), ..Default::default() }),
@@ -2585,9 +2846,14 @@ pub fn run_worker(
             }
         }
     }
-    crate::video::stop_all();
+    // The downloads first: if the PC is shutting down there's little time.
     hist.save();
     a.shutdown();
+    crate::video::stop_all();
+    if let Ok(mut d) = DONE.0.lock() {
+        *d = true;
+        DONE.1.notify_all();
+    }
 }
 
 #[cfg(test)]
@@ -2603,6 +2869,18 @@ mod tests {
         assert_eq!(safe_out("file.txt:stream"), "file.txtstream");
         assert_eq!(safe_out("name. "), "name");
         assert_eq!(safe_out("normal.zip"), "normal.zip");
+    }
+
+    #[test]
+    fn left_paused() {
+        let mut h = History::load(std::env::temp_dir().join("ferry-no-such-history.json"));
+        for (gid, status, slot) in [("aa", "active", false), ("bb", "paused", true), ("cc", "complete", false), ("vid1", "active", false), ("dd", "resolving", false)] {
+            h.insert(Rec { gid: gid.into(), status: status.into(), slot, held: true, ..Default::default() });
+        }
+        assert_eq!(leave_paused(&mut h), ["aa", "bb", "vid1"]);
+        assert_eq!(h.get("vid1").unwrap().status, "paused");
+        // No schedule: nothing brings them back but the user.
+        assert!(h.recs.iter().filter(|r| r.status != "resolving" && !r.is_final()).all(|r| !r.slot && !r.held));
     }
 
     #[test]

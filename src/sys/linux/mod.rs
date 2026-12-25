@@ -218,11 +218,13 @@ pub fn init_scale() -> f32 {
     1.0
 }
 
-/// Calls `f` when the system asks Ferry to end (signing out, shutting down).
-pub fn on_end(f: fn()) {
+/// Calls `f` when the PC is about to sleep, wakes up, or the system asks
+/// Ferry to end (signing out, shutting down).
+pub fn on_power(f: fn(super::Power)) {
+    desktop::on_sleep(f);
     use signal_hook::consts::{SIGINT, SIGTERM};
     if let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGTERM, SIGINT]) {
-        std::thread::spawn(move || signals.forever().for_each(|_| f()));
+        std::thread::spawn(move || signals.forever().for_each(|_| f(super::Power::End)));
     }
 }
 

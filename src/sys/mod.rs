@@ -12,6 +12,16 @@ mod linux;
 #[cfg(not(windows))]
 pub use linux::*;
 
+/// What the system is about to do, or just did.
+#[derive(Clone, Copy, Debug)]
+pub enum Power {
+    /// About to sleep or hibernate, once the handler returns.
+    Sleep,
+    Woke,
+    /// Shutting down, restarting or signing out, once the handler returns.
+    End,
+}
+
 /// What the user chose in the tray icon's menu (or its notification).
 #[derive(Clone, Copy, Debug)]
 pub enum TrayEvent {

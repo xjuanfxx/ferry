@@ -45,6 +45,10 @@ fn closed_at(day: u32, m: u32, from: u32, to: u32, days: u32) -> bool {
     !open
 }
 
+pub fn on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
+
 /// Should downloads be paused right now?
 pub fn closed_now() -> bool {
     if !ON.load(Ordering::Relaxed) {

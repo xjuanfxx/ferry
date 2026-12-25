@@ -732,7 +732,9 @@ fn push_speed(ui: &AppWindow, down: u64, up: u64) {
             ui.set_global_area(area.into());
             let active = s.items.iter().filter(|i| state_of(i) == 0).count();
             let mut sub = format!("{active} {}", if active == 1 { trc("one download", "active") } else { tr("active") });
-            if active == 0 && schedule::closed_now() {
+            if active == 0 && aria2::asleep() {
+                sub = tr("Waiting for the connection");
+            } else if active == 0 && schedule::closed_now() {
                 sub = match schedule::next_open() {
                     Some((0, _, m)) => trf("Paused until {}", &[&schedule::fmt(m)]),
                     Some((_, d, m)) => {
@@ -2290,8 +2292,8 @@ fn check_done(ui: &AppWindow) {
     let done = ST.with(|s| s.borrow().as_ref().map(|s| s.items.iter().filter(|i| state_of(i) == 4).count()).unwrap_or(0));
     let (before, mut seen) = COMPLETED.with(|c| c.get());
     seen = power::get() != 0 && (seen || done > before);
-    // A schedule pause is not "finished".
-    let fire = was && !busy && seen && !schedule::closed_now();
+    // Paused by the schedule or for sleeping is not "finished".
+    let fire = was && !busy && seen && !schedule::closed_now() && !aria2::asleep();
     COMPLETED.with(|c| c.set((done, seen && !fire)));
     if fire {
         start_power(ui);
@@ -3039,6 +3041,7 @@ fn main() {
         RECENT_DIRS.with(|m| m.set_vec(dirs));
         ui.set_sort_col(s.get("sort_col").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 5) as i32);
         ui.set_sort_desc(s.get("sort_desc").and_then(|v| v.as_bool()).unwrap_or(false));
+        aria2::set_go_on(s.get("go_on").and_then(|v| v.as_bool()).unwrap_or(true));
         aria2::set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as u32);
         extract::set(
             s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true),
@@ -4316,6 +4319,7 @@ fn main() {
                 ui.set_set_sched_on(s.get("sched_on").and_then(|v| v.as_bool()).unwrap_or(false));
                 ui.set_set_sched_from(t("sched_from", 60).into());
                 ui.set_set_sched_to(t("sched_to", 420).into());
+                ui.set_set_go_on(s.get("go_on").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_retries(s.get("retries").and_then(|v| v.as_u64()).unwrap_or(3) as i32);
                 ui.set_set_extract(s.get("extract").and_then(|v| v.as_bool()).unwrap_or(true));
                 ui.set_set_extract_delete(s.get("extract_delete").and_then(|v| v.as_bool()).unwrap_or(false));
@@ -4393,6 +4397,8 @@ fn main() {
             let sys_proxy = ui.get_set_sys_proxy();
             let retries = ui.get_set_retries().clamp(0, 10);
             aria2::set_retries(retries as u32);
+            let go_on = ui.get_set_go_on();
+            aria2::set_go_on(go_on);
             // Settings → Video: the preset (a saved one of the user's own stays).
             let preset = preset_picked(ui.get_set_vid_preset(), false);
             let apreset = preset_picked(ui.get_set_aud_preset(), true);
@@ -4446,6 +4452,7 @@ fn main() {
                 s["sched_on"] = serde_json::json!(sched_on);
                 s["sched_from"] = serde_json::json!(schedule::fmt(from));
                 s["sched_to"] = serde_json::json!(schedule::fmt(to));
+                s["go_on"] = serde_json::json!(go_on);
                 s["retries"] = serde_json::json!(retries);
                 s["extract"] = serde_json::json!(extract_on);
                 s["extract_delete"] = serde_json::json!(extract_delete);
@@ -4662,10 +4669,15 @@ fn main() {
     }
 
     // Keeps running while the window is hidden in the tray.
-    sys::on_end(|| {
-        let _ = slint::invoke_from_event_loop(|| {
-            let _ = slint::quit_event_loop();
-        });
+    sys::on_power(|p| match p {
+        sys::Power::Sleep => aria2::sleep(),
+        sys::Power::Woke => aria2::woke(),
+        sys::Power::End => {
+            aria2::goodbye();
+            let _ = slint::invoke_from_event_loop(|| {
+                let _ = slint::quit_event_loop();
+            });
+        }
     });
     // It also ends when the desktop goes away under it (Linux, signing out):
     // the same good-bye then.

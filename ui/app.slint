@@ -2172,6 +2172,7 @@ component SettingsDialog inherits Modal {
     in-out property <string> sched-to;
     in-out property <int> when-done;
     in-out property <int> retries;
+    in-out property <bool> go-on;
     in-out property <bool> extract;
     in-out property <bool> extract-delete;
     // 0 = light (one at a time, low priority), 1 = fast.
@@ -2921,6 +2922,14 @@ component SettingsDialog inherits Modal {
                                 Text { text: @tr("when the connection fails"); font-size: 13px; color: Theme.faint; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; }
                             }
+                        }
+                        Row {
+                            Text { text: @tr("After sleep or shutdown"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
+                            Check { text: @tr("Go on downloading by itself"); checked <=> root.go-on; }
+                        }
+                        Row {
+                            Rectangle { }
+                            Text { text: @tr("Ferry saves the progress right before. If you untick it, what was downloading stays paused until you resume it."); wrap: word-wrap; font-size: 12.5px; color: Theme.faint; }
                         }
                         Row {
                             Text { text: @tr("Archives"); font-size: 14px; color: Theme.dim; vertical-alignment: center; }
@@ -3878,6 +3887,7 @@ export component AppWindow inherits Window {
     in-out property <string> set-sched-to;
     in-out property <int> set-when-done;
     in-out property <int> set-retries: 3;
+    in-out property <bool> set-go-on: true;
     in-out property <bool> set-extract: true;
     in-out property <bool> set-extract-delete;
     in-out property <int> set-extract-mode;
@@ -4644,6 +4654,7 @@ export component AppWindow inherits Window {
         sched-to <=> root.set-sched-to;
         when-done <=> root.set-when-done;
         retries <=> root.set-retries;
+        go-on <=> root.set-go-on;
         extract <=> root.set-extract;
         extract-delete <=> root.set-extract-delete;
         extract-mode <=> root.set-extract-mode;

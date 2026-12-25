@@ -3,6 +3,7 @@
 //! completed and failed ones live only here (`history.json`).
 
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Default)]
@@ -171,7 +172,10 @@ impl History {
         let list: Vec<Value> = self.recs.iter().map(rec_to).collect();
         let body = serde_json::to_vec_pretty(&json!({ "version": 1, "downloads": list })).unwrap_or_default();
         let tmp = self.path.with_extension("json.tmp");
-        if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &self.path).is_ok() {
+        // On the disk before it replaces the old one: a power cut right after
+        // could leave an empty file.
+        let written = std::fs::File::create(&tmp).and_then(|mut f| f.write_all(&body).and_then(|_| f.sync_all()));
+        if written.is_ok() && std::fs::rename(&tmp, &self.path).is_ok() {
             self.dirty = false;
         }
     }

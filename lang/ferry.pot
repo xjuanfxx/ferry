@@ -61,6 +61,9 @@ msgstr ""
 msgid "Address"
 msgstr ""
 
+msgid "After sleep or shutdown"
+msgstr ""
+
 msgid "All"
 msgstr ""
 
@@ -445,6 +448,9 @@ msgstr ""
 msgid "Ferry reads folder links through Real-Debrid or AllDebrid: add one in Settings → Debrid"
 msgstr ""
 
+msgid "Ferry saves the progress right before. If you untick it, what was downloading stays paused until you resume it."
+msgstr ""
+
 msgid "Ferry stores API keys with the desktop's keyring, and it isn't available. They work until you close Ferry. To keep them, unlock the keyring or install one (GNOME Keyring or KWallet) and enter them again."
 msgstr ""
 
@@ -512,6 +518,9 @@ msgid "Getting the file list…"
 msgstr ""
 
 msgid "Getting the link…"
+msgstr ""
+
+msgid "Go on downloading by itself"
 msgstr ""
 
 msgid "Going to sleep in {} s"
@@ -1163,6 +1172,9 @@ msgid "WHEN YOU DOWNLOAD A VIDEO"
 msgstr ""
 
 msgid "WHEN YOU DOWNLOAD ONLY THE AUDIO"
+msgstr ""
+
+msgid "Waiting for the connection"
 msgstr ""
 
 msgid "Waiting for {}"

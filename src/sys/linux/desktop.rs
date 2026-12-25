@@ -197,6 +197,33 @@ fn login(method: &'static str) {
     });
 }
 
+/// Tells `f` when the PC is about to sleep and when it woke up. The session
+/// manager waits for it (a few seconds at most) while Ferry holds its "delay".
+pub fn on_sleep(f: fn(super::super::Power)) {
+    std::thread::spawn(move || {
+        let watch = || -> zbus::Result<()> {
+            let bus = Connection::system()?;
+            let login = Proxy::new(&bus, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")?;
+            let hold = || login.call::<_, _, zbus::zvariant::OwnedFd>("Inhibit", &("sleep", "Ferry", "Saving the downloads", "delay")).map_err(|e| eprintln!("sleep: {e}")).ok();
+            let mut signals = login.receive_signal("PrepareForSleep")?;
+            let mut delay = hold();
+            while let Some(m) = signals.next() {
+                if m.body().deserialize::<bool>()? {
+                    f(super::super::Power::Sleep);
+                    drop(delay.take()); // now it can sleep
+                } else {
+                    delay = hold();
+                    f(super::super::Power::Woke);
+                }
+            }
+            Ok(())
+        };
+        if let Err(e) = watch() {
+            eprintln!("sleep: {e}");
+        }
+    });
+}
+
 pub fn sleep() {
     login("Suspend");
 }

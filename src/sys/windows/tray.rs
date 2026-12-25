@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use super::super::TrayEvent;
+use super::super::{Power, TrayEvent};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -58,6 +58,19 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
+/// Runs inside the window procedure: Windows waits for it.
+static POWER: OnceLock<fn(Power)> = OnceLock::new();
+
+pub fn on_power(f: fn(Power)) {
+    let _ = POWER.set(f);
+}
+
+fn power(p: Power) {
+    if let Some(f) = POWER.get() {
+        f(p);
+    }
+}
+
 fn send(ev: TrayEvent) {
     if let Some(f) = HANDLER.get().copied() {
         let _ = slint::invoke_from_event_loop(move || f(ev));
@@ -71,6 +84,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(hwnd),
             BALLOON_CLICK => send(TrayEvent::NoticeClick),
             _ => {}
+        }
+        return 0;
+    }
+    // Sleep and hibernate. Both kinds of "woke up" may come: once is enough.
+    if msg == WM_POWERBROADCAST {
+        match wp as u32 {
+            PBT_APMSUSPEND => power(Power::Sleep),
+            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => power(Power::Woke),
+            _ => {}
+        }
+        return 1;
+    }
+    // Shutting down or signing out for sure (0 = someone cancelled it).
+    if msg == WM_ENDSESSION {
+        if wp != 0 {
+            power(Power::End);
         }
         return 0;
     }
@@ -177,6 +206,8 @@ impl Tray {
             if hwnd.is_null() {
                 return None;
             }
+            // PCs with "modern standby" only tell whoever asks.
+            windows_sys::Win32::System::Power::RegisterSuspendResumeNotification(hwnd as _, DEVICE_NOTIFY_WINDOW_HANDLE);
             let _ = TASKBAR_CREATED.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
             // The icon built into ferry.exe (resource 1), at the small-icon size.
             let icon = LoadImageW(hinst, 1 as _, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);

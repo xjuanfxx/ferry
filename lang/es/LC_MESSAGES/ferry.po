@@ -603,6 +603,18 @@ msgstr "Reintentos automáticos"
 msgid "when the connection fails"
 msgstr "si falla la conexión"
 
+msgid "After sleep or shutdown"
+msgstr "Tras suspender o apagar"
+
+msgid "Go on downloading by itself"
+msgstr "Seguir descargando al volver"
+
+msgid "Ferry saves the progress right before. If you untick it, what was downloading stays paused until you resume it."
+msgstr "Ferry guarda el progreso justo antes. Si lo desmarcas, lo que estaba descargando queda en pausa hasta que lo reanudes."
+
+msgid "Waiting for the connection"
+msgstr "Esperando la conexión"
+
 msgid "Proxy"
 msgstr "Proxy"
 

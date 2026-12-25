@@ -299,8 +299,14 @@ pub fn init_scale() -> f32 {
     }
 }
 
-/// Windows closes the windows by itself, and Ferry with them.
-pub fn on_end(_: fn()) {}
+/// Calls `f` when the PC is about to sleep, wakes up, or the session ends.
+/// The tray icon's window hears it (see tray.rs).
+pub fn on_power(f: fn(super::Power)) {
+    tray::on_power(f);
+    // Windows closes programs with a higher number first (0x280 is the usual):
+    // Ferry has to end before aria2, to save with it.
+    unsafe { windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x300, 0) };
+}
 
 /// The windows are known by their program here.
 pub fn name_windows() {}
