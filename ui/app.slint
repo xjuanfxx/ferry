@@ -1,4 +1,5 @@
 import { ListView } from "std-widgets.slint";
+import "../assets/fonts/FerryIcons.ttf";
 
 // Ferry UI. Everything is drawn by the app (custom title bar, menus, dialogs).
 // Strings are English and translated with @tr (see lang/es/LC_MESSAGES/ferry.po).
@@ -175,14 +176,15 @@ export global Theme {
     out property <color> checked-bg: light ? #f0e2cb : #1d1a14;
     out property <color> checked-border: light ? #d4b685 : #5a4526;
     // Windows' own fonts there; elsewhere their open twins, which Ferry
-    // carries (see fonts.slint).
+    // carries (see fonts.slint). Windows 10 lacks the icons too: there the code
+    // puts Ferry's (theme.rs).
     out property <bool> windows: Platform.os == OperatingSystemType.windows;
     // Dragging files out to other programs (sys::DRAG_OUT).
     out property <bool> drag-out: windows;
     // The video add-on on disk, in MB (video.rs has what it downloads).
     out property <int> video-disk: windows ? 310 : 520;
     in-out property <int> video-download;
-    out property <string> icons: windows ? "Segoe Fluent Icons" : "Ferry Icons";
+    in-out property <string> icons: windows ? "Segoe Fluent Icons" : "Ferry Icons";
     out property <string> mono: windows ? "Cascadia Mono" : "Ferry Mono";
     out property <string> text-font: windows ? "Segoe UI Variable Text" : "Selawik";
     // The small windows use the system's own font on Windows.

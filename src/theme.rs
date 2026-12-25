@@ -33,6 +33,19 @@ pub fn is_light() -> bool {
     LIGHT.load(Ordering::Relaxed)
 }
 
+/// Gives a window its colours and icons.
+pub fn dress(t: &crate::Theme) {
+    t.set_light(is_light());
+    #[cfg(windows)]
+    {
+        use crate::sys::fonts;
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*HAS.get_or_init(|| fonts::has(fonts::ICONS)) {
+            t.set_icons(fonts::OWN_ICONS.into());
+        }
+    }
+}
+
 /// The border colour Windows draws around the frameless windows (COLORREF).
 #[cfg(windows)]
 pub fn border() -> u32 {

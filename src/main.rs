@@ -276,7 +276,7 @@ fn torrent_opts(s: &serde_json::Value) -> aria2::TorrentOpts {
 
 /// Light or dark changed: every window follows.
 fn retheme(ui: &AppWindow) {
-    ui.global::<Theme>().set_light(theme::is_light());
+    theme::dress(&ui.global::<Theme>());
     popup::retheme();
     sys::recolor();
 }
@@ -2975,7 +2975,7 @@ fn main() {
     // Again now that Slint is running: picked before, its own texts stayed in
     // Windows' language (only Ferry's messages followed the setting).
     i18n::set(&lang);
-    ui.global::<Theme>().set_light(theme::is_light());
+    theme::dress(&ui.global::<Theme>());
     ui.global::<Theme>().set_video_download(video::DOWNLOAD_MB as i32);
     {
         // Picked in Settings: shown at once (saved with the rest on OK).

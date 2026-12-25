@@ -40,7 +40,7 @@ def main():
 
     parts = [
         "Ferry is licensed under the GNU General Public License v3.0 (see LICENSE).\n"
-        "It is built with the following third-party crates. Their licence notices follow.\n"
+        "It is built with the following third-party crates and icons. Their licence notices follow.\n"
         "aria2-next, shipped next to Ferry as a separate program, is covered by\n"
         "ARIA2-NEXT-COPYING.txt.\n"
     ]
@@ -59,6 +59,9 @@ def main():
             head += f"\n{p['repository']}"
         body = "\n\n".join(f"--- {n} ---\n{t}" for n, t in texts) or "(no licence file in the crate; licence: " + str(p.get("license")) + ")"
         parts.append("=" * 78 + "\n" + head + "\n" + "=" * 78 + "\n" + body + "\n")
+
+    icons = (ROOT / "assets/fonts/Icons-LICENSE.txt").read_text(encoding="utf-8").strip()
+    parts.append("=" * 78 + "\nFluent UI System Icons (as the font \"Ferry Icons\")  ·  MIT\nhttps://github.com/microsoft/fluentui-system-icons\n" + "=" * 78 + "\n" + icons + "\n")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(parts), encoding="utf-8")

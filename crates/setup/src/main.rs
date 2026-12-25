@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 slint::include_modules!();
+
+#[path = "../../../src/sys/windows/fonts.rs"]
+mod fonts;
 include!(concat!(env!("OUT_DIR"), "/payload.rs"));
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -425,6 +428,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let update_mode = !uninstall_mode && std::env::args().any(|a| a == "--update");
     let es = spanish();
     let ui = SetupWindow::new()?;
+    if !fonts::has(fonts::ICONS) {
+        ui.global::<Theme>().set_icons(fonts::OWN_ICONS.into());
+    }
     ui.global::<L>().set_es(es);
     ui.set_uninstall(uninstall_mode);
     ui.set_quick(update_mode);

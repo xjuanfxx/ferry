@@ -1,5 +1,5 @@
 """Makes the fonts Ferry carries on Linux (assets/fonts), where Windows' own
-aren't available. Windows builds don't include them.
+aren't available. Windows builds only include the icons, for Windows 10.
 
     python tools/make_fonts.py FOLDER
 

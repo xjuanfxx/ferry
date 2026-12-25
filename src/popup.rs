@@ -86,7 +86,7 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
         return;
     }
     let Ok(win) = AddWindow::new() else { return };
-    win.global::<Theme>().set_light(crate::theme::is_light());
+    crate::theme::dress(&win.global::<Theme>());
     let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
     win.set_url(url.into());
     win.set_filename(name.into());
@@ -201,7 +201,7 @@ pub fn confirm(url: String, name: String, dir: String, sort: bool, size: u64, co
 pub fn video_window(url: String, title: String, dir: String, audio: Option<bool>, conns: u32, tx: Rc<Sender<Cmd>>) {
     use crate::video::{self, Opts, Probe};
     let Ok(win) = crate::VideoAddWindow::new() else { return };
-    win.global::<Theme>().set_light(crate::theme::is_light());
+    crate::theme::dress(&win.global::<Theme>());
     let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
     let saved = crate::saved_video_opts();
     let label = |a: bool| crate::video_preset(a).map(|o| crate::preset_text(&o)).unwrap_or_default();
@@ -535,7 +535,7 @@ pub fn retheme() {
 
 fn open_popup(i: &Item) {
     let Ok(win) = DownloadPopup::new() else { return };
-    win.global::<Theme>().set_light(crate::theme::is_light());
+    crate::theme::dress(&win.global::<Theme>());
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let gid = i.gid.clone();
@@ -672,7 +672,7 @@ pub fn torrent_window(url: String, dir: String, conns: u32, tx: Rc<Sender<Cmd>>)
         return;
     }
     let Ok(win) = crate::TorrentAddWindow::new() else { return };
-    win.global::<Theme>().set_light(crate::theme::is_light());
+    crate::theme::dress(&win.global::<Theme>());
     let id = NEXT_ID.with(|n| n.replace(n.get() + 1));
     let magnet = url.to_ascii_lowercase().starts_with("magnet:");
     let tree = Rc::new(RefCell::new(TTree::default()));

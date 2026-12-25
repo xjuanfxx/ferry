@@ -1,7 +1,9 @@
 // Ferry's installer and uninstaller: same look as the app (dark, amber accent,
-// Windows' own fonts and icons).
+// Windows' own fonts and icons; on Windows 10, Ferry's icons).
 
-global Theme {
+import "../../../assets/fonts/FerryIcons.ttf";
+
+export global Theme {
     out property <color> bg: #0c0c0e;
     out property <color> el: #17171a;
     out property <color> el2: #1e1e22;
@@ -16,7 +18,7 @@ global Theme {
     out property <color> ok: #74c08f;
     out property <color> bad: #e5737b;
     out property <color> btn: #1b1b1f;
-    out property <string> icons: "Segoe Fluent Icons";
+    in-out property <string> icons: "Segoe Fluent Icons";
     out property <string> mono: "Cascadia Mono";
 }
 

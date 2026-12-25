@@ -4,6 +4,7 @@
 pub mod chrome;
 mod crypto;
 mod drag;
+pub mod fonts;
 mod http;
 mod registry;
 pub mod tray;
