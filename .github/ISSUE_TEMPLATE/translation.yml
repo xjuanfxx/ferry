@@ -1,6 +1,7 @@
 name: Send a translation
 description: Ferry in your language, or a fix for one it already has
 title: "Translation: "
+labels: ["area: translations"]
 body:
   - type: markdown
     attributes:

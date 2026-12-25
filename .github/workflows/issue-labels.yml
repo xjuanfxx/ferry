@@ -1,0 +1,30 @@
+name: Issue labels
+
+# New issues get their labels from the answers in the form. Labels changed by
+# hand later stay as they are.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Label it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          # What people write only goes through here, never into the script.
+          BODY: ${{ github.event.issue.body }}
+          LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
+        run: |
+          python3 tools/issue_labels.py --test
+          python3 tools/issue_labels.py | while IFS= read -r label; do
+            [ -z "$label" ] || gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label "$label"
+          done

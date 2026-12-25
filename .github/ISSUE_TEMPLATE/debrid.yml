@@ -1,6 +1,6 @@
 name: A debrid service, folder or link password doesn't work
 description: Something fails with Real-Debrid, AllDebrid, Premiumize, TorBox or Debrid-Link
-labels: [bug]
+labels: [bug, "area: debrid"]
 body:
   - type: markdown
     attributes:
